@@ -1,0 +1,107 @@
+// What an editor (a companion app, or a person in a JSON-aware editor) needs to write the
+// "layout" section of config.json without reading this code. Written next to config.json at
+// every start, and only rewritten when the content changes:
+//
+//   actions.json        every action by name: label, description, the face it brings, what it
+//                       needs from the control; and every control, with the fields it takes
+//   layout.schema.json  JSON Schema (2020-12) of the "layout" section
+//
+// Both are built from the registry (actions.js, controls.js, layout.js), so they cannot drift
+// from what the deck reads. An editor rewrites only the "layout" key of config.json.
+const fs = require('fs');
+const path = require('path');
+const C = require('./controls');
+const { ACTIONS, catalogue } = require('./actions');
+const { VERSION, KEY_FACES, STRIP_FACES } = require('./layout');
+
+const ACTIONS_FILE = 'actions.json';
+const SCHEMA_FILE = 'layout.schema.json';
+
+// The faces a control can show: keys every key face, round buttons all but the slot face (only
+// keys show a slot), strip screens their own few. The knob has no screen.
+function facesFor(c) {
+  if (c.kind === 'key') return KEY_FACES;
+  if (c.kind === 'round') return KEY_FACES.filter(f => f !== 'slot');
+  if (c.kind === 'strip') return STRIP_FACES;
+  return [];
+}
+
+function controlsList() {
+  return C.ALL.map(c => {
+    const entry = { id: c.id, kind: c.kind, fields: C.fieldsFor(c.id), faces: facesFor(c) };
+    if (c.kind === 'key') Object.assign(entry, { row: c.row + 1, col: c.col + 1 });
+    if (c.below) entry.below = c.below;
+    // Whether the control takes a "slot": every pressable control does, for the slot actions.
+    entry.slot = c.kind !== 'strip';
+    return entry;
+  });
+}
+
+function actionsDoc() {
+  return {
+    version: VERSION,
+    holdMs: C.HOLD_MS,
+    gestures: C.GESTURES,
+    turns: C.TURNS,
+    actions: catalogue(),
+    controls: controlsList(),
+  };
+}
+
+function controlSchema(c) {
+  const names = Object.keys(ACTIONS);
+  const binding = { anyOf: [{ enum: names }, { type: 'null' }, { const: '' }] };
+  const properties = {};
+  const faces = facesFor(c);
+  if (faces.length) properties.face = { enum: faces, description: c.kind === 'strip' ? 'What the screen shows.' : "What the control shows; left out, the face of its single action." };
+  if (c.kind !== 'strip') properties.slot = { type: 'integer', minimum: 1, description: c.kind === 'key' ? 'The session slot a slot face shows and slot actions act on.' : 'The session slot the slot actions act on.' };
+  for (const g of C.fieldsFor(c.id)) properties[g] = { ...binding, description: `Action for ${C.TURNS.includes(g) ? `a turn ${g}` : `a ${g} press`}.` };
+  const where = c.kind === 'key' ? ` (row ${c.row + 1}, column ${c.col + 1})` : c.below ? ` (above ${c.below})` : '';
+  return {
+    description: `${c.id}${where}. Replaces this control's default as a whole; null leaves it dark and doing nothing.`,
+    anyOf: [{ type: 'object', properties, additionalProperties: false }, { type: 'null' }],
+  };
+}
+
+function schema() {
+  return {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    $id: 'https://github.com/julpi/UltimateVibeController/layout.schema.json',
+    title: 'ClaudeDeck layout',
+    description: 'The "layout" section of config.json. List only the controls that differ from the default layout.',
+    type: 'object',
+    properties: {
+      version: { const: VERSION },
+      controls: {
+        type: 'object',
+        properties: Object.fromEntries(C.ALL.map(c => [c.id, controlSchema(c)])),
+        additionalProperties: false,
+      },
+    },
+    additionalProperties: false,
+  };
+}
+
+const text = o => `${JSON.stringify(o, null, 2)}\n`;
+
+// Writes both files into dir when their content differs from what is there. Never throws: an
+// editor file the deck cannot write is logged, and the deck runs on.
+function writeEditorFiles(dir, log = () => {}) {
+  for (const [name, doc] of [[ACTIONS_FILE, actionsDoc()], [SCHEMA_FILE, schema()]]) {
+    const file = path.join(dir, name);
+    const body = text(doc);
+    try {
+      let old = null;
+      try { old = fs.readFileSync(file, 'utf8'); } catch {}
+      if (old === body) continue;
+      const tmp = `${file}.tmp`;
+      fs.writeFileSync(tmp, body);
+      fs.renameSync(tmp, file);
+      log(`wrote ${name}`);
+    } catch (e) {
+      log(`${name} not written: ${e.message}`);
+    }
+  }
+}
+
+module.exports = { ACTIONS_FILE, SCHEMA_FILE, actionsDoc, schema, writeEditorFiles, facesFor };
