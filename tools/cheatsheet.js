@@ -29,7 +29,7 @@ const GRID = [
   ],
   [
     ['Ship', GREY, ['Types "push"'], null],
-    ['Needs you', AMBER, ['Jump to whoever has waited', 'longest; if none, scroll', 'the chat to the bottom'], null],
+    ['Needs you', AMBER, ['Jump to whoever waited', 'longest (if any), then scroll', 'the chat to the bottom'], null],
     ['Project', GREY, ['Next recent project'], ['Back to all projects']],
   ],
   [
