@@ -58,7 +58,7 @@ The same, with each app's keystrokes (regenerate the picture with `node tools/ch
 | **Approve** | Approve the open card (Claude: `Ctrl+Enter`, Codex: `Enter`, Antigravity: `Alt+Enter`) | |
 | **Reject** | Deny it (Claude/Codex: `Esc`, Antigravity: `Alt+Shift+Backspace`) | Clear the message box |
 | **Ship** | Types `push` | |
-| **Needs you** | Jump to whoever has waited longest | |
+| **Needs you** | Jump to whoever has waited longest; with nothing waiting, scroll the chat on screen to the bottom (Claude: `End`, `claudeShortcuts.bottom`) | |
 | **Project** | Next of your 5 recent projects | Back to all projects |
 | **Model** | Cycle models (Claude / Codex) or open model selector (Antigravity: `Ctrl+/`) | Back to default model |
 | **Plan** | Types `/plan` | `/code-review` (Claude), `/review` (Codex), `/boost` (Antigravity) |
