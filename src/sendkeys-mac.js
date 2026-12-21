@@ -23,6 +23,31 @@ async function appFor(target) {
   return name;
 }
 
+// Is the target app open, and if not, may this command open it? Commands that start something
+// (New, dictation) carry launch: true, and so do links (op "open"). They launch the app, wait for
+// its process, then give it LAUNCH_SETTLE_S to finish loading before keys go in. Other commands
+// do nothing when the app is closed, rather than open it only to lose the keystroke.
+const LAUNCH_BUNDLE_IDS = { claude: 'com.anthropic.claudefordesktop', codex: 'com.openai.codex' };
+const LAUNCH_SETTLE_S = 4;
+const appRef = id => (LAUNCH_BUNDLE_IDS[id] ? `application id "${LAUNCH_BUNDLE_IDS[id]}"` : `application "${APP_NAMES[id] || 'Claude'}"`);
+async function ensureRunning(target, launch) {
+  const id = String(target || 'claude').toLowerCase();
+  const ref = appRef(id);
+  if ((await osascript([`return ${ref} is running`])) === 'true') return true;
+  if (!launch) return false;
+  await osascript([
+    `tell ${ref} to activate`,
+    'set t to 0',
+    `repeat until (${ref} is running) or t > 60`,
+    '  delay 0.25',
+    '  set t to t + 1',
+    'end repeat',
+    `delay ${LAUNCH_SETTLE_S}`,
+  ]);
+  nameCache.delete(id);
+  return (await osascript([`return ${ref} is running`])) === 'true';
+}
+
 // SendKeys named keys -> macOS virtual key codes.
 const KEY_CODES = {
   ENTER: 36, RETURN: 36, ESC: 53, ESCAPE: 53, BACKSPACE: 51, BS: 51, DEL: 117, DELETE: 117,
@@ -84,6 +109,9 @@ const focusLines = app => [
 const systemEvents = body => ['tell application "System Events"', ...body, 'end tell'];
 
 async function handle(cmd) {
+  if (cmd.op !== 'fg' && !(await ensureRunning(cmd.target, cmd.op === 'open' || !!cmd.launch))) {
+    return `err ${cmd.target || 'claude'} is not running`;
+  }
   const app = await appFor(cmd.target);
   switch (cmd.op) {
     case 'open':

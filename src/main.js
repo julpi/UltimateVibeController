@@ -140,6 +140,35 @@ let mode = 'auto';
 let lastProvider = 'claude';
 
 const providerIds = () => listProviders().map(p => p.id);
+
+// Holding Page cycles through the apps. config.json "pageCycle": "all" (the default) offers every
+// supported app; "running" offers only the ones that are open. macOS: the app watcher reports
+// launches and quits as they happen. Windows: checked once a minute, only while "running" is set.
+const APP_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
+const APP_IDS = { claude: 'com.anthropic.claudefordesktop', codex: 'com.openai.codex' }; // macOS
+// Windows process names. Codex runs as ChatGPT.exe, which the regular ChatGPT app shares, so it
+// has none here and is always offered.
+const WIN_EXES = { claude: 'claude.exe', antigravity: 'antigravity.exe' };
+let runningApps = null; // Set of app ids, or null while unknown (then every app is offered)
+function setRunningApps({ names = [], bundles = [] }) {
+  const next = new Set(Object.keys(APP_NAMES).filter(id => bundles.includes(APP_IDS[id]) || names.includes(APP_NAMES[id])));
+  const was = runningApps ? [...runningApps].join(',') : null;
+  runningApps = next;
+  if ([...next].join(',') !== was) log(`running apps: ${[...next].join(', ') || 'none'}`);
+}
+function refreshRunningAppsWindows() {
+  execFile('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true, maxBuffer: 8 << 20 }, (err, out) => {
+    if (err) { runningApps = null; return; }
+    const text = String(out).toLowerCase();
+    runningApps = new Set(Object.keys(APP_NAMES).filter(id => !WIN_EXES[id] || text.includes(`"${WIN_EXES[id]}"`)));
+  });
+}
+const cycleRunningOnly = () => String(loadConfig().pageCycle || 'all').toLowerCase() === 'running';
+const cycleProviderIds = () => providerIds().filter(id => !cycleRunningOnly() || !runningApps || !(id in APP_NAMES) || runningApps.has(id));
+if (process.platform !== 'darwin') {
+  if (cycleRunningOnly()) refreshRunningAppsWindows();
+  setInterval(() => { if (cycleRunningOnly()) refreshRunningAppsWindows(); }, 60 * 1000);
+}
 const isProviderMode = m => providerIds().includes(m);
 
 function remoteFor(title) {
@@ -407,39 +436,9 @@ function applyModel(next, i) {
   setTimeout(refreshAndDraw, 2000);
 }
 
-// Which supported desktop apps are running, so holding Page only offers apps you can actually
-// use. null means unknown: offer them all, as before. macOS: the app watcher reports launches and
-// quits as they happen. Windows: checked once a minute.
-const APP_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
-// macOS bundle ids. The Codex desktop app now ships as ChatGPT.app, under Codex's bundle id.
-const APP_IDS = { claude: 'com.anthropic.claudefordesktop', codex: 'com.openai.codex' };
-let runningApps = null;
-function setRunningApps({ names = [], bundles = [] }) {
-  const next = new Set(Object.keys(APP_NAMES).filter(id => bundles.includes(APP_IDS[id]) || names.includes(APP_NAMES[id])));
-  const was = runningApps ? [...runningApps].join(',') : null;
-  runningApps = next;
-  if ([...next].join(',') !== was) log(`running apps: ${[...next].join(', ') || 'none'}`);
-}
-function refreshRunningApps() {
-  const mac = process.platform === 'darwin';
-  const done = (err, out) => {
-    if (err) { runningApps = null; return; }
-    const text = String(out);
-    runningApps = new Set(Object.keys(APP_NAMES).filter(id => (mac
-      ? new RegExp(`/${APP_NAMES[id]}\\.app/Contents/MacOS/`, 'i')
-      : new RegExp(`^"${APP_NAMES[id]}\\.exe"`, 'im')).test(text)));
-  };
-  if (mac) execFile('ps', ['-axo', 'comm='], { maxBuffer: 8 << 20 }, done);
-  else execFile('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true, maxBuffer: 8 << 20 }, done);
-}
-if (process.platform !== 'darwin') {
-  refreshRunningApps();
-  setInterval(refreshRunningApps, 60 * 1000);
-}
-const runningProviderIds = () => providerIds().filter(id => !runningApps || !(id in APP_NAMES) || runningApps.has(id));
 
 function cycleMode() {
-  const order = ['auto', ...runningProviderIds(), ...Object.keys(remotes)];
+  const order = ['auto', ...cycleProviderIds(), ...Object.keys(remotes)];
   mode = order[(order.indexOf(mode) + 1) % order.length];
   if (isProviderMode(mode)) lastProvider = mode;
   log(`source mode -> ${mode} (target ${targetKey()})`);
@@ -464,7 +463,8 @@ function onPress(k, heldMs) {
       const cmds = prov.actions.newSession
         ? prov.actions.newSession(st.projectFolder(), st.projectName())
         : [{ op: 'open', url: prov.newUrl(st.projectFolder()) }];
-      runAction(cmds);
+      // Starting something may launch the app if it is closed.
+      runAction(cmds.map(c => ({ ...c, launch: true })));
       showOk(i);
       break;
     }
@@ -475,7 +475,8 @@ function onPress(k, heldMs) {
     // for a long prompt's text to finish landing.
     case 'voice': {
       if (!listeningByProvider[pid]) {
-        runAction(prov.actions.voiceToggle(), pid, host);
+        // Starting dictation may launch the app if it is closed.
+        runAction(prov.actions.voiceToggle().map(c => ({ ...c, launch: true })), pid, host);
         listeningByProvider[pid] = true;
         log(`voice listening (${pid})`);
       } else {

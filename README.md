@@ -219,6 +219,10 @@ Everything lives in `%LOCALAPPDATA%\ClaudeDeck\config.json` (on macOS,
   opacity, from 0 to 1 (try `0.6`); 0 or unset turns it off. Approve and Reject dim when no
   session is waiting on you, Stop when none is working, Needs you when nothing needs you, and
   Project when there are no projects. Dimmed keys still respond to presses.
+- **`pageCycle`**: which apps holding Page cycles through. `"all"` (the default) offers every
+  supported app; `"running"` offers only the ones that are open (on macOS the list follows apps
+  opening and quitting; on Windows it is checked once a minute). On a closed app, New and Voice
+  open it first and wait for it to load (macOS).
 - **`codexModels`** — optional array of Codex model slugs (e.g. `["gpt-5.3-codex", "gpt-5-mini"]`)
   to override the automatic list read from `~/.codex/models_cache.json`.
 - **`claudeShortcuts`**: overrides for the keys the deck sends to Claude, for when you
