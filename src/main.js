@@ -940,12 +940,8 @@ function wire(d) {
     onPress(k, held);
   });
   d.on('knob', onKnob);
-  // Pressing the knob is a second Voice button: start dictation, press again to send.
-  d.on('knobPress', () => {
-    const r = KM.round.indexOf('voice');
-    log(`press knob -> voice [${targetKey()}]`);
-    onPress({ index: -1 - (r < 0 ? 0 : r), action: 'voice', slot: null }, 0);
-  });
+  // The knob's press is left free for now: turning it is all it does (effort, applied once it rests).
+  d.on('knobPress', () => log(`press knob (no action) [${targetKey()}]`));
   d.on('disconnected', () => {
     log('pad disconnected; waiting for it to come back');
     try { d.close(); } catch {}
