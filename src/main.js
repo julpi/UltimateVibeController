@@ -628,6 +628,7 @@ function watchFrontmost() {
       buf = buf.slice(i + 1);
       if (!line.startsWith('fg ')) continue;
       try { fgInfo = JSON.parse(line.slice(3)); } catch { continue; }
+      log(`front app: ${fgInfo.proc}`);
       checkActiveTarget();
     }
   });
