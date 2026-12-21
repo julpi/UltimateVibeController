@@ -98,8 +98,9 @@ function sendKeysToScript(keys) {
         const rep = /^([A-Z]+) (\d+)$/i.exec(name);
         const code = KEY_CODES[(rep ? rep[1] : name).toUpperCase()];
         if (rep && code !== undefined) {
-          const times = Math.min(Number(rep[2]), 100);
-          for (let n = 0; n < times; n++) lines.push(mods.length ? `key code ${code} using {${mods.join(', ')}}` : `key code ${code}`);
+          // One System Events call with a list of key codes: far faster than one call per press.
+          const list = `{${Array(Math.min(Number(rep[2]), 100)).fill(code).join(', ')}}`;
+          lines.push(mods.length ? `key code ${list} using {${mods.join(', ')}}` : `key code ${list}`);
           mods = [];
           continue;
         }
@@ -212,8 +213,12 @@ if (require.main === module) {
     chain = chain.then(async () => {
       let reply;
       let cmd = null;
+      const t0 = Date.now();
       try { cmd = JSON.parse(line); reply = await handle(cmd); } catch (e) { reply = `err ${e.message}`; }
+      const ms = Date.now() - t0;
       process.stdout.write(reply + '\n');
+      // Slow commands are reported, so lag shows up in the deck's log with the step that caused it.
+      if (ms > 400) process.stdout.write(`slow ${cmd ? cmd.op : '?'} ${ms}ms\n`);
       // A command with an id is confirmed on its own line, so the deck can wait for it.
       if (cmd && cmd.id) process.stdout.write(`done ${cmd.id} ${String(reply).startsWith('err') ? 'err' : 'ok'}\n`);
     });
