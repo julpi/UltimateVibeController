@@ -404,7 +404,9 @@ function withHoldMark(svg, action, id, slot, bright = false) {
   const armed = holdLit.has(id);
   // Armed: the whole key goes amber until release (then the usual green flash) or cancel.
   if (armed) svg = svg.replace(/<\/svg>$/, `<rect width="100%" height="100%" fill="${R.COLORS.input}" opacity="0.32"/></svg>`);
-  return R.holdMark(svg, color, armed || bright);
+  // A greyed-out key whose hold works shows its mark above the veil at the session slots' level.
+  const rest = slot || bright ? R.HOLD_REST.slot : R.HOLD_REST.key;
+  return R.holdMark(svg, color, armed, rest);
 }
 // Keys whose hold still does something while the key is greyed out (Reject held clears the
 // message box even with nothing waiting): the key dims, but its hold mark is drawn on top, bright.
