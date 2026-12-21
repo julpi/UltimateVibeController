@@ -1098,9 +1098,12 @@ function startMenubar() {
   const stale = () => {
     try { return fs.statSync(bin).mtimeMs < fs.statSync(src).mtimeMs; } catch { return true; }
   };
+  // A fresh copy of the sample config next to config.json, for Open Sample Config.
+  const example = path.join(DECK_DIR, 'config.example.json');
+  try { fs.copyFileSync(path.join(__dirname, '..', 'config.example.json'), example); } catch (e) { log(`sample config: ${e.message}`); }
   const launch = () => {
     const label = process.env.XPC_SERVICE_NAME === 'com.vibecontroller.deck' ? ['--label', 'com.vibecontroller.deck'] : [];
-    menubar = spawn(bin, ['--config', path.join(DECK_DIR, 'config.json'), ...label], { stdio: ['pipe', 'pipe', 'pipe'] });
+    menubar = spawn(bin, ['--config', path.join(DECK_DIR, 'config.json'), '--example', example, ...label], { stdio: ['pipe', 'pipe', 'pipe'] });
     menubar.stdout.on('data', d => {
       for (const line of String(d).split('\n')) if (line.trim() === 'quit') quitAll();
     });
