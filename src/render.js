@@ -183,7 +183,7 @@ function slotFace(slot, tick) {
   const foot = st === 'idle' || st === 'seen' ? slot.project : LABELS[st];
   inner += `<text x="14" y="${U - 12}" font-size="16" font-weight="600" fill="${st === 'idle' || st === 'seen' ? '#6f7380' : c}">${esc(String(foot || '').slice(0, 16))}</text>`;
   if (slot.index !== undefined) {
-    inner += `<text x="${U - 14}" y="${U - 12}" text-anchor="end" font-size="15" font-weight="600" fill="#4b4f59">${slot.index + 1}</text>`;
+    inner += `<text x="${U - 14}" y="${U - 12}" text-anchor="end" font-size="16" font-weight="600" fill="#b9bcc5">${slot.index + 1}</text>`;
   }
   return frame(inner);
 }
