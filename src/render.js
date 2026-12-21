@@ -94,8 +94,11 @@ const KEY_BORDERS = { approve: '#16a34a', reject: '#dc2626' };
 // held. As wide as a working dot and as long as three of them touching. Faint at rest, bright
 // once the press has become a hold, faint again past the cancel time.
 const HOLD_GREY = '#8a8e99';
-function holdMark(svg, color = HOLD_GREY, lit = false) {
-  const mark = `<rect x="${U - 18}" y="${U / 2 - 12.5}" width="8" height="25" rx="4" fill="${color}" opacity="${lit ? 1 : 0.4}"/>`;
+// Opacity at rest: on a session slot's dark face, and on the light keys, where the same opacity
+// reads brighter. Lit (a hold is armed): full.
+const HOLD_REST = { slot: 0.4, key: 0.3 };
+function holdMark(svg, color = HOLD_GREY, lit = false, rest = HOLD_REST.key) {
+  const mark = `<rect x="${U - 18}" y="${U / 2 - 12.5}" width="8" height="25" rx="4" fill="${color}" opacity="${lit ? 1 : rest}"/>`;
   return svg.replace(/<\/svg>$/, `${mark}</svg>`);
 }
 
@@ -423,5 +426,5 @@ module.exports = {
   slotFace, commandFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
   toRgba, toPng, toJpeg, encodeJpeg, toDataUrl,
   setKeySize, keySize, icon, frame,
-  EFFORTS, MODELS, COLORS, ICONS, KEY_BORDERS, HOLD_GREY, holdMark, modelFamily, modelLabel,
+  EFFORTS, MODELS, COLORS, ICONS, KEY_BORDERS, HOLD_GREY, HOLD_REST, holdMark, modelFamily, modelLabel,
 };
