@@ -277,10 +277,19 @@ function shownModel() {
   return cur;
 }
 
+// The effort the deck last sent, until the session's own record catches up (it takes a second or
+// two). Without it the knob would step from the stale recorded value: medium sent, record still
+// high, one step up lands on xhigh.
+let effortSent = null; // { target, level, at }
 function currentEffort() {
   const prov = activeProvider();
   if (picksHeld(prov) && (picks[prov.id] || {}).effort) return picks[prov.id].effort;
-  return (active().focused && active().focused.effort) || prov.defaultEffort || 'high';
+  const recorded = active().focused && active().focused.effort;
+  if (effortSent && effortSent.target === targetKey()) {
+    if (recorded === effortSent.level || Date.now() - effortSent.at > 10000) effortSent = null;
+    else return effortSent.level;
+  }
+  return recorded || prov.defaultEffort || 'high';
 }
 
 function sourceInfo() {
@@ -588,6 +597,7 @@ function applyEffort(i) {
     return;
   }
   runAction(prov.actions.applyEffort(level));
+  effortSent = { target: targetKey(), level, at: Date.now() };
   log(`effort -> ${level} on ${targetKey()}`);
   if (i !== undefined) showOk(i);
   setTimeout(refreshAndDraw, 1500);
