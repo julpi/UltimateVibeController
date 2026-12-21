@@ -239,10 +239,12 @@ Everything lives in `%LOCALAPPDATA%\ClaudeDeck\config.json` (on macOS,
   gestures apart: `single`, `double`, `triple` and `long` (held past 0.7 s, let go before
   `holdCancelMs`). Bind any of them, per action, to another action's name, to `"fireworks"`, or to
   `"none"`, e.g. `{ "gestures": { "plan": { "double": "ship" }, "knob": { "triple": "fireworks" } } }`.
-  Unbound, `single` and `long` do what the key always did, and a double or triple counts as that
-  many single presses. Only a control with a double or triple binding waits `tapWindowMs` (350 ms)
-  after a tap to count the next one; the rest act at once. Default: the knob's triple press sets off
-  the fireworks.
+  Unbound, `single` and `long` do what the key always did. A tap count with no binding falls back
+  to the nearest bound one below it (a triple on a key with only a double binding is a double; a
+  double on a single-only key is one single), and taps beyond a key's highest count are absorbed.
+  A long press never becomes a tap: on a key with no hold it does nothing. A key acts as soon as it
+  reaches its highest bound count (single-only keys at once); taps count while they come within
+  `tapWindowMs` (350 ms) of each other. Default: the knob's triple press sets off the fireworks.
 - **`codexModels`** — optional array of Codex model slugs (e.g. `["gpt-5.3-codex", "gpt-5-mini"]`)
   to override the automatic list read from `~/.codex/models_cache.json`.
 - **`claudeShortcuts`**: overrides for the keys the deck sends to Claude, for when you

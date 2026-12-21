@@ -917,23 +917,36 @@ function fire(k, gesture, held = 0) {
   const b = gestureBindings(k.action);
   log(`gesture ${gesture} on ${k.action}${b[gesture] ? ` -> ${b[gesture]}` : ''} [${targetKey()}]`);
   if (b[gesture]) return runBinding(b[gesture], k);
-  if (gesture === 'single' || gesture === 'long') return onPress(k, held);
-  // A double or triple with no binding of its own: that many single presses.
-  for (let n = gesture === 'double' ? 2 : 3; n > 0; n--) fire(k, 'single');
-  return undefined;
+  return onPress(k, held);
 }
-const taps = new Map(); // control -> { count, timer }
+// A tap count a control has no binding for falls back to the nearest one below it that it has:
+// a triple on a key with only single and double is a double; a double on a single-only key is
+// one single press.
+function tapGesture(b, count) {
+  for (let c = Math.min(count, 3); c > 1; c--) if (b[TAP_NAMES[c]]) return TAP_NAMES[c];
+  return 'single';
+}
+// Taps count while they come within tapWindowMs of each other. A control acts as soon as it
+// reaches its highest bound count (at once for a single-only key), and further taps in the same
+// run are absorbed; below that, it acts when the run ends.
+const taps = new Map(); // control -> { count, timer, fired }
 function tap(id, k) {
   const b = gestureBindings(k.action);
   const most = b.triple ? 3 : b.double ? 2 : 1;
-  if (most === 1) return fire(k, 'single');
-  const t = taps.get(id) || { count: 0, timer: null };
+  const t = taps.get(id) || { count: 0, timer: null, fired: false };
   clearTimeout(t.timer);
   t.count++;
-  if (t.count >= most) { taps.delete(id); return fire(k, TAP_NAMES[t.count]); }
-  t.timer = setTimeout(() => { taps.delete(id); fire(k, TAP_NAMES[t.count]); }, tapWindow());
+  if (!t.fired && t.count >= most) {
+    t.fired = true;
+    fire(k, tapGesture(b, t.count));
+  } else if (t.fired) {
+    log(`extra tap on ${k.action} absorbed`);
+  }
+  t.timer = setTimeout(() => {
+    taps.delete(id);
+    if (!t.fired) fire(k, tapGesture(b, t.count));
+  }, tapWindow());
   taps.set(id, t);
-  return undefined;
 }
 
 function wire(d) {
@@ -957,10 +970,12 @@ function wire(d) {
       log(`hold cancelled on ${k.action} (${held}ms)`);
       return;
     }
-    if (hasHold(k.action) && held > KM.HOLD_MS) {
+    if (held > KM.HOLD_MS) {
+      // A long press never turns into a tap: it runs the hold, or does nothing.
       clearTimeout((taps.get(id) || {}).timer);
       taps.delete(id);
-      fire(k, 'long', held);
+      if (hasHold(k.action)) fire(k, 'long', held);
+      else log(`no long press on ${k.action}`);
       return;
     }
     tap(id, k);
@@ -982,8 +997,10 @@ function wire(d) {
     const held = Date.now() - knobDownAt;
     holdEnd('knob');
     if (hasHold('knob') && held > holdCancelMs()) { log(`hold cancelled on knob (${held}ms)`); return; }
-    if (hasHold('knob') && held > KM.HOLD_MS) fire(knobK, 'long', held);
-    else tap('knob', knobK);
+    if (held > KM.HOLD_MS) {
+      if (hasHold('knob')) fire(knobK, 'long', held);
+      else log('no long press on knob');
+    } else tap('knob', knobK);
   });
   d.on('disconnected', () => {
     log('pad disconnected; waiting for it to come back');
