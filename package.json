@@ -9,7 +9,7 @@
     "probe": "node tools/probe.js",
     "faces": "node tools/faces.js",
     "check:config": "node tools/check-config-example.js",
-    "test": "node --test test/"
+    "test": "node --test"
   },
   "dependencies": {
     "@resvg/resvg-js": "2.6.2",
