@@ -227,6 +227,11 @@ Everything lives in `%LOCALAPPDATA%\ClaudeDeck\config.json` (on macOS,
   supported app; `"running"` offers only the ones that are open (on macOS the list follows apps
   opening and quitting; on Windows it is checked once a minute). On a closed app (macOS), New opens
   it first and waits for it to load; Voice opens it, and dictation starts on the next press.
+- **Model and effort on a closed app (macOS)**: while an app is closed, the Model key and the
+  knob keep your pick (shown as NEXT SESSION / yellow), and the deck remembers the last model and
+  effort it saw in each app (`state/deck-picks.json`). New or Voice on a closed app opens it on a
+  new session, applies them (Claude, as `/model` and `/effort`), and for Voice starts dictation
+  last; the Voice strip shows OPENING until then.
 - **`codexShortcuts`**: override the keys sent to the Codex app, as SendKeys strings (`^` Ctrl,
   `+` Shift, `%` Alt/Option, `#` Cmd on macOS): `focus` (put the cursor in the message box; none
   on macOS), `clear`, `dictate`, `recentModels`. `""` turns a step off.
