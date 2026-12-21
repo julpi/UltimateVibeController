@@ -320,6 +320,18 @@ The deck picks up a saved change at once; no restart.
   is logged in `deck.log` by name and only that part is dropped. While `config.json` is not valid
   JSON (half saved, a stray comma), the last layout that was stays in force.
 
+For editors, the deck writes two files next to `config.json` at every start, built from the same
+code that reads the layout:
+
+- **`actions.json`**: every action by name, with its label, one-line description, the face it
+  brings, and whether it needs a `slot`; and every control, with the gestures and faces it takes.
+- **`layout.schema.json`**: a JSON Schema (2020-12) of the `layout` section. Point an editor at
+  it for completion and checking. It refuses what the deck would report as a mistake (an unknown
+  control, action or face, a gesture a control does not take); a few cross-field rules, such as a
+  `slot` face needing a `slot` number, are only checked by the deck.
+
+An editor should rewrite only the `layout` key of `config.json` and keep every other key as it is.
+
 ## Troubleshooting
 
 **The pad shows a calculator and ignores everything.** It's in the wrong mode. The deck
@@ -377,6 +389,7 @@ protocol.js     the byte layouts. The only file that knows the wire format.
 controls.js     the physical pad: keys, round buttons, knob, strip screens
 default-layout.json  which action each control runs, and what each key shows
 layout.js       resolves the layout in force
+editor-files.js writes actions.json and layout.schema.json for layout editors
 actions.js      everything the deck can do, by name
 gestures.js     single, double, triple and long press
 providers/      Claude, Codex, and Antigravity session readers, links, models, keystroke maps
