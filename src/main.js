@@ -354,7 +354,7 @@ function faceFor(b) {
     }
     case 'page': {
       const total = st.slots.filter(Boolean).length;
-      return R.pageFace(page, total > slotsPerPage() ? 2 : 1, st.overflow, sourceInfo());
+      return R.pageFace(page, total > slotsPerPage() ? 2 : 1, st.overflow, sourceInfo(), slotsPerPage());
     }
     case 'project': {
       const name = st.projectName();
@@ -449,9 +449,13 @@ function drawStrip() {
   for (let i = 0; i < Math.min(C.STRIPS.length, protocol.stripCount); i++) {
     const strip = C.STRIPS[i];
     // A strip screen shows its own face, and the hold mark and greying of the control below it.
-    let svg = stripFaceFor(bind(strip.id).face);
-    svg = withHoldMark(svg, strip.below, bind(strip.id).face);
-    svg = dimIfUnavailable(svg, bind(strip.below).single);
+    // A blank strip (set to null) stays dark: no hold mark, nothing to grey.
+    const face = bind(strip.id).face;
+    let svg = stripFaceFor(face);
+    if (face !== 'blank') {
+      svg = withHoldMark(svg, strip.below, face);
+      svg = dimIfUnavailable(svg, bind(strip.below).single);
+    }
     if (fireworks) svg = fireworks.applyStrip(svg, i);
     const key = `strip:${i}`;
     if (lastSent.get(key) === svg) continue;

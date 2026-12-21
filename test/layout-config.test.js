@@ -177,3 +177,14 @@ test('the sample config\'s layout section resolves to the default, with no probl
   assert.deepEqual(r.controls, D);
   assert.deepEqual(r.problems, []);
 });
+
+test('inherited names are not controls', () => {
+  const r = resolve({ layout: { controls: { constructor: { single: 'ship' }, toString: null } } });
+  assert.equal(r.problems.length, 2, r.problems.join(' | '));
+  assert.ok(!Object.hasOwn(r.controls, 'constructor'));
+});
+
+test('the page offset counts slots on any control, not only slot faces', () => {
+  assert.equal(resolve({ layout: { controls: { round1: { single: 'slot.jump', slot: 7 } } } }).slotsPerPage, 7);
+  assert.equal(resolve({ layout: { controls: { key7: { face: 'slot', slot: 9 } } } }).slotsPerPage, 9);
+});

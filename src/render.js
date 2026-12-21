@@ -219,7 +219,8 @@ function effortFace(level, pending, tick, efforts = EFFORTS, accent = '#a78bfa')
 
 // source: { label: 'THIS PC' | host, remote: bool, forced: bool, online: bool,
 //           providerLabel?: 'CLAUDE' | 'CODEX', providerAccent?: '#...', providerForced?: bool }
-function pageFace(page, pages, overflow, source) {
+function pageFace(page, pages, overflow, source, perPage = 6) {
+  const range = page === 0 ? `1–${perPage}` : `${perPage + 1}–${2 * perPage}`;
   const remote = source && source.remote;
   const bg = remote ? '#dfe9ff' : '#e9eaee';
   const hasProv = !!(source && source.providerLabel);
@@ -239,11 +240,11 @@ function pageFace(page, pages, overflow, source) {
     }
     inner += `<text x="${tx}" y="21" text-anchor="middle" font-size="${psize}" font-weight="700" fill="#fff" letter-spacing="${ptag.length > 8 ? 0.6 : 1.2}">${esc(ptag)}</text>`;
     inner += icon(remote ? 'remote' : 'page', 54, 32, 36, '#1c1d21', 1.8);
-    inner += `<text x="72" y="90" text-anchor="middle" font-size="22" font-weight="700" fill="#1c1d21">${page === 0 ? '1–6' : '7–12'}</text>`;
+    inner += `<text x="72" y="90" text-anchor="middle" font-size="22" font-weight="700" fill="#1c1d21">${range}</text>`;
     inner += `<text x="72" y="109" text-anchor="middle" font-size="13" font-weight="600" fill="#5d6068">${pages > 1 ? `PAGE ${page + 1}/${pages}` : 'SLOTS'}${overflow ? ` +${overflow}` : ''}</text>`;
   } else {
     inner += icon(remote ? 'remote' : 'page', 50, 10, 44, '#1c1d21', 1.8);
-    inner += `<text x="72" y="84" text-anchor="middle" font-size="22" font-weight="700" fill="#1c1d21">${page === 0 ? '1–6' : '7–12'}</text>`;
+    inner += `<text x="72" y="84" text-anchor="middle" font-size="22" font-weight="700" fill="#1c1d21">${range}</text>`;
     inner += `<text x="72" y="105" text-anchor="middle" font-size="14" font-weight="600" fill="#5d6068">${pages > 1 ? `PAGE ${page + 1}/${pages}` : 'SLOTS'}${overflow ? ` +${overflow}` : ''}</text>`;
   }
   if (source) {

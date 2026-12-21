@@ -9,16 +9,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 function createLayoutWatch({ file, loadConfig, configError, resolve, log = () => {}, repaint = () => {}, debounceMs = 150 }) {
-  let last = null;   // the last layout resolved from a readable config
+  // The layout in force: input and drawing both read it, and it changes only in check(), right
+  // before the repaint, so a key never acts on a binding its face does not show yet.
+  let last = null;
   let shown = null;  // JSON of the controls last announced, to repaint only on real changes
   let reported = '[]'; // JSON of the problems last logged, to log each new set once
   let timer = null;
   let watcher = null;
 
   function current() {
-    const cfg = loadConfig();
-    if (configError() && last) return last;
-    return (last = resolve(cfg));
+    return last || (last = resolve(loadConfig()));
   }
 
   // Reads config.json again and, if the layout changed, logs it with its problems and repaints.
@@ -26,7 +26,8 @@ function createLayoutWatch({ file, loadConfig, configError, resolve, log = () =>
     const cfg = loadConfig();
     const err = configError();
     if (err) { log(`config.json cannot be read (${err}); the last good layout stays`); return false; }
-    const r = current();
+    const r = resolve(cfg);
+    last = r;
     const json = JSON.stringify(r.controls);
     const problems = JSON.stringify(r.problems);
     const first = shown === null;

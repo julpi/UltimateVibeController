@@ -312,7 +312,7 @@ The deck picks up a saved change at once; no restart.
   `effort`, `blank`). Left out, it is the face of the key's single action. The hold mark appears
   when `long` is bound; greying out follows the single action.
 - **`slot`**: the session slot (1, 2, ...) a `slot` face shows and the slot actions act on. Page 2
-  adds the highest slot number on page 1 (6 by default).
+  adds the highest slot number any control reaches on page 1 (6 by default); the Page key shows the ranges.
 - **`null`** for a control leaves it dark and doing nothing.
 - **Mistakes never stop the deck**: an unknown control, action or face, or a missing slot number,
   is logged in `deck.log` by name and only that part is dropped. While `config.json` is not valid

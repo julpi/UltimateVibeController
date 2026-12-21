@@ -107,3 +107,15 @@ test('a config that never could be read gives the default layout', () => {
   assert.equal(w.current().controls.key7.single, 'new');
   assert.ok(configError());
 });
+
+test('a save takes effect when it is checked, not before', () => {
+  save(JSON.stringify({ layout: { controls: { key7: { single: 'approve' } } } }));
+  const w = createLayoutWatch({ file: CONFIG_FILE, loadConfig, configError, resolve });
+  w.check();
+  assert.equal(w.current().controls.key7.single, 'approve');
+  save(JSON.stringify({ layout: { controls: { key7: { single: 'ship' } } } }));
+  // The pad still shows Approve until the watcher checks the save and repaints.
+  assert.equal(w.current().controls.key7.single, 'approve');
+  w.check('test');
+  assert.equal(w.current().controls.key7.single, 'ship');
+});

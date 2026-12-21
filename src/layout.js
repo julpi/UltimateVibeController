@@ -110,7 +110,7 @@ function build(cfg = {}) {
       if (layout.controls !== undefined && !isObject(layout.controls)) problems.push('layout.controls: not an object; ignored');
       else {
         for (const [id, entry] of Object.entries(layout.controls || {})) {
-          if (!C.BY_ID[id]) { problems.push(`layout.controls.${id}: no such control; ignored`); continue; }
+          if (!Object.hasOwn(C.BY_ID, id)) { problems.push(`layout.controls.${id}: no such control; ignored`); continue; }
           const b = control(id, entry, problems);
           if (b) { controls[id] = b; own.add(id); }
         }
@@ -118,9 +118,9 @@ function build(cfg = {}) {
     }
   }
   foldGestures(controls, cfg.gestures, own, problems);
-  // Page 2 adds the highest slot number shown on page 1 (6 by default), so moving or removing a
-  // slot key never shifts the others or shows a slot twice.
-  const slotsPerPage = Math.max(0, ...C.KEYS.map(k => controls[k.id]).filter(b => b.face === 'slot').map(b => b.slot)) || 6;
+  // Page 2 adds the highest slot number any control reaches on page 1 (6 by default), so moving
+  // or removing a slot key never shifts the others or reaches a slot twice.
+  const slotsPerPage = Math.max(0, ...Object.values(controls).map(b => b.slot).filter(Number.isInteger)) || 6;
   return { controls, slotsPerPage, problems };
 }
 
