@@ -57,7 +57,12 @@ Rebase only unpublished or PR feature branches onto `upstream-main`, never `main
 ## Propose a change upstream
 
 Open the PR from a `feature/` branch that was cut from `upstream-main`, with `--repo DandanITman/UltimateVibeController --head julpi:feature/<name>`.
-Open: [#4](https://github.com/DandanITman/UltimateVibeController/pull/4) `claudeShortcuts` overrides.
+Open:
+- [#4](https://github.com/DandanITman/UltimateVibeController/pull/4) `claudeShortcuts` overrides.
+- [#5](https://github.com/DandanITman/UltimateVibeController/pull/5) rounded caps on light keys (`pr/rounded-keycaps`).
+- [#6](https://github.com/DandanITman/UltimateVibeController/pull/6) optional dimming, `dimUnavailable` (`pr/dim-unavailable-keys`).
+
+Kept in this fork only: green and red borders with static glow on Approve and Reject, and the A badge for auto mode.
 
 ## Local config
 
