@@ -206,11 +206,13 @@ function pageFace(page, pages, overflow, source) {
   const hasProv = !!(source && source.providerLabel);
   let inner = '';
   if (hasProv) {
-    const ptag = String(source.providerLabel).toUpperCase().slice(0, 11);
+    // "AUTO · CLAUDE" while the deck follows the app in front; just "CLAUDE" when pinned to it.
+    const name = String(source.providerLabel).toUpperCase().slice(0, 11);
+    const ptag = source.providerForced ? name : `AUTO · ${name}`;
     const pcol = source.providerAccent || '#5d6068';
-    const psize = ptag.length > 8 ? 11 : 13;
+    const psize = ptag.length > 14 ? 9.5 : ptag.length > 8 ? 11 : 13;
     inner += `<rect x="12" y="6" width="120" height="22" rx="11" fill="${pcol}"/>` +
-      `<text x="72" y="21" text-anchor="middle" font-size="${psize}" font-weight="700" fill="#fff" letter-spacing="${ptag.length > 8 ? 0.6 : 1.2}">${esc(ptag)}${source.providerForced ? ' •' : ''}</text>`;
+      `<text x="72" y="21" text-anchor="middle" font-size="${psize}" font-weight="700" fill="#fff" letter-spacing="${ptag.length > 8 ? 0.6 : 1.2}">${esc(ptag)}</text>`;
     inner += icon(remote ? 'remote' : 'page', 54, 32, 36, '#1c1d21', 1.8);
     inner += `<text x="72" y="90" text-anchor="middle" font-size="22" font-weight="700" fill="#1c1d21">${page === 0 ? '1–6' : '7–12'}</text>`;
     inner += `<text x="72" y="109" text-anchor="middle" font-size="13" font-weight="600" fill="#5d6068">${pages > 1 ? `PAGE ${page + 1}/${pages}` : 'SLOTS'}${overflow ? ` +${overflow}` : ''}</text>`;
