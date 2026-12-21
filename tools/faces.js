@@ -8,7 +8,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const R = require('../src/render');
-const KM = require('../src/keymap');
+const C = require('../src/controls');
+const { resolve } = require('../src/layout');
+const { loadConfig } = require('../src/store');
+const LAYOUT = resolve(loadConfig());
 const { Store, snapshot } = require('../src/store');
 const { getProvider } = require('../src/providers');
 
@@ -60,9 +63,9 @@ const model = (st.focused && st.focused.model) || (prov.id === 'codex' ? 'gpt-5.
 const effort = (st.focused && st.focused.effort) || prov.defaultEffort || 'high';
 const efforts = prov.effortsFor(model);
 
-function faceFor(k) {
-  switch (k.action) {
-    case 'slot': return R.slotFace(st.slot(k.slot), tick);
+function faceFor(b) {
+  switch (b.face) {
+    case 'slot': return R.slotFace(st.slot(b.slot - 1), tick);
     case 'new': return R.commandFace('new', 'New');
     case 'approve': return R.commandFace('approve', 'Approve');
     case 'reject': return R.commandFace('reject', 'Reject');
@@ -79,7 +82,7 @@ function faceFor(k) {
     }
     case 'page': {
       const total = st.slots.filter(Boolean).length;
-      return R.pageFace(0, total > KM.slotsPerPage ? 2 : 1, st.overflow, {
+      return R.pageFace(0, total > LAYOUT.slotsPerPage ? 2 : 1, st.overflow, {
         label: 'THIS PC', remote: false, forced: false, online: true,
         providerLabel: prov.label, providerAccent: prov.accent, providerForced: false,
       });
@@ -95,16 +98,23 @@ function faceFor(k) {
 
 const img = svg => `<img src="${R.toDataUrl(svg)}" width="${KEY_PX}" height="${KEY_PX}" alt="">`;
 
-const rows = KM.GRID.map((row, r) =>
-  `<div class="row">${row.map((_, c) => {
-    const k = KM.keys.find(x => x.row === r && x.col === c);
-    return `<div class="key">${img(faceFor(k))}<span>${k.action}${k.slot !== null ? ` ${k.slot + 1}` : ''}</span></div>`;
+const rows = Array.from({ length: C.ROWS }, (_, r) =>
+  `<div class="row">${C.KEYS.filter(k => k.row === r).map(k => {
+    const b = LAYOUT.controls[k.id] || {};
+    return `<div class="key">${img(faceFor(b))}<span>${b.single || b.face || 'blank'}${b.face === 'slot' ? ` ${b.slot}` : ''}</span></div>`;
   }).join('')}</div>`).join('\n');
 
+const stripFace = face => {
+  if (face === 'effort') return R.stripFace('effort', { level: effort, pending: false, efforts, providerAccent: prov.accent });
+  if (face === 'voice') return R.stripFace('voice', { listening: false, tick, providerAccent: prov.accent });
+  if (face === 'blank' || !face) return R.frame('');
+  return R.stripFace(face, { providerAccent: prov.accent });
+};
 const strip = `<div class="row strip">` +
-  `<div class="key">${img(R.stripFace('voice', { listening: false, tick, providerAccent: prov.accent }))}<span>voice (strip)</span></div>` +
-  `<div class="key">${img(R.stripFace('stop', { providerAccent: prov.accent }))}<span>stop (strip)</span></div>` +
-  `<div class="key">${img(R.stripFace('effort', { level: effort, pending: false, efforts, providerAccent: prov.accent }))}<span>knob: effort</span></div>` +
+  C.STRIPS.map(s => {
+    const face = (LAYOUT.controls[s.id] || {}).face;
+    return `<div class="key">${img(stripFace(face))}<span>${face || 'blank'} (${s.id})</span></div>`;
+  }).join('') +
   `</div>`;
 
 const html = `<!doctype html><meta charset="utf-8"><title>Vibe Controller deck preview (${prov.label})</title>

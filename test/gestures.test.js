@@ -3,7 +3,8 @@
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { createGestures, tapGesture } = require('../src/gestures');
-const KM = require('../src/keymap');
+const { HOLD_MS } = require('../src/controls');
+const { resolve } = require('../src/layout');
 
 const WINDOW = 350;
 let cfg;
@@ -39,17 +40,20 @@ beforeEach(() => {
   ran = [];
   g = createGestures({
     loadConfig: () => cfg,
-    onPress: (k, held) => ran.push(`${k.action}${held > KM.HOLD_MS ? ':long' : ''}`),
-    fireworks: () => ran.push('fireworks'),
+    // Bindings from the layout, with the old per-action "gestures" setting folded in.
+    bindings: id => resolve(cfg).controls[id],
+    run: name => { if (name !== 'none') ran.push(name); },
     timers: clock,
   });
 });
 
-const key = action => ({ index: 0, action, slot: null });
-const taps = (id, k, n, gap = 100) => {
+// The default layout's keys: key8 Approve, key9 Reject, key14 Plan, key1 a slot.
+const ID = { approve: 'key8', reject: 'key9', plan: 'key14', knob: 'knob', slot: 'key1' };
+const key = action => ({ id: ID[action], index: 0, slot: null });
+const taps = (k, n, gap = 100) => {
   for (let i = 0; i < n; i++) {
     if (i) clock.tick(gap);
-    g.release(id, k, 80);
+    g.release(k, 80);
   }
 };
 
@@ -63,24 +67,24 @@ test('tapGesture falls back to the nearest lower bound count', () => {
 
 // The ten tap cases.
 test('1. single-only key acts at once on the first tap', () => {
-  taps('key:0', key('approve'), 1);
+  taps(key('approve'), 1);
   assert.deepEqual(ran, ['approve']);
 });
 
 test('2. single-only key: a second quick tap is absorbed', () => {
-  taps('key:0', key('approve'), 2);
+  taps(key('approve'), 2);
   clock.tick(WINDOW);
   assert.deepEqual(ran, ['approve']);
 });
 
 test('3. taps further apart than the window are separate singles', () => {
-  taps('key:0', key('approve'), 2, WINDOW + 1);
+  taps(key('approve'), 2, WINDOW + 1);
   assert.deepEqual(ran, ['approve', 'approve']);
 });
 
 test('4. key with a double: one tap waits for the window, then single', () => {
   cfg.gestures = { plan: { double: 'ship' } };
-  taps('key:0', key('plan'), 1);
+  taps(key('plan'), 1);
   assert.deepEqual(ran, []);
   clock.tick(WINDOW);
   assert.deepEqual(ran, ['plan']);
@@ -88,7 +92,7 @@ test('4. key with a double: one tap waits for the window, then single', () => {
 
 test('5. key with a double: two taps run the double at once', () => {
   cfg.gestures = { plan: { double: 'ship' } };
-  taps('key:0', key('plan'), 2);
+  taps(key('plan'), 2);
   assert.deepEqual(ran, ['ship']);
   clock.tick(WINDOW);
   assert.deepEqual(ran, ['ship']);
@@ -96,26 +100,26 @@ test('5. key with a double: two taps run the double at once', () => {
 
 test('6. key with a double: a third tap is absorbed', () => {
   cfg.gestures = { plan: { double: 'ship' } };
-  taps('key:0', key('plan'), 3);
+  taps(key('plan'), 3);
   clock.tick(WINDOW);
   assert.deepEqual(ran, ['ship']);
 });
 
 test('7. knob (triple only by default): three taps set off the fireworks', () => {
-  taps('knob', key('knob'), 3);
+  taps(key('knob'), 3);
   assert.deepEqual(ran, ['fireworks']);
 });
 
-test('8. knob: two taps fall back to one single press', () => {
-  taps('knob', key('knob'), 2);
+test('8. knob: two taps fall back to its single press, which does nothing by default', () => {
+  taps(key('knob'), 2);
   assert.deepEqual(ran, []);
   clock.tick(WINDOW);
-  assert.deepEqual(ran, ['knob']);
+  assert.deepEqual(ran, []);
 });
 
 test('9. double and triple bound: two taps run the double once the window ends', () => {
   cfg.gestures = { plan: { double: 'ship', triple: 'next' } };
-  taps('key:0', key('plan'), 2);
+  taps(key('plan'), 2);
   assert.deepEqual(ran, []);
   clock.tick(WINDOW);
   assert.deepEqual(ran, ['ship']);
@@ -123,101 +127,124 @@ test('9. double and triple bound: two taps run the double once the window ends',
 
 test('10. triple bound: four or more taps run the triple once', () => {
   cfg.gestures = { plan: { double: 'ship', triple: 'next' } };
-  taps('key:0', key('plan'), 5);
+  taps(key('plan'), 5);
   clock.tick(WINDOW);
   assert.deepEqual(ran, ['next']);
 });
 
 test('each control counts its own taps', () => {
-  cfg.gestures = { plan: { double: 'ship' } };
-  g.release('key:0', key('plan'), 80);
-  g.release('key:1', key('plan'), 80);
+  cfg.gestures = { plan: { double: 'ship' }, model: { double: 'ship' } };
+  g.release(key('plan'), 80);
+  g.release({ id: 'key13', index: 12, slot: null }, 80);
   clock.tick(WINDOW);
-  assert.deepEqual(ran, ['plan', 'plan']);
+  assert.deepEqual(ran, ['plan', 'model.next']);
 });
 
 test('a single binding replaces the single press', () => {
   cfg.gestures = { approve: { single: 'stop' } };
-  taps('key:0', key('approve'), 1);
+  taps(key('approve'), 1);
   assert.deepEqual(ran, ['stop']);
 });
 
 test('"none" does nothing', () => {
   cfg.gestures = { approve: { single: 'none' } };
-  taps('key:0', key('approve'), 1);
+  taps(key('approve'), 1);
   assert.deepEqual(ran, []);
 });
 
 // Long press and cancel.
 test('long press on a hold action runs its own hold', () => {
-  g.release('key:0', key('reject'), KM.HOLD_MS + 1);
-  assert.deepEqual(ran, ['reject:long']);
+  g.release(key('reject'), HOLD_MS + 1);
+  assert.deepEqual(ran, ['composer.clear']);
 });
 
 test('exactly the hold time is still a tap', () => {
-  g.release('key:0', key('reject'), KM.HOLD_MS);
+  g.release(key('reject'), HOLD_MS);
   assert.deepEqual(ran, ['reject']);
 });
 
 test('long press on an action without a hold does nothing', () => {
-  g.release('key:0', key('approve'), 1500);
+  g.release(key('approve'), 1500);
   clock.tick(WINDOW);
   assert.deepEqual(ran, []);
 });
 
 test('a long binding gives any action a hold', () => {
   cfg.gestures = { approve: { long: 'stop' } };
-  assert.equal(g.hasHold('approve'), true);
-  g.release('key:0', key('approve'), 1500);
+  assert.equal(g.hasHold('key8'), true);
+  g.release(key('approve'), 1500);
   assert.deepEqual(ran, ['stop']);
 });
 
 test('a long binding replaces an action\'s own hold', () => {
   cfg.gestures = { plan: { long: 'ship' } };
-  g.release('key:0', key('plan'), 1500);
+  g.release(key('plan'), 1500);
   assert.deepEqual(ran, ['ship']);
 });
 
 test('held past holdCancelMs cancels the hold', () => {
-  g.release('key:0', key('reject'), 5001);
+  g.release(key('reject'), 5001);
   clock.tick(WINDOW);
   assert.deepEqual(ran, []);
 });
 
 test('holdCancelMs never drops below the hold time plus 500 ms', () => {
   cfg.holdCancelMs = 100;
-  assert.equal(g.holdCancelMs(), KM.HOLD_MS + 500);
-  g.release('key:0', key('reject'), KM.HOLD_MS + 400);
-  assert.deepEqual(ran, ['reject:long']);
+  assert.equal(g.holdCancelMs(), HOLD_MS + 500);
+  g.release(key('reject'), HOLD_MS + 400);
+  assert.deepEqual(ran, ['composer.clear']);
 });
 
 test('an action without a hold is never cancelled, just ignored', () => {
-  g.release('key:0', key('approve'), 9000);
+  g.release(key('approve'), 9000);
   assert.deepEqual(ran, []);
 });
 
 test('a long press drops the taps still counting on that control', () => {
   cfg.gestures = { plan: { double: 'ship' } };
-  g.release('key:0', key('plan'), 80);
+  g.release(key('plan'), 80);
   clock.tick(100);
-  g.release('key:0', key('plan'), 1500);
+  g.release(key('plan'), 1500);
   clock.tick(WINDOW);
-  assert.deepEqual(ran, ['plan:long']);
+  assert.deepEqual(ran, ['code-review']);
 });
 
 test('tapWindowMs comes from config', () => {
   cfg.tapWindowMs = 600;
   cfg.gestures = { plan: { double: 'ship' } };
-  taps('key:0', key('plan'), 2, 500);
+  taps(key('plan'), 2, 500);
   assert.deepEqual(ran, ['ship']);
 });
 
 test('the knob keeps its triple when config binds other knob gestures', () => {
   cfg.gestures = { knob: { double: 'stop' } };
-  assert.deepEqual(g.gestureBindings('knob'), { triple: 'fireworks', double: 'stop' });
+  const b = resolve(cfg).controls.knob;
+  assert.equal(b.triple, 'fireworks');
+  assert.equal(b.double, 'stop');
 });
 
-test('every hold action reports a hold; others do not', () => {
-  for (const a of KM.HOLD_ACTIONS) assert.equal(g.hasHold(a), true, a);
-  for (const a of ['new', 'approve', 'stop', 'ship', 'next', 'effort', 'knob']) assert.equal(g.hasHold(a), false, a);
+test('the old hold keys report a hold; the others do not', () => {
+  for (const id of ['key1', 'key2', 'key3', 'key4', 'key5', 'key6', 'key9', 'key12', 'key13', 'key14', 'key15', 'round1']) {
+    assert.equal(g.hasHold(id), true, id);
+  }
+  for (const id of ['key7', 'key8', 'key10', 'key11', 'round2', 'knob']) assert.equal(g.hasHold(id), false, id);
+});
+
+test('the knob keeps counting taps across a long press', () => {
+  cfg.gestures = { knob: { long: 'stop' } };
+  const k = key('knob');
+  g.release(k, 80);
+  clock.tick(100);
+  g.release(k, 80);
+  clock.tick(100);
+  g.release(k, 1500, { dropTaps: false });
+  assert.deepEqual(ran, ['stop']);
+  clock.tick(100);
+  g.release(k, 80);
+  assert.deepEqual(ran, ['stop', 'fireworks']);
+});
+
+test('a gesture with nothing bound does nothing', () => {
+  g.fire(key('approve'), 'triple');
+  assert.deepEqual(ran, []);
 });
