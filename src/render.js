@@ -79,20 +79,19 @@ function icon(name, x, y, size, color, strokeW = 1.9) {
   return `<g transform="translate(${x} ${y}) scale(${k})" fill="none" stroke="${color}" color="${color}" stroke-width="${strokeW}" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</g>`;
 }
 
-// Light keycap face for command keys, like the white Codex Micro keys.
-// Keys whose meaning is a yes or a no get a faint matching keycap, so they read at a glance.
-const KEY_TINTS = {
-  approve: { centre: '#f1fbf4', edge: '#c3ebcf' },
-  reject: { centre: '#fdf2f2', edge: '#f4c7c7' },
-};
+// Keys whose meaning is a yes or a no get a rounded border in a matching colour, drawn like
+// the session slots' state border, so they read at a glance. A shade darker than pure green
+// and red, which glare on the pad.
+const KEY_BORDERS = { approve: '#16a34a', reject: '#dc2626' };
 
+// Light keycap face for command keys, like the white Codex Micro keys.
 function commandFace(name, label, opts = {}) {
   const { accent = null, badge = null, dim = false } = opts;
-  const tint = !dim && KEY_TINTS[name];
-  const bg = dim ? '#9a9ca3' : (tint ? tint.edge : '#e9eaee');
-  const centre = tint ? tint.centre : '#ffffff';
-  let inner = `<defs><radialGradient id="g" cx="50%" cy="38%" r="70%"><stop offset="0" stop-color="${centre}"/><stop offset="1" stop-color="${bg}"/></radialGradient></defs>` +
+  const bg = dim ? '#9a9ca3' : '#e9eaee';
+  const border = !dim && KEY_BORDERS[name];
+  let inner = `<defs><radialGradient id="g" cx="50%" cy="38%" r="70%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="${bg}"/></radialGradient></defs>` +
     `<rect width="${U}" height="${U}" fill="url(#g)"/>`;
+  if (border) inner += `<rect x="3" y="3" width="${U - 6}" height="${U - 6}" rx="16" fill="none" stroke="${border}" stroke-width="6"/>`;
   if (accent) inner += `<rect x="4" y="4" width="${U - 8}" height="${U - 8}" rx="18" fill="none" stroke="${accent}" stroke-width="8"/>`;
   inner += icon(name, 38, 26, 68, '#1c1d21', 1.7);
   if (label) inner += `<text x="72" y="124" text-anchor="middle" font-size="17" font-weight="600" fill="#5d6068" letter-spacing="1.5">${esc(label.toUpperCase())}</text>`;
