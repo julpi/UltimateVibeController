@@ -95,3 +95,8 @@ Words Jules uses for the key faces, so every session reads them the same way:
 Every control supports single, double, triple and long press (see `gestures` in the README).
 The pad reports one round button at a time, so two buttons held together cannot be detected;
 the knob's triple press sets off the fireworks instead.
+
+## Menu bar (macOS)
+
+`src/menubar/DeckMenu.swift`, built by the deck into `~/Library/Application Support/ClaudeDeck/menubar/DeckMenu`.
+Launch at login uses `launchctl enable/disable`; Quit uses `launchctl bootout`. See README, Menu bar.
