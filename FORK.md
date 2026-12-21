@@ -66,7 +66,9 @@ The deck runs on its own Node in `~/Library/Application Support/UltimateVibeCont
 
 Words Jules uses for the key faces, so every session reads them the same way:
 
-- **glow**: the top-edge light of a session slot, a radial gradient (`cx 50% cy 0% r 110%`) from the state colour at about 0.5 opacity to transparent, as on a working (blue) or waiting (yellow) slot. Approve and Reject glow green and red only while they can act.
+- **glow**: the top-edge light of a session slot, a radial gradient (`cx 50% cy 0% r 110%`) from a colour to transparent. Two kinds:
+  - **static glow**: steady. A waiting slot (yellow) and an error slot (red) at 0.5 opacity, a done slot (green) at 0.42, and Approve and Reject in green and red at 0.5 while they can act.
+  - **blinking glow**: alternates between 0.5 and 0.26 on each animation tick. Only a working slot (blue) has it.
 - **rounded cap**: every light key is a rounded rectangle matching the slot border (`x 3, y 3, rx 16`), not a full square.
 - **greyed out**: a key that can do nothing right now sits under a 60% black veil. Presses still go through.
 - **A badge**: the white circle with an "A" on the Page key's app chip, meaning auto mode (following the app in front). Pinned to one app, the chip shows the name alone.
