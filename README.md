@@ -261,16 +261,11 @@ changing a setting.
 - **`codexShortcuts`**: override the keys sent to the Codex app, as SendKeys strings (`^` Ctrl,
   `+` Shift, `%` Alt/Option, `#` Cmd on macOS): `focus` (put the cursor in the message box; none
   on macOS), `clear`, `dictate`, `recentModels`. `""` turns a step off.
-- **`gestures`**: every control (each grid key, both round buttons, the knob press) tells four
-  gestures apart: `single`, `double`, `triple` and `long` (held past 0.7 s, let go before
-  `holdCancelMs`). Bind any of them, per action, to another action's name, to `"fireworks"`, or to
-  `"none"`, e.g. `{ "gestures": { "plan": { "double": "ship" } } }`.
-  Unbound, `single` and `long` do what the key always did. A tap count with no binding falls back
-  to the nearest bound one below it (a triple on a key with only a double binding is a double; a
-  double on a single-only key is one single), and taps beyond a key's highest count are absorbed.
-  A long press never becomes a tap: on a key with no hold it does nothing. A key acts as soon as it
-  reaches its highest bound count (single-only keys at once); taps count while they come within
-  `tapWindowMs` (350 ms) of each other.
+- **`layout`**: what every key, round button and knob gesture does, and what each key shows.
+  See [Layout](#layout) below.
+- **`gestures`** (older, still read): per action, e.g. `{ "gestures": { "plan": { "double": "ship" } } }`
+  binds a double press on whichever key shows Plan. It applies to every control the `layout`
+  section does not set; prefer `layout`.
 - **`codexModels`** — optional array of Codex model slugs (e.g. `["gpt-5.3-codex", "gpt-5-mini"]`)
   to override the automatic list read from `~/.codex/models_cache.json`.
 - **`claudeShortcuts`**: overrides for the keys the deck sends to Claude, for when you
@@ -279,9 +274,51 @@ changing a setting.
   example, if Claude's dictation shortcut is Option+Cmd+D:
   `"claudeShortcuts": { "dictate": "%#d" }`. Read on every press, so no restart is needed.
 
-The default layout is [`src/default-layout.json`](src/default-layout.json): which action each
-key, round button and knob gesture runs, and what each key shows. The actions are listed in
-[`src/actions.js`](src/actions.js).
+### Layout
+
+The pad's layout lives in the `layout` section of `config.json`, next to the other settings.
+List only the controls you want to change: each one listed replaces that control's default as a
+whole, and every other control keeps the default
+([`src/default-layout.json`](src/default-layout.json), also in full in `config.example.json`).
+The deck picks up a saved change at once; no restart.
+
+```json
+{
+  "layout": {
+    "version": 1,
+    "controls": {
+      "key7":  { "face": "approve", "single": "approve" },
+      "key8":  { "face": "new", "single": "new" },
+      "key14": { "face": "plan", "single": "plan", "double": "ship", "long": "code-review" },
+      "knob":  { "triple": "fireworks", "double": "next", "left": "effort.down", "right": "effort.up" }
+    }
+  }
+}
+```
+
+- **Controls**: `key1` ... `key15` (3 columns x 5 rows, top-left first, left to right),
+  `round1` and `round2` (the round buttons), `knob`, and `strip1` ... `strip3` (the small screens
+  above: a face only; `strip1` sits above `round1`, `strip2` above `round2`, `strip3` above the
+  knob, and each shows the hold mark and greying of the control below it).
+- **Gestures**: `single`, `double`, `triple`, `long` (held past 0.7 s, let go before
+  `holdCancelMs`), and for the knob also `left` and `right` (one per detent). Each takes an action
+  name (the list is in [`src/actions.js`](src/actions.js)); `null` or a missing gesture does
+  nothing. A tap count with no binding falls back to the nearest bound one below it (a triple on a
+  key with only a double is a double), and taps beyond a key's highest count are absorbed. A long
+  press never becomes a tap. A key acts as soon as it reaches its highest bound count (single-only
+  keys at once); taps count while they come within `tapWindowMs` (350 ms) of each other.
+- **`face`**: what the key shows: `slot`, `new`, `approve`, `reject`, `ship`, `plan`, `voice`,
+  `stop`, `model`, `effort`, `next`, `page`, `project` or `blank` (strips: `voice`, `stop`,
+  `effort`, `blank`). Left out, it is the face of the key's single action. The hold mark appears
+  when `long` is bound; greying out follows the single action.
+- **`slot`**: the session slot (1, 2, ...) a `slot` face shows and the slot actions act on. Page 2
+  adds the highest slot number any control reaches on page 1 (6 by default); the Page key shows
+  the ranges. Sessions only take slots a key shows (up to `slotCount`); the rest count as
+  overflow on the Page key. A `slot` on a control that neither shows nor acts on a slot is ignored.
+- **`null`** for a control leaves it dark and doing nothing.
+- **Mistakes never stop the deck**: an unknown control, action or face, or a missing slot number,
+  is logged in `deck.log` by name and only that part is dropped. While `config.json` is not valid
+  JSON (half saved, a stray comma), the last layout that was stays in force.
 
 ## Troubleshooting
 

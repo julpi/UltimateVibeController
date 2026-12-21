@@ -24,7 +24,8 @@ const C = require('./controls');
 const A = require('./actions');
 const Layout = require('./layout');
 const { Deck, isPresent } = require('./device');
-const { Store, loadConfig, DECK_DIR, STATE_DIR, readJson } = require('./store');
+const { Store, loadConfig, configError, DECK_DIR, STATE_DIR, CONFIG_FILE, readJson } = require('./store');
+const { createLayoutWatch } = require('./layout-watch');
 const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
 
@@ -157,6 +158,7 @@ function getStore(pid, host) {
       return r ? request(r, 'GET', urlPath) : Promise.reject(new Error('remote removed'));
     }, pid);
   }
+  st.reach = () => layout().reach;
   stores.set(key, st);
   return st;
 }
@@ -316,8 +318,11 @@ function sourceInfo() {
 }
 
 // ---------- drawing ----------
-// The layout in force, and one control's binding in it.
-const layout = () => Layout.resolve(loadConfig());
+// The layout in force (layout-watch.js), and one control's binding in it.
+const layoutWatch = createLayoutWatch({
+  file: CONFIG_FILE, loadConfig, configError, resolve: Layout.resolve, log, repaint: () => { if (page && layout().pages < 2) page = 0; repaintAll(); },
+});
+const layout = () => layoutWatch.current();
 const bind = id => layout().controls[id] || {};
 const slotsPerPage = () => layout().slotsPerPage;
 // The session a slot face shows, on the page shown.
@@ -333,8 +338,9 @@ function faceFor(b) {
       return R.slotFace(slotFor(b), tick);
     }
     case 'new': return R.commandFace('new', 'New');
-    case 'approve': return R.commandFace('approve', 'Approve', { inactive: unavailable('approve') });
-    case 'reject': return R.commandFace('reject', 'Reject', { inactive: unavailable('reject') });
+    // Approve and Reject glow while the key's own single press can act.
+    case 'approve': return R.commandFace('approve', 'Approve', { inactive: unavailable(b.single) });
+    case 'reject': return R.commandFace('reject', 'Reject', { inactive: unavailable(b.single) });
     case 'ship': return R.commandFace('ship', 'Ship');
     case 'plan': return R.commandFace('plan', 'Plan');
     case 'voice': return R.commandFace('voice', 'Voice');
@@ -348,8 +354,9 @@ function faceFor(b) {
         list.length ? { accent: err ? R.COLORS.error : R.COLORS.input, badge: String(list.length) } : {});
     }
     case 'page': {
-      const total = st.slots.filter(Boolean).length;
-      return R.pageFace(page, total > slotsPerPage() ? 2 : 1, st.overflow, sourceInfo());
+      // Two pages when a session sits on page 2, whatever the count (a layout can leave gaps).
+      const second = st.slots.some((key, i) => key && i >= slotsPerPage());
+      return R.pageFace(page, second ? 2 : 1, st.overflow, sourceInfo(), slotsPerPage());
     }
     case 'project': {
       const name = st.projectName();
@@ -444,9 +451,13 @@ function drawStrip() {
   for (let i = 0; i < Math.min(C.STRIPS.length, protocol.stripCount); i++) {
     const strip = C.STRIPS[i];
     // A strip screen shows its own face, and the hold mark and greying of the control below it.
-    let svg = stripFaceFor(bind(strip.id).face);
-    svg = withHoldMark(svg, strip.below, bind(strip.id).face);
-    svg = dimIfUnavailable(svg, bind(strip.below).single);
+    // A blank strip (set to null) stays dark: no hold mark, nothing to grey.
+    const face = bind(strip.id).face;
+    let svg = stripFaceFor(face);
+    if (face !== 'blank') {
+      svg = withHoldMark(svg, strip.below, face);
+      svg = dimIfUnavailable(svg, bind(strip.below).single);
+    }
     if (fireworks) svg = fireworks.applyStrip(svg, i);
     const key = `strip:${i}`;
     if (lastSent.get(key) === svg) continue;
@@ -898,17 +909,22 @@ const holdCancelMs = G.holdCancelMs;
 
 // A pressed control, as actions see it: its id, its flash index (grid keys only flash), and on a
 // slot key its 0-based slot.
-function pressed(c) {
-  const b = bind(c.id);
+// `stride`: the page offset of the layout the press began under.
+function pressed(c, b = bind(c.id), stride = slotsPerPage()) {
   const index = c.kind === 'round' ? -1 - c.index : c.kind === 'knob' ? 'knob' : c.index;
-  return { id: c.id, index, slot: b.face === 'slot' ? b.slot - 1 : null };
+  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride };
 }
 
 function wire(d) {
+  // control id -> { b, k }: its binding when the press began, and the control as pressed then
+  const downBinding = new Map();
+  const snapshot = c => { const b = bind(c.id); return { b, k: pressed(c, b) }; };
+  // A press held across a layout change does nothing: the face no longer shows what it would do.
+  const outdated = (id, b) => JSON.stringify(b) !== JSON.stringify(bind(id));
   d.on('down', (kind, index) => {
     const c = C.control(kind, index);
     downAt.set(`${kind}:${index}`, Date.now());
-    if (c) holdStart(c.id);
+    if (c) { downBinding.set(c.id, snapshot(c)); holdStart(c.id); }
   });
   d.on('up', (kind, index) => {
     const id = `${kind}:${index}`;
@@ -917,11 +933,12 @@ function wire(d) {
     const c = C.control(kind, index);
     if (!c) { log(`press on unmapped key ${id}`); return; }
     holdEnd(c.id);
-    const k = pressed(c);
-    const b = bind(c.id);
+    const { b, k } = downBinding.get(c.id) || snapshot(c);
+    downBinding.delete(c.id);
+    if (outdated(c.id, b)) { log(`press on ${c.id} dropped: the layout changed while it was held`); return; }
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${c.row + 1}c${c.col + 1})`;
     log(`press ${where} -> ${b.single || b.face || 'nothing'}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > C.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
-    G.release(k, held);
+    G.release(k, held, { binding: b });
   });
   // A knob detent runs the knob's left or right binding, once per detent.
   d.on('knob', delta => {
@@ -931,19 +948,23 @@ function wire(d) {
   // The knob's press is a control like the others. Some firmware reports its release and some
   // does not: until a release has been seen, every press counts as a tap straight away; once one
   // has, a press is timed from down to up, so the knob gets a long press too.
-  const knobK = pressed(C.KNOB);
   let knobDownAt = 0;
   let knobReleases = false;
   d.on('knobPress', () => {
     knobDownAt = Date.now();
+    const snap = snapshot(C.KNOB);
+    downBinding.set('knob', snap);
     if (knobReleases) holdStart('knob');
-    else G.tap(knobK);
+    else G.tap(snap.k, snap.b);
   });
   d.on('knobRelease', () => {
     if (!knobReleases) { knobReleases = true; log('the knob reports releases'); return; }
     const held = Date.now() - knobDownAt;
     holdEnd('knob');
-    G.release(knobK, held, { dropTaps: false });
+    const { b, k } = downBinding.get('knob') || snapshot(C.KNOB);
+    downBinding.delete('knob');
+    if (outdated('knob', b)) { log('knob press dropped: the layout changed while it was held'); return; }
+    G.release(k, held, { dropTaps: false, binding: b });
   });
   d.on('disconnected', () => {
     log('pad disconnected; waiting for it to come back');
@@ -1024,6 +1045,9 @@ setInterval(() => {
   draw();
 }, 600);
 setInterval(refreshAndDraw, 1500);
+
+// ---------- layout reload ----------
+layoutWatch.start();
 
 // ---------- menu bar (macOS) ----------
 // A small Swift helper shows the deck's icon in the menu bar, with launch at login, the config

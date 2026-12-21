@@ -23,14 +23,19 @@ const walk = dir => {
 walk(path.join(root, 'src'));
 const { DEFAULT_CONFIG } = require('../src/store');
 for (const k of Object.keys(DEFAULT_CONFIG)) read.add(k);
-// Read by the code but left out of the sample on purpose (low-level hardware override).
-const HIDDEN = new Set(['modeByte']);
+// Read by the code but left out of the sample on purpose: a low-level hardware override, and the
+// older per-action "gestures" setting, which the layout section replaces.
+const HIDDEN = new Set(['modeByte', 'gestures']);
 
 for (const k of read) if (!HIDDEN.has(k) && !(k in example)) problems.push(`missing from the sample: ${k}`);
 for (const k of Object.keys(example)) if (k !== '$comment' && !read.has(k)) problems.push(`not read by the deck: ${k}`);
 for (const [k, v] of Object.entries(DEFAULT_CONFIG)) {
   if (JSON.stringify(example[k]) !== JSON.stringify(v)) problems.push(`${k}: sample ${JSON.stringify(example[k])}, code ${JSON.stringify(v)}`);
 }
+
+// The layout section is the shipped default layout, in full.
+const DEFAULT_LAYOUT = require('../src/default-layout.json');
+if (JSON.stringify(example.layout) !== JSON.stringify(DEFAULT_LAYOUT)) problems.push('layout: sample differs from src/default-layout.json');
 
 // Shortcut defaults (macOS), straight from the providers.
 for (const [file, key] of [['claude', 'claudeShortcuts'], ['codex', 'codexShortcuts']]) {

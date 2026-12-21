@@ -53,6 +53,7 @@ function build() {
     };
   }
   const st = new Store(() => {}, 'local', null, prov.id);
+  st.reach = () => LAYOUT.reach;
   st.apply(snapshot(undefined, prov.id));
   return st;
 }
@@ -74,6 +75,7 @@ function faceFor(b) {
     case 'voice': return R.commandFace('voice', 'Voice');
     case 'stop': return R.commandFace('stop', 'Stop');
     case 'model': return R.modelFace(model, false, prov);
+    case 'effort': return R.effortFace(effort, false, tick, efforts, prov.accent);
     case 'next': {
       const list = st.needsMe();
       const err = list.some(s => s && s.state === 'error');
@@ -85,7 +87,7 @@ function faceFor(b) {
       return R.pageFace(0, total > LAYOUT.slotsPerPage ? 2 : 1, st.overflow, {
         label: 'THIS PC', remote: false, forced: false, online: true,
         providerLabel: prov.label, providerAccent: prov.accent, providerForced: false,
-      });
+      }, LAYOUT.slotsPerPage);
     }
     case 'project': {
       const name = st.projectName();

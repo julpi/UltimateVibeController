@@ -27,7 +27,8 @@ const typed = (label, description, face, cmd) => ({
 const anyState = (d, state) => [...d.store().all.values()].some(s => s.state === state);
 
 // The session a slot key points at, on the page shown.
-const slotOf = (d, k) => d.store().slot(k.slot + d.page() * d.slotsPerPage());
+// k.stride: the page offset when the press began, so a layout reload mid-press cannot shift it.
+const slotOf = (d, k) => d.store().slot(k.slot + d.page() * (k.stride ?? d.slotsPerPage()));
 function stillOpening(d, k, what) {
   const pid = d.provider().id;
   if (!d.launching(pid)) return false;

@@ -21,18 +21,25 @@ const DEFAULT_CONFIG = {
   remotes: {},            // { "<rdp host name>": { "url": "http://<tailscale ip>:47615", "token": "..." } }
 };
 
-let cfgCache = { mtimeMs: -1, cfg: null };
+// Keyed by more than the modification time: a file renamed over config.json (how editors save)
+// is a new file even when it keeps the old time.
+let cfgCache = { stamp: '', cfg: null };
+const fileStamp = st => `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
+let cfgError = null; // why config.json could not be read, while it cannot (a missing file is fine)
 function loadConfig() {
   try {
     const st = fs.statSync(CONFIG_FILE);
-    if (cfgCache.cfg && cfgCache.mtimeMs === st.mtimeMs) return cfgCache.cfg;
+    if (cfgCache.cfg && cfgCache.stamp === fileStamp(st)) return cfgCache.cfg;
     const cfg = { ...DEFAULT_CONFIG, ...JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) };
-    cfgCache = { mtimeMs: st.mtimeMs, cfg };
+    cfgCache = { stamp: fileStamp(st), cfg };
+    cfgError = null;
     return cfg;
-  } catch {
+  } catch (e) {
+    cfgError = e.code === 'ENOENT' ? null : e.message;
     return { ...DEFAULT_CONFIG };
   }
 }
+const configError = () => cfgError;
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
@@ -151,6 +158,7 @@ class Store {
     this.projects = [];        // [{ root, name, lastActivity }] most recent first; root = newest folder
     this.overflow = 0;
     this.focused = null;
+    this.reach = null; // () -> the slot indexes keys can show (set by the deck); null: every slot
     this.online = true;
     this.clockSkew = 0;
   }
@@ -262,23 +270,27 @@ class Store {
     this.sessions = sessions;
 
     // Sticky slots: a session keeps its key until it leaves; new ones take the first free slot.
+    // Only the slots a key can show take sessions; slotCount caps them.
+    const reach = this.reach && this.reach();
+    const open = reach ? reach.filter(i => i < this.slots.length) : [...this.slots.keys()];
+    const usable = new Set(open);
     let changed = false;
     for (let i = 0; i < this.slots.length; i++) {
-      if (this.slots[i] && !sessions.has(this.slots[i])) { this.slots[i] = null; changed = true; }
+      if (this.slots[i] && (!sessions.has(this.slots[i]) || !usable.has(i))) { this.slots[i] = null; changed = true; }
     }
     const placed = new Set(this.slots.filter(Boolean));
     const waiting = [...sessions.values()].filter(s => !placed.has(s.key)).sort((a, b) => b.lastActivity - a.lastActivity);
     for (const s of waiting) {
-      const free = this.slots.indexOf(null);
-      if (free === -1) break;
+      const free = open.find(i => !this.slots[i]);
+      if (free === undefined) break;
       this.slots[free] = s.key; placed.add(s.key); changed = true;
     }
     // Full: a session that needs you replaces the oldest quiet one.
     for (const s of waiting) {
       if (placed.has(s.key) || !(s.state === 'input' || s.state === 'error' || s.state === 'working')) continue;
       let victim = -1; let oldest = Infinity;
-      this.slots.forEach((k, i) => {
-        const o = sessions.get(k);
+      open.forEach(i => {
+        const o = sessions.get(this.slots[i]);
         if (o && (o.state === 'seen' || o.state === 'idle' || o.state === 'done') && o.lastActivity < oldest) { oldest = o.lastActivity; victim = i; }
       });
       if (victim === -1) break;
@@ -360,6 +372,6 @@ function diagnose(providerId) {
 }
 
 module.exports = {
-  Store, snapshot, diagnose, loadConfig, readJson, cleanPath, projectRoot, base, sameProject,
+  Store, snapshot, diagnose, loadConfig, configError, readJson, cleanPath, projectRoot, base, sameProject,
   APPDATA, LOCAL, DECK_DIR, STATE_DIR, CONFIG_FILE, DAY, DEFAULT_CONFIG,
 };
