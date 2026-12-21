@@ -800,7 +800,7 @@ function onPress(k, heldMs) {
       if (list.length) jump(list[0], i);
       if (prov.actions.scrollBottom) {
         const cmds = prov.actions.scrollBottom();
-        if (list.length) setTimeout(() => runAction(cmds, pid, host), 900);
+        if (list.length) setTimeout(() => runAction(cmds, pid, host), 600);
         else { runAction(cmds, pid, host); showOk(i); }
       } else if (!list.length) showAlert(i);
       break;
