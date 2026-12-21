@@ -20,17 +20,29 @@ async function appFor(target) {
 }
 
 // Is the target app open, and if not, may this command open it? Commands that start something
-// (New, dictation) carry launch: true, and so do links (op "open"). They launch the app, wait for
-// its process, then give it LAUNCH_SETTLE_S to finish loading before keys go in. Other commands
-// do nothing when the app is closed, rather than open it only to lose the keystroke.
+// (New, dictation) carry launch: true: they launch the app if it is installed, wait for its
+// process, then give it LAUNCH_SETTLE_S to finish loading before keys go in. Other key commands
+// do nothing when the app is closed, rather than open it only to lose the keystroke. Links
+// (op "open") skip this: opening the link launches the app, as before.
 const LAUNCH_BUNDLE_IDS = { claude: 'com.anthropic.claudefordesktop', codex: 'com.openai.codex' };
 const LAUNCH_SETTLE_S = 4;
 const appRef = id => (LAUNCH_BUNDLE_IDS[id] ? `application id "${LAUNCH_BUNDLE_IDS[id]}"` : `application "${APP_NAMES[id] || 'Claude'}"`);
+// Looks the app up without launching it or asking where it is.
+function isInstalled(id) {
+  const ws = '$.NSWorkspace.sharedWorkspace';
+  const look = LAUNCH_BUNDLE_IDS[id]
+    ? `const u = ${ws}.URLForApplicationWithBundleIdentifier(${JSON.stringify(LAUNCH_BUNDLE_IDS[id])}); const p = u.isNil() ? "" : u.path.js;`
+    : `const f = ${ws}.fullPathForApplication(${JSON.stringify(APP_NAMES[id] || 'Claude')}); const p = f.isNil() ? "" : f.js;`;
+  const script = `ObjC.import("AppKit"); ${look} p && $.NSFileManager.defaultManager.fileExistsAtPath(p) ? "yes" : "no"`;
+  return new Promise(resolve => {
+    execFile('osascript', ['-l', 'JavaScript', '-e', script], { timeout: 5000 }, (err, out) => resolve(!err && String(out).trim() === 'yes'));
+  });
+}
 async function ensureRunning(target, launch) {
   const id = String(target || 'claude').toLowerCase();
   const ref = appRef(id);
   if ((await osascript([`return ${ref} is running`])) === 'true') return true;
-  if (!launch) return false;
+  if (!launch || !(await isInstalled(id))) return false;
   // Up to 15 s for the process to appear, then the settle time; the script gets its own timeout
   // so a slow cold start is not cut short. Only a script that ran to the end counts as launched.
   const out = await osascript([
@@ -108,7 +120,7 @@ const focusLines = app => [
 const systemEvents = body => ['tell application "System Events"', ...body, 'end tell'];
 
 async function handle(cmd) {
-  if (cmd.op !== 'fg' && !(await ensureRunning(cmd.target, cmd.op === 'open' || !!cmd.launch))) {
+  if (cmd.op !== 'fg' && cmd.op !== 'open' && !(await ensureRunning(cmd.target, !!cmd.launch))) {
     return `err ${cmd.target || 'claude'} is not running`;
   }
   const app = await appFor(cmd.target);
