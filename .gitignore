@@ -24,3 +24,6 @@ reference/input-map.json
 # Runtime state lives in %LOCALAPPDATA%\ClaudeDeck, not here, but just in case.
 *.log
 deck.pid
+
+# Local worktrees, as in the AgileOps repos
+.claude/worktrees/
