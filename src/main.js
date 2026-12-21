@@ -13,7 +13,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
-const { spawn } = require('node:child_process');
+const { spawn, execFile } = require('node:child_process');
 
 const R = require('./render');
 const KM = require('./keymap');
@@ -378,8 +378,28 @@ function applyModel(next, i) {
   setTimeout(refreshAndDraw, 2000);
 }
 
+// Which supported desktop apps are running, refreshed in the background, so holding Page
+// only offers apps you can actually use. null means unknown: offer them all, as before.
+const APP_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
+let runningApps = null;
+function refreshRunningApps() {
+  const mac = process.platform === 'darwin';
+  const done = (err, out) => {
+    if (err) { runningApps = null; return; }
+    const text = String(out);
+    runningApps = new Set(Object.keys(APP_NAMES).filter(id => (mac
+      ? new RegExp(`/${APP_NAMES[id]}\\.app/Contents/MacOS/`, 'i')
+      : new RegExp(`^"${APP_NAMES[id]}\\.exe"`, 'im')).test(text)));
+  };
+  if (mac) execFile('ps', ['-axo', 'comm='], { maxBuffer: 8 << 20 }, done);
+  else execFile('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true, maxBuffer: 8 << 20 }, done);
+}
+refreshRunningApps();
+setInterval(refreshRunningApps, 3000);
+const runningProviderIds = () => providerIds().filter(id => !runningApps || !(id in APP_NAMES) || runningApps.has(id));
+
 function cycleMode() {
-  const order = ['auto', ...providerIds(), ...Object.keys(remotes)];
+  const order = ['auto', ...runningProviderIds(), ...Object.keys(remotes)];
   mode = order[(order.indexOf(mode) + 1) % order.length];
   if (isProviderMode(mode)) lastProvider = mode;
   log(`source mode -> ${mode} (target ${targetKey()})`);
