@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 
 # Generated at install time, and it hardcodes absolute paths from this machine.
 start-hidden.vbs

@@ -21,6 +21,7 @@ const KM = require('./keymap');
 const { Deck, isPresent } = require('./device');
 const { Store, loadConfig, DECK_DIR, STATE_DIR, readJson } = require('./store');
 const { getProvider, listProviders, matchProvider } = require('./providers');
+const { createGestures } = require('./gestures');
 
 let protocol = null;
 try { protocol = require('./protocol'); } catch (e) { protocol = null; }
@@ -404,7 +405,6 @@ function stripFaceFor(action) {
 // and fades again once the press passes the cancel time, where releasing does nothing.
 const holdLit = new Set();        // "key:i" / "round:i" ids whose press is currently a hold
 const holdTimers = new Map();     // id -> [lightTimer, cancelTimer]
-const holdCancelMs = () => Math.max(KM.HOLD_MS + 500, Number(loadConfig().holdCancelMs) || 5000);
 function holdColor(action, slot) {
   if (action === 'slot') return slot ? R.COLORS[slot.state] || R.HOLD_GREY : null;
   return R.KEY_BORDERS[action] || R.HOLD_GREY;
@@ -896,62 +896,16 @@ function startFireworks() {
 }
 
 // ---------- gestures ----------
-// Every control (grid keys, round buttons, knob press) can tell four gestures apart: a single
-// press, a double press, a triple press, and a long press (held past the hold time, let go before
-// the hold is cancelled). A single and a long press do what they always did; config.json
-// "gestures" binds any of the four, per action, to another action or to "fireworks", e.g.
-// { "gestures": { "knob": { "triple": "fireworks" }, "plan": { "double": "ship" } } }.
-// Only a control with a double or triple binding waits to count taps, so all the others still
-// act the instant they are released.
-const DEFAULT_GESTURES = { knob: { triple: 'fireworks' } };
-const TAP_NAMES = { 1: 'single', 2: 'double', 3: 'triple' };
-const tapWindow = () => Number(loadConfig().tapWindowMs ?? 350);
-function gestureBindings(action) {
-  const own = (loadConfig().gestures || {})[action] || {};
-  return { ...(DEFAULT_GESTURES[action] || {}), ...own };
-}
-// Whether a control has a long press: its own hold action, or one bound in config.
-const hasHold = action => KM.HOLD_ACTIONS.has(action) || !!gestureBindings(action).long;
-function runBinding(name, k) {
-  if (name === 'fireworks') return startFireworks();
-  if (name === 'none') return undefined;
-  return onPress({ ...k, action: name }, 0);
-}
-function fire(k, gesture, held = 0) {
-  const b = gestureBindings(k.action);
-  log(`gesture ${gesture} on ${k.action}${b[gesture] ? ` -> ${b[gesture]}` : ''} [${targetKey()}]`);
-  if (b[gesture]) return runBinding(b[gesture], k);
-  return onPress(k, held);
-}
-// A tap count a control has no binding for falls back to the nearest one below it that it has:
-// a triple on a key with only single and double is a double; a double on a single-only key is
-// one single press.
-function tapGesture(b, count) {
-  for (let c = Math.min(count, 3); c > 1; c--) if (b[TAP_NAMES[c]]) return TAP_NAMES[c];
-  return 'single';
-}
-// Taps count while they come within tapWindowMs of each other. A control acts as soon as it
-// reaches its highest bound count (at once for a single-only key), and further taps in the same
-// run are absorbed; below that, it acts when the run ends.
-const taps = new Map(); // control -> { count, timer, fired }
-function tap(id, k) {
-  const b = gestureBindings(k.action);
-  const most = b.triple ? 3 : b.double ? 2 : 1;
-  const t = taps.get(id) || { count: 0, timer: null, fired: false };
-  clearTimeout(t.timer);
-  t.count++;
-  if (!t.fired && t.count >= most) {
-    t.fired = true;
-    fire(k, tapGesture(b, t.count));
-  } else if (t.fired) {
-    log(`extra tap on ${k.action} absorbed`);
-  }
-  t.timer = setTimeout(() => {
-    taps.delete(id);
-    if (!t.fired) fire(k, tapGesture(b, t.count));
-  }, tapWindow());
-  taps.set(id, t);
-}
+// Single, double, triple and long press on every control: see gestures.js.
+const G = createGestures({
+  loadConfig,
+  onPress,
+  fireworks: startFireworks,
+  log,
+  where: targetKey,
+});
+const hasHold = G.hasHold;
+const holdCancelMs = G.holdCancelMs;
 
 function wire(d) {
   const actionOf = (kind, index) => (kind === 'round' ? KM.round[index] : KM.keys[index] && KM.keys[index].action);
@@ -970,19 +924,7 @@ function wire(d) {
     if (!k) { log(`press on unmapped key ${id}`); return; }
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${k.row + 1}c${k.col + 1})`;
     log(`press ${where} -> ${k.action}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > KM.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
-    if (hasHold(k.action) && held > holdCancelMs()) {
-      log(`hold cancelled on ${k.action} (${held}ms)`);
-      return;
-    }
-    if (held > KM.HOLD_MS) {
-      // A long press never turns into a tap: it runs the hold, or does nothing.
-      clearTimeout((taps.get(id) || {}).timer);
-      taps.delete(id);
-      if (hasHold(k.action)) fire(k, 'long', held);
-      else log(`no long press on ${k.action}`);
-      return;
-    }
-    tap(id, k);
+    G.release(id, k, held);
   });
   d.on('knob', onKnob);
   // The knob's press is a control like the others. Some firmware reports its release and some
@@ -994,7 +936,7 @@ function wire(d) {
   d.on('knobPress', () => {
     knobDownAt = Date.now();
     if (knobReleases) holdStart('knob', 'knob');
-    else tap('knob', knobK);
+    else G.tap('knob', knobK);
   });
   d.on('knobRelease', () => {
     if (!knobReleases) { knobReleases = true; log('the knob reports releases'); return; }
@@ -1002,9 +944,9 @@ function wire(d) {
     holdEnd('knob');
     if (hasHold('knob') && held > holdCancelMs()) { log(`hold cancelled on knob (${held}ms)`); return; }
     if (held > KM.HOLD_MS) {
-      if (hasHold('knob')) fire(knobK, 'long', held);
+      if (hasHold('knob')) G.fire(knobK, 'long', held);
       else log('no long press on knob');
-    } else tap('knob', knobK);
+    } else G.tap('knob', knobK);
   });
   d.on('disconnected', () => {
     log('pad disconnected; waiting for it to come back');

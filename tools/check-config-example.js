@@ -48,8 +48,8 @@ const inline = {
   brightness: [/CONFIG\.brightness \?\? (\d+)/, 'protocol.js'],
   stripPx: [/CONFIG\.stripPx\) \|\| (\d+)/, 'protocol.js'],
   keyPx: [/DEFAULT_KEY_PX = (\d+)/, 'protocol.js'],
-  holdCancelMs: [/holdCancelMs\) \|\| (\d+)/, 'main.js'],
-  tapWindowMs: [/tapWindowMs \?\? (\d+)/, 'main.js'],
+  holdCancelMs: [/holdCancelMs\) \|\| (\d+)/, 'gestures.js'],
+  tapWindowMs: [/tapWindowMs \?\? (\d+)/, 'gestures.js'],
   effortApplyMs: [/effortApplyMs \?\? (\d+)/, 'main.js'],
   voiceSendMs: [/voiceSendMs \?\? (\d+)/, 'main.js'],
 };
