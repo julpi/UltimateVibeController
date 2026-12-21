@@ -26,6 +26,7 @@ const Layout = require('./layout');
 const { Deck, isPresent } = require('./device');
 const { Store, loadConfig, configError, DECK_DIR, STATE_DIR, CONFIG_FILE, readJson } = require('./store');
 const { createLayoutWatch } = require('./layout-watch');
+const { writeEditorFiles } = require('./editor-files');
 const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
 
@@ -1100,5 +1101,6 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 log(`starting, node ${process.version}`);
+writeEditorFiles(DECK_DIR, log);
 connect();
 startMenubar();

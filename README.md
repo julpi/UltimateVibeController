@@ -318,6 +318,42 @@ The deck picks up a saved change at once; no restart.
   is logged in `deck.log` by name and only that part is dropped. While `config.json` is not valid
   JSON (half saved, a stray comma), the last layout that was stays in force.
 
+The actions (old names from the `gestures` setting, such as `model` or `page`, still work as
+their tap):
+
+| Action | What it does | Face |
+|---|---|---|
+| `slot.jump` | Jump to the session in this slot. Needs `slot`. | slot |
+| `slot.hide` | Hide the session in this slot until it does something new. Needs `slot`. | slot |
+| `new` | New session, in the chosen project's folder; opens the app if it is closed. | new |
+| `approve` | Approve the open card. | approve |
+| `reject` | Deny the open card. | reject |
+| `composer.clear` | Clear the message box. | reject |
+| `stop` | Stop the agent. | stop |
+| `ship` | Type "push" and send it. | ship |
+| `plan` | Type /plan and send it. | plan |
+| `code-review` | Type /code-review and send it. | plan |
+| `voice.toggle` | Start dictation; press again to send it. | voice |
+| `voice.send-slow` | Like Voice, but waits longer before sending, for a long prompt's text to land. | voice |
+| `model.next` | Next model. | model |
+| `model.default` | Back to the app's default model. | model |
+| `next` | Jump to the session that has waited longest on you, then scroll to the bottom. | next |
+| `project.next` | Next recent project: New opens there, and the slots show only its sessions. | project |
+| `project.all` | Back to every project. | project |
+| `page.toggle` | Slots 1-6 or 7-12. | page |
+| `app.cycle` | Which app and PC the deck drives: auto (the app in front), each app, each remote PC. | page |
+| `effort.down` | One reasoning level down; applied once the knob rests. | effort |
+| `effort.up` | One reasoning level up; applied once the knob rests. | effort |
+| `effort.apply` | Apply the level picked with the knob now, without waiting. | effort |
+| `fireworks` | Fireworks across the pad for 15 seconds. | blank |
+| `none` | Does nothing. | blank |
+
+**For layout editors.** At start the deck writes two files into its folder, generated from the
+code: `actions.json` (every action with its label, description, face and needs; every control
+with its gestures and faces; the default layout) and `layout.schema.json` (a JSON Schema of the
+`layout` section). An editor rewrites only the `layout` key of `config.json`, keeping every other
+key as it is, and the deck picks the change up by itself.
+
 ## Troubleshooting
 
 **The pad shows a calculator and ignores everything.** It's in the wrong mode. The deck
