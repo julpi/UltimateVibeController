@@ -95,8 +95,11 @@ function commandFace(name, label, opts = {}) {
   const { accent = null, badge = null, dim = false } = opts;
   const bg = dim ? '#9a9ca3' : '#e9eaee';
   const border = !dim && KEY_BORDERS[name];
-  let inner = `<defs><radialGradient id="g" cx="50%" cy="38%" r="70%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="${bg}"/></radialGradient></defs>` +
-    `<rect ${CAP} fill="url(#g)"/>`;
+  let inner = `<defs><radialGradient id="g" cx="50%" cy="38%" r="70%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="${bg}"/></radialGradient>` +
+    (border ? `<radialGradient id="t" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${border}" stop-opacity="0.42"/><stop offset="1" stop-color="${border}" stop-opacity="0"/></radialGradient>` : '') +
+    `</defs><rect ${CAP} fill="url(#g)"/>`;
+  // Yes/no keys also glow in their colour from the top edge, like a session slot's state glow.
+  if (border) inner += `<rect ${CAP} fill="url(#t)"/>`;
   const ring = accent || border;
   if (ring) inner += `<rect ${CAP} fill="none" stroke="${ring}" stroke-width="6"/>`;
   inner += icon(name, 38, 26, 68, '#1c1d21', 1.7);
