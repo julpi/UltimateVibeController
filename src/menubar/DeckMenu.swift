@@ -14,24 +14,18 @@ func arg(_ name: String) -> String? {
   return args[i + 1]
 }
 
-// The pad, as a template image: the case, the two round buttons and the knob on top, and the
-// 3 x 5 key grid below. Template images follow the menu bar's light or dark look.
+// The pad, stylized, as a template image: the rounded case, the knob, and one line for the key
+// display below it. Template images follow the menu bar's light or dark look.
 func deckIcon() -> NSImage {
   let image = NSImage(size: NSSize(width: 14, height: 18), flipped: true) { _ in
     NSColor.black.set()
-    let body = NSBezierPath(roundedRect: NSRect(x: 0.75, y: 0.75, width: 12.5, height: 16.5), xRadius: 2.6, yRadius: 2.6)
-    body.lineWidth = 1.2
+    let body = NSBezierPath(roundedRect: NSRect(x: 0.75, y: 0.75, width: 12.5, height: 16.5), xRadius: 3, yRadius: 3)
+    body.lineWidth = 1.5
     body.stroke()
-    for x in [3.0, 6.0] { NSBezierPath(ovalIn: NSRect(x: x, y: 2.6, width: 2.0, height: 2.0)).fill() }
-    let knob = NSBezierPath(ovalIn: NSRect(x: 8.6, y: 2.2, width: 2.8, height: 2.8))
-    knob.lineWidth = 0.9
+    let knob = NSBezierPath(ovalIn: NSRect(x: 7.6, y: 3.2, width: 3.4, height: 3.4))
+    knob.lineWidth = 1.3
     knob.stroke()
-    for row in 0..<5 {
-      for col in 0..<3 {
-        let r = NSRect(x: 3.0 + Double(col) * 2.9, y: 6.4 + Double(row) * 2.1, width: 1.9, height: 1.5)
-        NSBezierPath(roundedRect: r, xRadius: 0.4, yRadius: 0.4).fill()
-      }
-    }
+    NSBezierPath(roundedRect: NSRect(x: 3.0, y: 9.0, width: 8.0, height: 1.5), xRadius: 0.75, yRadius: 0.75).fill()
     return true
   }
   image.isTemplate = true
