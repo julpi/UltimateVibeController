@@ -17,6 +17,7 @@ This file exists only on this fork's `main`; it is never part of a pull request 
 | `main` | Integration branch. Always checked out in `~/Sviluppo/personal/UltimateVibeController`, and the deck's login item runs from it. Own features are merged here. |
 | `upstream-main` | Mirror of the original's `main`. Fast-forward only, never commit to it. Tracks `upstream/main`, pushes to `origin`. |
 | `feature/<name>` | One change each. Branch from `upstream-main` if it may be proposed upstream, from `main` if it is personal. |
+| `pr/<name>` | A clean copy of a change for a pull request to the original: cut from `upstream-main`, only what the PR proposes. |
 
 Do not use GitHub's "Sync fork" button: it would merge the original into the fork's `main` behind your back.
 
@@ -25,8 +26,9 @@ Do not use GitHub's "Sync fork" button: it would merge the original into the for
 Work in a worktree so the running deck is not touched until the change is done:
 
 ```bash
-git worktree add -b feature/<name> ../UltimateVibeController-worktrees/<name> upstream-main   # or main
-cd ../UltimateVibeController-worktrees/<name> && npm install
+git worktree add -b feature/<name> .claude/worktrees/<name> upstream-main   # or main
+ln -s "$PWD/node_modules" .claude/worktrees/<name>/node_modules   # share the main checkout's dependencies
+cd .claude/worktrees/<name>
 # edit, test with `node tools/faces.js --demo` or by stopping the deck and running `npm start`
 git push -u origin feature/<name>
 ```
@@ -38,7 +40,7 @@ git merge --no-ff feature/<name> && git push
 launchctl kickstart -k gui/$(id -u)/com.vibecontroller.deck   # reload the deck
 ```
 
-Tear the worktree down with `trash ../UltimateVibeController-worktrees/<name> && git worktree prune` (Trash, never `rm`).
+Worktrees live in `.claude/worktrees/` inside the main checkout (ignored by git), as in the AgileOps repos. Tear one down with `trash .claude/worktrees/<name> && git worktree prune` (Trash, never `rm`).
 
 ## Take the original's new work
 
