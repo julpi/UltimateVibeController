@@ -80,10 +80,18 @@ function icon(name, x, y, size, color, strokeW = 1.9) {
 }
 
 // Light keycap face for command keys, like the white Codex Micro keys.
+// Keys whose meaning is a yes or a no get a faint matching keycap, so they read at a glance.
+const KEY_TINTS = {
+  approve: { centre: '#f1fbf4', edge: '#c3ebcf' },
+  reject: { centre: '#fdf2f2', edge: '#f4c7c7' },
+};
+
 function commandFace(name, label, opts = {}) {
   const { accent = null, badge = null, dim = false } = opts;
-  const bg = dim ? '#9a9ca3' : '#e9eaee';
-  let inner = `<defs><radialGradient id="g" cx="50%" cy="38%" r="70%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="${bg}"/></radialGradient></defs>` +
+  const tint = !dim && KEY_TINTS[name];
+  const bg = dim ? '#9a9ca3' : (tint ? tint.edge : '#e9eaee');
+  const centre = tint ? tint.centre : '#ffffff';
+  let inner = `<defs><radialGradient id="g" cx="50%" cy="38%" r="70%"><stop offset="0" stop-color="${centre}"/><stop offset="1" stop-color="${bg}"/></radialGradient></defs>` +
     `<rect width="${U}" height="${U}" fill="url(#g)"/>`;
   if (accent) inner += `<rect x="4" y="4" width="${U - 8}" height="${U - 8}" rx="18" fill="none" stroke="${accent}" stroke-width="8"/>`;
   inner += icon(name, 38, 26, 68, '#1c1d21', 1.7);
