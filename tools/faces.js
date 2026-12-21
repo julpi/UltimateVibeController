@@ -104,10 +104,17 @@ const rows = Array.from({ length: C.ROWS }, (_, r) =>
     return `<div class="key">${img(faceFor(b))}<span>${b.single || b.face || 'blank'}${b.face === 'slot' ? ` ${b.slot}` : ''}</span></div>`;
   }).join('')}</div>`).join('\n');
 
+const stripFace = face => {
+  if (face === 'effort') return R.stripFace('effort', { level: effort, pending: false, efforts, providerAccent: prov.accent });
+  if (face === 'voice') return R.stripFace('voice', { listening: false, tick, providerAccent: prov.accent });
+  if (face === 'blank' || !face) return R.frame('');
+  return R.stripFace(face, { providerAccent: prov.accent });
+};
 const strip = `<div class="row strip">` +
-  `<div class="key">${img(R.stripFace('voice', { listening: false, tick, providerAccent: prov.accent }))}<span>voice (strip)</span></div>` +
-  `<div class="key">${img(R.stripFace('stop', { providerAccent: prov.accent }))}<span>stop (strip)</span></div>` +
-  `<div class="key">${img(R.stripFace('effort', { level: effort, pending: false, efforts, providerAccent: prov.accent }))}<span>knob: effort</span></div>` +
+  C.STRIPS.map(s => {
+    const face = (LAYOUT.controls[s.id] || {}).face;
+    return `<div class="key">${img(stripFace(face))}<span>${face || 'blank'} (${s.id})</span></div>`;
+  }).join('') +
   `</div>`;
 
 const html = `<!doctype html><meta charset="utf-8"><title>Vibe Controller deck preview (${prov.label})</title>

@@ -3,7 +3,7 @@
 // records every call. The expected lists are read off the switch as of a9974d6.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { ACTIONS, LEGACY, available, actionName, catalogue } = require('../src/actions');
+const { ACTIONS, LEGACY, available, actionName, perform, catalogue } = require('../src/actions');
 
 function fakeDeck(opts = {}) {
   const calls = [];
@@ -107,11 +107,23 @@ test('slot: an app still opening alerts', () => {
   assert.deepEqual(press('slot', true, k, { launching: true }), [['alert', 1]]);
 });
 
-test('a slot action bound to a key without a slot acts on slot 1, as before', () => {
-  const sessions = [{ key: 'a' }];
-  assert.deepEqual(press('slot', false, K, { sessions }), [['jump', sessions[0], 13]]);
+test('a slot action on a control without a slot does nothing and alerts', () => {
+  const { d, calls } = fakeDeck({ sessions: [{ key: 'a' }] });
+  assert.equal(perform(d, 'slot.hide', K), false);
+  assert.equal(perform(d, 'slot.jump', K), false);
+  assert.deepEqual(calls, [['alert', 13], ['alert', 13]]);
 });
 
+test('perform: runs, says whether to refresh, ignores unknown and inherited names', () => {
+  const { d, calls } = fakeDeck();
+  assert.equal(perform(d, 'ship', K), true);
+  assert.equal(perform(d, 'none', K), false);
+  assert.equal(perform(d, 'constructor', K), true);
+  assert.equal(perform(d, 'teleport', K), true);
+  assert.deepEqual(calls, [['send', ['SHIP']], ['ok', 13]]);
+  assert.equal(actionName('constructor'), null);
+  assert.equal(actionName('toString'), null);
+});
 test('new: opens a session with launch, or starts the closed app with its picks', () => {
   assert.deepEqual(press('new', false, K), [['send', [{ op: 'open', url: 'new:/p:null', launch: true }]], ['ok', 13]]);
   assert.deepEqual(press('new', false, K, { closed: true }), [['startWithPicks', false], ['ok', 13]]);

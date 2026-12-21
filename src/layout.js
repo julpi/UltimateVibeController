@@ -24,6 +24,12 @@ function foldGestures(controls, gestures, problems) {
     if (!own || typeof own !== 'object') continue;
     for (const g of C.GESTURES) {
       if (!(g in own)) continue;
+      // Empty (null, "", false), as before: a tap or hold keeps the control's own action, and a
+      // double or triple is unbound (so null clears the knob's fireworks).
+      if (!own[g]) {
+        if (g === 'double' || g === 'triple') delete b[g];
+        continue;
+      }
       const name = actionName(own[g]);
       if (!name) problems.push(`gestures: unknown action "${own[g]}" on ${legacyName(id, b)} ${g}`);
       b[g] = name || 'none';

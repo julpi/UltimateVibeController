@@ -101,3 +101,16 @@ test('the default layout file is not changed by resolving', () => {
   resolve({ gestures: { plan: { double: 'ship' } } });
   assert.equal(DEFAULT.controls.key14.double, undefined);
 });
+
+test('an empty old "gestures" value keeps the tap or hold, and unbinds a double or triple', () => {
+  const r = resolve({ gestures: { plan: { long: null, single: '' }, knob: { triple: null } } });
+  assert.equal(r.controls.key14.long, 'code-review');
+  assert.equal(r.controls.key14.single, 'plan');
+  assert.equal(r.controls.knob.triple, undefined);
+});
+
+test('an inherited name in "gestures" is unknown', () => {
+  const r = resolve({ gestures: { plan: { double: 'constructor' } } });
+  assert.equal(r.controls.key14.double, 'none');
+  assert.equal(r.problems.length, 1);
+});

@@ -203,16 +203,35 @@ const LEGACY = {
 
 // An action name as written in a config file: today's names as they are, the old ones as their tap.
 function actionName(name) {
-  if (ACTIONS[name]) return name;
-  if (LEGACY[name]) return LEGACY[name][0];
+  if (typeof name !== 'string') return null;
+  if (Object.hasOwn(ACTIONS, name)) return name;
+  if (Object.hasOwn(LEGACY, name)) return LEGACY[name][0];
   return null;
 }
 
+// The registry entry for a name, own entries only (never "constructor" and the like).
+const action = name => (typeof name === 'string' && Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : null);
+
 // Whether an action can act now. Offline, nothing is greyed out: the deck cannot tell.
 function available(d, name) {
-  const a = ACTIONS[name];
+  const a = action(name);
   if (!a || !a.available || !d.store().online) return true;
   return !!a.available(d);
+}
+
+// Runs one action for a pressed control. Returns whether the session state should be refreshed
+// after it (not after a quiet action, nor one that could not run).
+function perform(d, name, k) {
+  const a = action(name);
+  if (!a) { d.log(`unknown action ${name}`); return true; }
+  // A slot action on a control without a slot would act on whichever session sits in slot 1.
+  if ((a.needs || []).includes('slot') && (k.slot === null || k.slot === undefined)) {
+    d.log(`${name} on ${k.id}: the control has no slot; nothing done`);
+    d.alert(k.index);
+    return false;
+  }
+  a.run(d, k);
+  return !a.quiet;
 }
 
 // The catalogue for editors: everything but the code.
@@ -222,4 +241,4 @@ function catalogue() {
   }));
 }
 
-module.exports = { ACTIONS, LEGACY, actionName, available, catalogue };
+module.exports = { ACTIONS, LEGACY, action, actionName, available, perform, catalogue };

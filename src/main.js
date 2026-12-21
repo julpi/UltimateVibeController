@@ -386,6 +386,7 @@ function flashOverlay(svg, kind) {
 
 function stripFaceFor(action) {
   const prov = activeProvider();
+  if (action === 'blank' || !action) return R.frame('');
   if (action === 'effort') {
     return R.stripFace('effort', {
       level: effortPick || currentEffort(),
@@ -813,10 +814,7 @@ const D = {
 // Runs one action for a pressed control k ({ id, index, slot }), then refreshes the session
 // state soon after, so the keys catch up with what the press did.
 function perform(name, k) {
-  const a = A.ACTIONS[name];
-  if (!a) log(`unknown action ${name}`);
-  else a.run(D, k);
-  if (!a || !a.quiet) setTimeout(refreshAndDraw, 50);
+  if (A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
 }
 
 // One knob detent: the effort pick moves one level, and applies itself once the knob rests.
@@ -902,7 +900,8 @@ const holdCancelMs = G.holdCancelMs;
 // slot key its 0-based slot.
 function pressed(c) {
   const b = bind(c.id);
-  return { id: c.id, index: c.kind === 'round' ? -1 - c.index : c.index, slot: b.face === 'slot' ? b.slot - 1 : null };
+  const index = c.kind === 'round' ? -1 - c.index : c.kind === 'knob' ? 'knob' : c.index;
+  return { id: c.id, index, slot: b.face === 'slot' ? b.slot - 1 : null };
 }
 
 function wire(d) {
