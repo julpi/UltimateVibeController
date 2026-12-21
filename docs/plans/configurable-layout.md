@@ -87,12 +87,15 @@ The layout file can give a key its own picture instead:
 - Pictures are loaded once and reloaded when the file or the picture changes (watched, not
   polled). A missing or unreadable picture falls back to the action's normal face and is logged.
 
-### 4. The layout file
+### 4. The layout section of config.json
 
-`layout.json` in the deck folder. Only what differs from the default needs to be there:
+Decided with Jules (2026-12-21): one file for everything. The layout is a `"layout"` section of
+`config.json`, next to the other settings, so `config.example.json` and Open Config File cover it
+too. Only what differs from the default needs to be there:
 
 ```json
 {
+  "layout": {
   "version": 1,
   "controls": {
     "key7":  { "face": "new",     "single": "new" },
@@ -102,19 +105,22 @@ The layout file can give a key its own picture instead:
     "round1": { "single": "voice.toggle", "long": "voice.send-slow" },
     "knob":  { "triple": "fireworks", "left": "effort.down", "right": "effort.up" }
   }
+  }
 }
 ```
 
 - The shipped default is `src/default-layout.json`, equal to today's layout, and a test locks
   that.
-- Merge per control: a control in the user file replaces that control's default; everything
+- Merge per control: a control in `layout.controls` replaces that control's default; everything
   else stays default.
 - Today's `gestures` setting in `config.json` keeps working: it is read once and folded in, then
-  the README points to `layout.json`.
+  the README points to the `layout` section.
 
 ### 5. Picking up changes
 
-The deck watches `layout.json` (an `fs.watch` event, no polling), validates it, and repaints.
+The deck already reloads `config.json` when it changes (mtime check on read); a layout change is
+picked up the same way, validated, and repainted (an `fs.watch` event on the file triggers the
+repaint, no polling).
 A broken file never takes the deck down: the log names each problem and that control keeps its
 last good binding.
 
@@ -123,13 +129,14 @@ last good binding.
 - `actions.json` and `layout.schema.json` written into the deck folder at start: the full action
   catalogue (name, label, description, needs) and the file's schema, so an editor can offer every
   action without reading code.
-- An editor only has to write `layout.json`; the deck reacts by itself.
+- An editor only rewrites the `layout` key of `config.json`, keeping every other key as it is;
+  the deck reacts by itself.
 
 ## Limit cases (to agree before building)
 
 | Case | Proposed behaviour | Open question |
 |---|---|---|
-| No `layout.json` | today's layout | none |
+| No `layout` section | today's layout | none |
 | Empty or invalid JSON | defaults, error in the log | show an alert face too? |
 | Unknown action name | that gesture does nothing; logged | none |
 | Unknown control name (`key16`) | ignored; logged | none |
@@ -163,7 +170,8 @@ A GitHub Actions workflow on the fork can run `npm test` on every push (Linux, n
 2. `controls.js` and `actions.js`, `onPress` moved into the registry; no behaviour change, tests
    green.
 3. `default-layout.json` and the loader; the deck runs from it; tests lock it to today's layout.
-4. User `layout.json`: merge, validation, watch, logging; `gestures` folded in.
+4. The `layout` section of `config.json`: merge, validation, watch, logging; `gestures` folded in;
+   `config.example.json` gains the full default layout, and `npm run check:config` checks it.
 5. `actions.json` and `layout.schema.json` for editors; README section.
 6. Pad test: swap two keys, move Ship to a double on Plan, rebind the knob, break the file on
    purpose.

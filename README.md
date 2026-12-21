@@ -65,7 +65,7 @@ The same, with each app's keystrokes (regenerate the picture with `node tools/ch
 | **Page** | Slots 1-6 / 7-12 | Cycle auto → Claude → Codex → Antigravity → remote PCs (only apps that are running) |
 | **Voice** (round) | Press to start talking, press again to send (Claude: `Ctrl+D`, Codex: `Ctrl+Shift+D`, Antigravity: `Ctrl+M`) | Send, with extra time to finish |
 | **Stop** (round) | Halt the agent (Claude: `Esc`, Codex: double `Esc`, Antigravity: `Ctrl+D`) | |
-| **Knob** | Turn: reasoning low → max (Claude/Codex), applied once the knob rests (`effortApplyMs`) · Press three times: fireworks across the keys and the strip for 15 s | |
+| **Knob** | Turn: reasoning low → max (Claude/Codex), applied once the knob rests (`effortApplyMs`) · Press: nothing for now | |
 
 ## Setup
 
@@ -264,13 +264,13 @@ changing a setting.
 - **`gestures`**: every control (each grid key, both round buttons, the knob press) tells four
   gestures apart: `single`, `double`, `triple` and `long` (held past 0.7 s, let go before
   `holdCancelMs`). Bind any of them, per action, to another action's name, to `"fireworks"`, or to
-  `"none"`, e.g. `{ "gestures": { "plan": { "double": "ship" }, "knob": { "triple": "fireworks" } } }`.
+  `"none"`, e.g. `{ "gestures": { "plan": { "double": "ship" } } }`.
   Unbound, `single` and `long` do what the key always did. A tap count with no binding falls back
   to the nearest bound one below it (a triple on a key with only a double binding is a double; a
   double on a single-only key is one single), and taps beyond a key's highest count are absorbed.
   A long press never becomes a tap: on a key with no hold it does nothing. A key acts as soon as it
   reaches its highest bound count (single-only keys at once); taps count while they come within
-  `tapWindowMs` (350 ms) of each other. Default: the knob's triple press sets off the fireworks.
+  `tapWindowMs` (350 ms) of each other.
 - **`codexModels`** — optional array of Codex model slugs (e.g. `["gpt-5.3-codex", "gpt-5-mini"]`)
   to override the automatic list read from `~/.codex/models_cache.json`.
 - **`claudeShortcuts`**: overrides for the keys the deck sends to Claude, for when you
