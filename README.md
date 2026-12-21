@@ -47,6 +47,10 @@ It drives the pad over raw USB HID, so the vendor's software is not installed an
 The top strip labels the two round buttons and the knob. The grid is six session slots and
 nine controls.
 
+<img src="docs/cheatsheet.png" width="600" alt="Cheat sheet: what a press and a hold do on every key, round button and the knob, in the default layout">
+
+The same, with each app's keystrokes (regenerate the picture with `node tools/cheatsheet.js`):
+
 | Key | Tap | Hold |
 |---|---|---|
 | **Slots 1-6** | Jump to that session (`claude://`, `codex://`, or Antigravity `Ctrl+K`) | Hide it until it does something new |
