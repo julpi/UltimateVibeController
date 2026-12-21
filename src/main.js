@@ -397,7 +397,11 @@ function holdColor(action, slot) {
 function withHoldMark(svg, action, id, slot) {
   if (!KM.HOLD_ACTIONS.has(action)) return svg;
   const color = holdColor(action, slot);
-  return color ? R.holdMark(svg, color, holdLit.has(id)) : svg;
+  if (!color) return svg;
+  const armed = holdLit.has(id);
+  // Armed: the whole key goes amber until release (then the usual green flash) or cancel.
+  if (armed) svg = svg.replace(/<\/svg>$/, `<rect width="100%" height="100%" fill="${R.COLORS.input}" opacity="0.32"/></svg>`);
+  return R.holdMark(svg, color, armed);
 }
 function holdStart(id, action) {
   if (!KM.HOLD_ACTIONS.has(action)) return;
@@ -699,12 +703,14 @@ function onPress(k, heldMs) {
     case 'page':
       if (long) cycleMode(); else page = page ? 0 : 1;
       repaintAll();
+      showOk(i);
       break;
     case 'project':
       if (long) st.clearProject(); else st.cycleProject();
       page = 0;
       log(`project -> ${st.projectName() || 'all'} on ${targetKey()}`);
       repaintAll();
+      showOk(i);
       break;
     case 'effort':
       if (prov.modelPickerOnly && prov.actions.openModelSelector) {
