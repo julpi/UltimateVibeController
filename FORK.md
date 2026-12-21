@@ -75,6 +75,10 @@ The deck runs on its own Node in `~/Library/Application Support/UltimateVibeCont
   touching) inside the right edge of every key with a hold. It takes the key's border colour
   (Reject red, a slot's state colour) and is grey otherwise; faint at rest, bright once a press
   becomes a hold (0.7 s), faint again past `holdCancelMs` (5 s), where releasing cancels.
+- **Key states**: default; greyed out (60% black veil, can't act now); click = green tint for a
+  moment on release; **armed** = amber tint over the whole key while a hold is active (0.7 s up to
+  `holdCancelMs`), then the green click tint on release; past `holdCancelMs` the hold is cancelled
+  and the key goes back to its default look.
 Words Jules uses for the key faces, so every session reads them the same way:
 
 - **glow**: the top-edge light of a session slot, a radial gradient (`cx 50% cy 0% r 110%`) from a colour to transparent. Two kinds:
