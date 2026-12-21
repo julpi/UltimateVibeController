@@ -212,6 +212,10 @@ Everything lives in `%LOCALAPPDATA%\ClaudeDeck\config.json` (on macOS,
 - **`slotScheme`** — `identity` means slot 1 is top-left. If your images land on the wrong
   rows, use `flip-rows`.
 - **`windowHours`** — how far back a session counts as current.
+- **`pageCycle`**: which apps holding Page cycles through. `"all"` (the default) offers every
+  supported app; `"running"` offers only the ones that are open (on macOS the list follows apps
+  opening and quitting; on Windows it is checked once a minute). On a closed app, New and Voice
+  open it first and wait for it to load (macOS).
 - **`codexModels`** — optional array of Codex model slugs (e.g. `["gpt-5.3-codex", "gpt-5-mini"]`)
   to override the automatic list read from `~/.codex/models_cache.json`.
 
