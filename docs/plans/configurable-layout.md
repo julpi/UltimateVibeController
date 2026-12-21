@@ -70,6 +70,23 @@ A key's face is separate from its gestures: `face: "slot"` with `slot: 3`, `face
 action, so swapping two keys swaps what they show too. The hold mark appears when `long` is
 bound; greying out follows the single-press action's availability.
 
+### 3b. Custom graphics
+
+Today every face is drawn by code (`src/render.js` builds an SVG per key and state, then turns it
+into the JPEG the pad takes). There is no sprite sheet or image file; the sheets sent during
+design reviews were composed only for review.
+
+The layout file can give a key its own picture instead:
+
+- `"image": "icons/deploy.png"` (PNG, JPEG or SVG), a path relative to the deck folder, scaled to
+  the key; or `"icon"` for the symbol only, drawn on the standard rounded cap with the key's own
+  label, so custom keys still match the rest of the pad.
+- The deck still draws its states on top: hold mark, armed amber, click flash, greyed out, glow,
+  fireworks. A live face (a session slot, the model, Needs you) keeps its own drawing unless the
+  file says otherwise.
+- Pictures are loaded once and reloaded when the file or the picture changes (watched, not
+  polled). A missing or unreadable picture falls back to the action's normal face and is logged.
+
 ### 4. The layout file
 
 `layout.json` in the deck folder. Only what differs from the default needs to be there:
@@ -124,6 +141,8 @@ last good binding.
 | File changes while a hold is armed | the press finishes with the old binding | none |
 | Page 2 (slots 7-12) | `page.toggle` adds 6 to every slot key | keep two fixed pages, or define pages in the file? |
 | Per-app layouts (Claude vs Codex) | one layout for all | wanted later? |
+| Custom picture missing, unreadable or huge | normal face, logged; scaled to the key | size limit? |
+| Custom picture on a live key (slot, model) | picture replaces the live face | or only as a background behind it? |
 
 ## Tests (there are none today)
 
