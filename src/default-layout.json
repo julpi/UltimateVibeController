@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "controls": {
+    "key1":  { "face": "slot", "slot": 1, "single": "slot.jump", "long": "slot.hide" },
+    "key2":  { "face": "slot", "slot": 2, "single": "slot.jump", "long": "slot.hide" },
+    "key3":  { "face": "slot", "slot": 3, "single": "slot.jump", "long": "slot.hide" },
+    "key4":  { "face": "slot", "slot": 4, "single": "slot.jump", "long": "slot.hide" },
+    "key5":  { "face": "slot", "slot": 5, "single": "slot.jump", "long": "slot.hide" },
+    "key6":  { "face": "slot", "slot": 6, "single": "slot.jump", "long": "slot.hide" },
+    "key7":  { "face": "new", "single": "new" },
+    "key8":  { "face": "approve", "single": "approve" },
+    "key9":  { "face": "reject", "single": "reject", "long": "composer.clear" },
+    "key10": { "face": "ship", "single": "ship" },
+    "key11": { "face": "next", "single": "next" },
+    "key12": { "face": "project", "single": "project.next", "long": "project.all" },
+    "key13": { "face": "model", "single": "model.next", "long": "model.default" },
+    "key14": { "face": "plan", "single": "plan", "long": "code-review" },
+    "key15": { "face": "page", "single": "page.toggle", "long": "app.cycle" },
+    "round1": { "face": "voice", "single": "voice.toggle", "long": "voice.send-slow" },
+    "round2": { "face": "stop", "single": "stop" },
+    "knob":   { "triple": "fireworks", "left": "effort.down", "right": "effort.up" },
+    "strip1": { "face": "voice" },
+    "strip2": { "face": "stop" },
+    "strip3": { "face": "effort" }
+  }
+}

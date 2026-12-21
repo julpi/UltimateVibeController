@@ -279,8 +279,9 @@ changing a setting.
   example, if Claude's dictation shortcut is Option+Cmd+D:
   `"claudeShortcuts": { "dictate": "%#d" }`. Read on every press, so no restart is needed.
 
-To rearrange the keys, edit the `GRID` array at the top of
-[`src/keymap.js`](src/keymap.js). That's the whole layout.
+The default layout is [`src/default-layout.json`](src/default-layout.json): which action each
+key, round button and knob gesture runs, and what each key shows. The actions are listed in
+[`src/actions.js`](src/actions.js).
 
 ## Troubleshooting
 
@@ -336,7 +337,11 @@ bad data may brick the device.
 ```
 device.js       opens the pad, chunks writes, turns reports into events
 protocol.js     the byte layouts. The only file that knows the wire format.
-keymap.js       which key does what. Edit GRID to rearrange.
+controls.js     the physical pad: keys, round buttons, knob, strip screens
+default-layout.json  which action each control runs, and what each key shows
+layout.js       resolves the layout in force
+actions.js      everything the deck can do, by name
+gestures.js     single, double, triple and long press
 providers/      Claude, Codex, and Antigravity session readers, links, models, keystroke maps
 render.js       draws each key as SVG, rasterises to JPEG
 store.js        builds the session list from a provider snapshot (sticky slots, projects)

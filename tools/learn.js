@@ -13,7 +13,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
 const HID = require('node-hid');
-const KM = require('../src/keymap');
+const C = require('../src/controls');
 
 const VID = 0x5548;
 const PID = 0x1002;
@@ -101,20 +101,20 @@ function findStateByte(samples) {
 (async () => {
   console.log('\nLearning your pad\'s input layout.');
   console.log('Press each control once, firmly, and wait for the line to print before the next.\n');
-  console.log(`Grid is ${KM.cols} x ${KM.rows}, numbered left to right, top row first.\n`);
+  console.log(`Grid is ${C.COLS} x ${C.ROWS}, numbered left to right, top row first.\n`);
   await ask('Ready? Press Enter to start. ');
   console.log('');
 
   const samples = [];
 
-  for (const k of KM.keys) {
+  for (const k of C.KEYS) {
     const reports = await step(`LCD key ${k.index + 1} (row ${k.row + 1}, col ${k.col + 1})`);
     if (reports.length) {
       samples.push({ kind: 'key', index: k.index, down: reports[0], up: reports[reports.length - 1], count: reports.length });
     }
   }
-  for (let i = 0; i < KM.round.length; i++) {
-    const reports = await step(`round button ${i + 1} (${KM.round[i]})`);
+  for (let i = 0; i < C.ROUNDS.length; i++) {
+    const reports = await step(`round button ${i + 1}`);
     if (reports.length) {
       samples.push({ kind: 'round', index: i, down: reports[0], up: reports[reports.length - 1], count: reports.length });
     }

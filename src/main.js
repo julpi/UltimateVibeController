@@ -4,7 +4,10 @@
 // The pieces:
 //   device.js       opens the pad, writes key images, turns input reports into events
 //   protocol.js     the byte layouts (the only file that cares about the wire format)
-//   keymap.js       which physical key does what
+//   controls.js     the physical pad: keys, round buttons, knob, strip screens
+//   layout.js       what each control does and shows (default-layout.json + config.json)
+//   actions.js      everything the deck can do, by name
+//   gestures.js     single, double, triple and long press
 //   platform.js     OS paths and fonts (Windows and macOS)
 //   providers/      session readers, deep links, models, keystroke maps per app
 //   store.js        builds the session list from a provider's snapshot (sticky slots, projects)
@@ -17,7 +20,9 @@ const { spawn, execFile } = require('node:child_process');
 
 const R = require('./render');
 const { Fireworks } = require('./fireworks');
-const KM = require('./keymap');
+const C = require('./controls');
+const A = require('./actions');
+const Layout = require('./layout');
 const { Deck, isPresent } = require('./device');
 const { Store, loadConfig, DECK_DIR, STATE_DIR, readJson } = require('./store');
 const { getProvider, listProviders, matchProvider } = require('./providers');
@@ -311,14 +316,21 @@ function sourceInfo() {
 }
 
 // ---------- drawing ----------
-function faceFor(k) {
+// The layout in force, and one control's binding in it.
+const layout = () => Layout.resolve(loadConfig());
+const bind = id => layout().controls[id] || {};
+const slotsPerPage = () => layout().slotsPerPage;
+// The session a slot face shows, on the page shown.
+const slotFor = b => (b.face === 'slot' ? active().slot(b.slot - 1 + page * slotsPerPage()) : null);
+
+function faceFor(b) {
   const st = active();
   const prov = activeProvider();
   const host = activeHost();
-  switch (k.action) {
+  switch (b.face) {
     case 'slot': {
       if (!st.online) return R.offlineFace(host);
-      return R.slotFace(st.slot(k.slot + page * KM.slotsPerPage), tick);
+      return R.slotFace(slotFor(b), tick);
     }
     case 'new': return R.commandFace('new', 'New');
     case 'approve': return R.commandFace('approve', 'Approve', { inactive: unavailable('approve') });
@@ -337,7 +349,7 @@ function faceFor(k) {
     }
     case 'page': {
       const total = st.slots.filter(Boolean).length;
-      return R.pageFace(page, total > KM.slotsPerPage ? 2 : 1, st.overflow, sourceInfo());
+      return R.pageFace(page, total > slotsPerPage() ? 2 : 1, st.overflow, sourceInfo());
     }
     case 'project': {
       const name = st.projectName();
@@ -358,19 +370,8 @@ function dimLevel() {
   const v = Number(loadConfig().dimUnavailable);
   return Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : 0;
 }
-function unavailable(action) {
-  const st = active();
-  if (!st.online) return false;
-  const states = [...st.all.values()].map(s => s.state);
-  switch (action) {
-    case 'approve':
-    case 'reject': return !states.includes('input');
-    case 'stop': return !states.includes('working');
-    case 'next': return st.needsMe().length === 0;
-    case 'project': return st.projects.length === 0;
-    default: return false;
-  }
-}
+// Whether an action can do nothing right now (actions.js decides, from the session state).
+const unavailable = name => !!name && !A.available(D, name);
 function dimIfUnavailable(svg, action) {
   const level = dimLevel();
   if (!level || !unavailable(action)) return svg;
@@ -403,15 +404,15 @@ function stripFaceFor(action) {
 // ---------- hold mark ----------
 // Keys with a hold carry a faint bar on the right; it lights while a press has become a hold,
 // and fades again once the press passes the cancel time, where releasing does nothing.
-const holdLit = new Set();        // "key:i" / "round:i" ids whose press is currently a hold
-const holdTimers = new Map();     // id -> [lightTimer, cancelTimer]
-function holdColor(action, slot) {
-  if (action === 'slot') return slot ? R.COLORS[slot.state] || R.HOLD_GREY : null;
-  return R.KEY_BORDERS[action] || R.HOLD_GREY;
+const holdLit = new Set();        // control ids whose press is currently a hold
+const holdTimers = new Map();     // control id -> [lightTimer, cancelTimer]
+function holdColor(face, slot) {
+  if (face === 'slot') return slot ? R.COLORS[slot.state] || R.HOLD_GREY : null;
+  return R.KEY_BORDERS[face] || R.HOLD_GREY;
 }
-function withHoldMark(svg, action, id, slot, bright = false) {
-  if (!hasHold(action)) return svg;
-  const color = holdColor(action, slot);
+function withHoldMark(svg, id, face, slot, bright = false) {
+  if (!hasHold(id)) return svg;
+  const color = holdColor(face, slot);
   if (!color) return svg;
   const armed = holdLit.has(id);
   // Armed: the whole key goes amber until release (then the usual green flash) or cancel.
@@ -420,14 +421,14 @@ function withHoldMark(svg, action, id, slot, bright = false) {
   const rest = slot || bright ? R.HOLD_REST.slot : R.HOLD_REST.key;
   return R.holdMark(svg, color, armed, rest);
 }
-// Keys whose hold still does something while the key is greyed out (Reject held clears the
-// message box even with nothing waiting): the key dims, but its hold mark is drawn on top, bright.
-const HOLD_WORKS_GREYED = new Set(['reject']);
-function holdStart(id, action) {
-  if (!hasHold(action)) return;
+// A key whose single press can do nothing now but whose hold still can (Reject: held, it clears
+// the message box even with nothing waiting): the key dims, but its hold mark is drawn on top, bright.
+const holdWorksGreyed = b => !!b.long && unavailable(b.single) && !unavailable(b.long);
+function holdStart(id) {
+  if (!hasHold(id)) return;
   holdEnd(id);
   holdTimers.set(id, [
-    setTimeout(() => { holdLit.add(id); draw(); }, KM.HOLD_MS),
+    setTimeout(() => { holdLit.add(id); draw(); }, C.HOLD_MS),
     setTimeout(() => { holdLit.delete(id); draw(); }, holdCancelMs()),
   ]);
 }
@@ -439,12 +440,12 @@ function holdEnd(id) {
 
 function drawStrip() {
   if (!deck || !protocol.stripCount) return;
-  for (let i = 0; i < Math.min(KM.strip.length, protocol.stripCount); i++) {
-    const action = KM.strip[i];
-    const round = KM.round.indexOf(action);
-    let svg = stripFaceFor(action);
-    if (round >= 0) svg = withHoldMark(svg, action, `round:${round}`);
-    svg = dimIfUnavailable(svg, action);
+  for (let i = 0; i < Math.min(C.STRIPS.length, protocol.stripCount); i++) {
+    const strip = C.STRIPS[i];
+    // A strip screen shows its own face, and the hold mark and greying of the control below it.
+    let svg = stripFaceFor(bind(strip.id).face);
+    svg = withHoldMark(svg, strip.below, bind(strip.id).face);
+    svg = dimIfUnavailable(svg, bind(strip.below).single);
     if (fireworks) svg = fireworks.applyStrip(svg, i);
     const key = `strip:${i}`;
     if (lastSent.get(key) === svg) continue;
@@ -459,16 +460,16 @@ function draw() {
   if (!deck) return;
   drawStrip();
   const now = Date.now();
-  const st = active();
-  for (const k of KM.keys) {
-    let svg = faceFor(k);
+  for (const k of C.KEYS) {
+    const b = bind(k.id);
+    let svg = faceFor(b);
     if (!svg) continue;
-    const slot = k.action === 'slot' ? st.slot(k.slot + page * KM.slotsPerPage) : null;
-    if (HOLD_WORKS_GREYED.has(k.action) && dimLevel() && unavailable(k.action)) {
-      svg = withHoldMark(dimIfUnavailable(svg, k.action), k.action, `key:${k.index}`, slot, true);
+    const slot = slotFor(b);
+    if (holdWorksGreyed(b) && dimLevel()) {
+      svg = withHoldMark(dimIfUnavailable(svg, b.single), k.id, b.face, slot, true);
     } else {
-      svg = withHoldMark(svg, k.action, `key:${k.index}`, slot);
-      svg = dimIfUnavailable(svg, k.action);
+      svg = withHoldMark(svg, k.id, b.face, slot);
+      svg = dimIfUnavailable(svg, b.single);
     }
     const f = flash.get(k.index);
     if (f) {
@@ -690,146 +691,136 @@ function cycleMode() {
   checkActiveTarget();
 }
 
-function onPress(k, heldMs) {
-  const long = heldMs > KM.HOLD_MS;
+// ---------- the deck, as actions.js sees it ----------
+// Voice: press once to start talking. Press again to send, or hold to send with extra time for a
+// long prompt's text to finish landing. Held while not listening, it starts dictation like a tap.
+function voicePress(i, long) {
   const st = active();
   const prov = activeProvider();
   const pid = prov.id;
   const host = activeHost();
-  const i = k.index;
-  switch (k.action) {
-    case 'slot': {
-      if (launching.has(pid)) { log(`slot: ${pid} is still opening`); showAlert(i); break; }
-      const s = st.slot(k.slot + page * KM.slotsPerPage);
-      if (long && s) { st.hide(s.key); log(`hide ${s.key}`); showOk(i); break; }
-      jump(s, i);
-      break;
-    }
-    case 'new': {
-      if (appClosed(pid, host)) { startWithPicks(prov, st, false); showOk(i); break; }
-      const cmds = prov.actions.newSession
-        ? prov.actions.newSession(st.projectFolder(), st.projectName())
-        : [{ op: 'open', url: prov.newUrl(st.projectFolder()) }];
-      // Starting something may launch the app if it is closed.
-      runAction(cmds.map(c => ({ ...c, launch: true })));
-      showOk(i);
-      break;
-    }
-    case 'approve': if (busyOpening(pid, i, host)) break; runAction(prov.actions.approve()); showOk(i); break;
-    case 'reject': if (busyOpening(pid, i, host)) break; runAction(prov.actions.reject(long)); showOk(i); break;
-    case 'stop': if (busyOpening(pid, i, host)) break; runAction(prov.actions.stop()); showOk(i); break;
-    // Press once to start talking. Press again to send, or hold to send with extra time
-    // for a long prompt's text to finish landing.
-    case 'voice': {
-      if (opening.has(pid)) { log(`voice: ${pid} is still opening`); showOk(i); break; }
-      if (appClosed(pid, host)) {
-        // Closed (it may have quit mid-dictation): one press opens it on a new session with the
-        // stored model and effort, and starts dictation once it is ready.
-        listeningByProvider[pid] = false;
-        startWithPicks(prov, st, true);
-        showOk(i);
-        draw();
-        break;
-      }
-      if (!listeningByProvider[pid]) {
-        // Starting dictation may launch the app if it is closed.
-        runAction(prov.actions.voiceToggle().map(c => ({ ...c, launch: true })), pid, host);
-        listeningByProvider[pid] = true;
-        log(`voice listening (${pid})`);
-      } else {
-        runAction(prov.actions.voiceToggle(), pid, host);
-        listeningByProvider[pid] = false;
-        const cfg = loadConfig();
-        const wait = long
-          ? Number(cfg.voiceHoldSendMs ?? (Number(cfg.voiceSendMs ?? 1000) + 1500))
-          : Number(cfg.voiceSendMs ?? 1000);
-        const sendKey = `${pid}@${host}`;
-        if (host === 'local' && process.platform === 'darwin') {
-          // Held until the helper reports the Enter, so a deferred /effort cannot join an unsent draft.
-          // Each send counts on its own; the wait allows for a slow launch queued ahead of it.
-          sendsPending[sendKey] = (sendsPending[sendKey] || 0) + 1;
-          setTimeout(() => {
-            const cmds = prov.actions.voiceSend();
-            const last = cmds.length - 1;
-            cmds[last] = { ...cmds[last], id: onDone(ok => {
-              sendsPending[sendKey] = Math.max(0, (sendsPending[sendKey] || 0) - 1);
-              if (!ok && effortDeferred === `${pid}:${host}`) {
-                effortPick = null;
-                effortDeferred = null;
-                clearTimeout(effortTimer);
-                log(`voice send failed on ${pid}; effort change dropped`);
-                draw();
-              }
-            }, 120000) };
-            runAction(cmds, pid, host);
-          }, wait);
-        } else {
-          sendingUntil[sendKey] = Date.now() + wait + 500;
-          setTimeout(() => runAction(prov.actions.voiceSend(), pid, host), wait);
-        }
-        log(`voice sent (${pid}), Enter in ${wait}ms${long ? ' (held)' : ''}`);
-      }
-      showOk(i);
-      draw();
-      break;
-    }
-    case 'ship': if (busyOpening(pid, i, host)) break; runAction(prov.actions.ship()); showOk(i); break;
-    case 'plan': if (busyOpening(pid, i, host)) break; runAction(prov.actions.plan(long)); showOk(i); break;
-    case 'model': {
-      if (prov.modelPickerOnly && prov.actions.openModelSelector) {
-        runAction(prov.actions.openModelSelector());
-        log(`open model selector on ${targetKey()}`);
-        showOk(i);
-        break;
-      }
-      const models = prov.modelsList(loadConfig());
-      if (!models.length) { showAlert(i); break; }
-      const curModel = shownModel();
-      let cur = models.findIndex(m => String(m).toLowerCase() === String(curModel).toLowerCase());
-      if (cur === -1) cur = models.findIndex(m => prov.modelFamily(m) === prov.modelFamily(curModel));
-      const def = typeof prov.defaultModel === 'function' ? prov.defaultModel() : prov.defaultModel;
-      const next = long ? (def || models[0]) : models[(cur + 1) % models.length];
-      applyModel(next, i);
-      break;
-    }
-    case 'next': {
-      if (launching.has(pid)) { log(`next: ${pid} is still opening`); showAlert(i); break; }
-      const list = st.needsMe();
-      // Jump to whoever waited longest, if anyone, then scroll the chat on screen to the bottom
-      // (where the waiting message is), after the jump has had time to land.
-      if (list.length) jump(list[0], i); else showOk(i);
-      const cmds = prov.actions.scrollBottom && prov.actions.scrollBottom();
-      if (cmds) setTimeout(() => runAction(cmds, pid, host), list.length ? 600 : 0);
-      break;
-    }
-    case 'page':
-      if (long) cycleMode(); else page = page ? 0 : 1;
-      repaintAll();
-      showOk(i);
-      break;
-    case 'project':
-      if (long) st.clearProject(); else st.cycleProject();
-      page = 0;
-      log(`project -> ${st.projectName() || 'all'} on ${targetKey()}`);
-      repaintAll();
-      showOk(i);
-      break;
-    case 'effort':
-      if (prov.modelPickerOnly && prov.actions.openModelSelector) {
-        runAction(prov.actions.openModelSelector());
-        showOk(i);
-      } else if (effortPick) {
-        applyEffort(i);
-      } else {
-        showOk(i);
-      }
-      break;
-    default: break;
+  if (opening.has(pid)) { log(`voice: ${pid} is still opening`); showOk(i); return; }
+  if (appClosed(pid, host)) {
+    // Closed (it may have quit mid-dictation): one press opens it on a new session with the
+    // stored model and effort, and starts dictation once it is ready.
+    listeningByProvider[pid] = false;
+    startWithPicks(prov, st, true);
+    showOk(i);
+    draw();
+    return;
   }
-  setTimeout(refreshAndDraw, 50);
+  if (!listeningByProvider[pid]) {
+    // Starting dictation may launch the app if it is closed.
+    runAction(prov.actions.voiceToggle().map(c => ({ ...c, launch: true })), pid, host);
+    listeningByProvider[pid] = true;
+    log(`voice listening (${pid})`);
+  } else {
+    runAction(prov.actions.voiceToggle(), pid, host);
+    listeningByProvider[pid] = false;
+    const cfg = loadConfig();
+    const wait = long
+      ? Number(cfg.voiceHoldSendMs ?? (Number(cfg.voiceSendMs ?? 1000) + 1500))
+      : Number(cfg.voiceSendMs ?? 1000);
+    const sendKey = `${pid}@${host}`;
+    if (host === 'local' && process.platform === 'darwin') {
+      // Held until the helper reports the Enter, so a deferred /effort cannot join an unsent draft.
+      // Each send counts on its own; the wait allows for a slow launch queued ahead of it.
+      sendsPending[sendKey] = (sendsPending[sendKey] || 0) + 1;
+      setTimeout(() => {
+        const cmds = prov.actions.voiceSend();
+        const last = cmds.length - 1;
+        cmds[last] = { ...cmds[last], id: onDone(ok => {
+          sendsPending[sendKey] = Math.max(0, (sendsPending[sendKey] || 0) - 1);
+          if (!ok && effortDeferred === `${pid}:${host}`) {
+            effortPick = null;
+            effortDeferred = null;
+            clearTimeout(effortTimer);
+            log(`voice send failed on ${pid}; effort change dropped`);
+            draw();
+          }
+        }, 120000) };
+        runAction(cmds, pid, host);
+      }, wait);
+    } else {
+      sendingUntil[sendKey] = Date.now() + wait + 500;
+      setTimeout(() => runAction(prov.actions.voiceSend(), pid, host), wait);
+    }
+    log(`voice sent (${pid}), Enter in ${wait}ms${long ? ' (held)' : ''}`);
+  }
+  showOk(i);
+  draw();
 }
 
-function onKnob(delta) {
+// Model: next model, or (held) back to the default.
+function modelPress(i, long) {
+  const prov = activeProvider();
+  if (prov.modelPickerOnly && prov.actions.openModelSelector) {
+    runAction(prov.actions.openModelSelector());
+    log(`open model selector on ${targetKey()}`);
+    showOk(i);
+    return;
+  }
+  const models = prov.modelsList(loadConfig());
+  if (!models.length) { showAlert(i); return; }
+  const curModel = shownModel();
+  let cur = models.findIndex(m => String(m).toLowerCase() === String(curModel).toLowerCase());
+  if (cur === -1) cur = models.findIndex(m => prov.modelFamily(m) === prov.modelFamily(curModel));
+  const def = typeof prov.defaultModel === 'function' ? prov.defaultModel() : prov.defaultModel;
+  const next = long ? (def || models[0]) : models[(cur + 1) % models.length];
+  applyModel(next, i);
+}
+
+// The knob's effort pick, applied now (reachable only from a binding).
+function effortPress(i) {
+  const prov = activeProvider();
+  if (prov.modelPickerOnly && prov.actions.openModelSelector) {
+    runAction(prov.actions.openModelSelector());
+    showOk(i);
+  } else if (effortPick) {
+    applyEffort(i);
+  } else {
+    showOk(i);
+  }
+}
+
+const D = {
+  store: () => active(),
+  provider: () => activeProvider(),
+  host: () => activeHost(),
+  target: () => targetKey(),
+  log: m => log(m),
+  send: (cmds, pid, host) => runAction(cmds, pid, host),
+  ok: i => showOk(i),
+  alert: i => showAlert(i),
+  after: (fn, ms) => setTimeout(fn, ms),
+  launching: pid => launching.has(pid),
+  busyOpening: (pid, i, host) => busyOpening(pid, i, host),
+  appClosed: (pid, host) => appClosed(pid, host),
+  startWithPicks: (prov, st, voice) => startWithPicks(prov, st, voice),
+  jump: (s, i) => jump(s, i),
+  page: () => page,
+  setPage: n => { page = n; },
+  slotsPerPage: () => slotsPerPage(),
+  repaintAll: () => repaintAll(),
+  cycleMode: () => cycleMode(),
+  voice: (i, long) => voicePress(i, long),
+  model: (i, long) => modelPress(i, long),
+  effortStep: delta => effortStep(delta),
+  effortPress: i => effortPress(i),
+  fireworks: () => startFireworks(),
+};
+
+// Runs one action for a pressed control k ({ id, index, slot }), then refreshes the session
+// state soon after, so the keys catch up with what the press did.
+function perform(name, k) {
+  const a = A.ACTIONS[name];
+  if (!a) log(`unknown action ${name}`);
+  else a.run(D, k);
+  if (!a || !a.quiet) setTimeout(refreshAndDraw, 50);
+}
+
+// One knob detent: the effort pick moves one level, and applies itself once the knob rests.
+function effortStep(delta) {
   const prov = activeProvider();
   if (prov.modelPickerOnly) return;
   const efforts = prov.effortsFor(picksHeld(prov) ? shownModel() : sessionModel());
@@ -875,7 +866,7 @@ let fireworksTimer = null;
 let fireworksBusy = false;
 function startFireworks() {
   if (!deck) return;
-  fireworks = new Fireworks(KM.cols, KM.rows, 15000, Math.min(KM.strip.length, protocol.stripCount || 0));
+  fireworks = new Fireworks(C.COLS, C.ROWS, 15000, Math.min(C.STRIPS.length, protocol.stripCount || 0));
   clearInterval(fireworksTimer);
   log('fireworks!');
   fireworksTimer = setInterval(() => {
@@ -899,54 +890,61 @@ function startFireworks() {
 // Single, double, triple and long press on every control: see gestures.js.
 const G = createGestures({
   loadConfig,
-  onPress,
-  fireworks: startFireworks,
+  bindings: bind,
+  run: perform,
   log,
   where: targetKey,
 });
 const hasHold = G.hasHold;
 const holdCancelMs = G.holdCancelMs;
 
+// A pressed control, as actions see it: its id, its flash index (grid keys only flash), and on a
+// slot key its 0-based slot.
+function pressed(c) {
+  const b = bind(c.id);
+  return { id: c.id, index: c.kind === 'round' ? -1 - c.index : c.index, slot: b.face === 'slot' ? b.slot - 1 : null };
+}
+
 function wire(d) {
-  const actionOf = (kind, index) => (kind === 'round' ? KM.round[index] : KM.keys[index] && KM.keys[index].action);
   d.on('down', (kind, index) => {
+    const c = C.control(kind, index);
     downAt.set(`${kind}:${index}`, Date.now());
-    holdStart(`${kind}:${index}`, actionOf(kind, index));
+    if (c) holdStart(c.id);
   });
   d.on('up', (kind, index) => {
     const id = `${kind}:${index}`;
     const held = Date.now() - (downAt.get(id) || Date.now());
     downAt.delete(id);
-    holdEnd(id);
-    const k = kind === 'round'
-      ? { index: -1 - index, action: KM.round[index] || 'blank', slot: null }
-      : KM.keys[index];
-    if (!k) { log(`press on unmapped key ${id}`); return; }
-    const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${k.row + 1}c${k.col + 1})`;
-    log(`press ${where} -> ${k.action}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > KM.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
-    G.release(id, k, held);
+    const c = C.control(kind, index);
+    if (!c) { log(`press on unmapped key ${id}`); return; }
+    holdEnd(c.id);
+    const k = pressed(c);
+    const b = bind(c.id);
+    const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${c.row + 1}c${c.col + 1})`;
+    log(`press ${where} -> ${b.single || b.face || 'nothing'}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > C.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
+    G.release(k, held);
   });
-  d.on('knob', onKnob);
+  // A knob detent runs the knob's left or right binding, once per detent.
+  d.on('knob', delta => {
+    const name = bind('knob')[delta < 0 ? 'left' : 'right'];
+    if (name && delta) perform(name, pressed(C.KNOB));
+  });
   // The knob's press is a control like the others. Some firmware reports its release and some
   // does not: until a release has been seen, every press counts as a tap straight away; once one
   // has, a press is timed from down to up, so the knob gets a long press too.
-  const knobK = { index: 'knob', action: 'knob', slot: null };
+  const knobK = pressed(C.KNOB);
   let knobDownAt = 0;
   let knobReleases = false;
   d.on('knobPress', () => {
     knobDownAt = Date.now();
-    if (knobReleases) holdStart('knob', 'knob');
-    else G.tap('knob', knobK);
+    if (knobReleases) holdStart('knob');
+    else G.tap(knobK);
   });
   d.on('knobRelease', () => {
     if (!knobReleases) { knobReleases = true; log('the knob reports releases'); return; }
     const held = Date.now() - knobDownAt;
     holdEnd('knob');
-    if (hasHold('knob') && held > holdCancelMs()) { log(`hold cancelled on knob (${held}ms)`); return; }
-    if (held > KM.HOLD_MS) {
-      if (hasHold('knob')) G.fire(knobK, 'long', held);
-      else log('no long press on knob');
-    } else G.tap('knob', knobK);
+    G.release(knobK, held, { dropTaps: false });
   });
   d.on('disconnected', () => {
     log('pad disconnected; waiting for it to come back');
