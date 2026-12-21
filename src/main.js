@@ -153,8 +153,8 @@ function setRunningApps({ names = [], bundles = [] }) {
   runningApps = next;
   if ([...next].join(',') !== was) log(`running apps: ${[...next].join(', ') || 'none'}`);
 }
-// Windows: Codex runs as ChatGPT.exe from its OpenAI.Codex package (or Codex.exe); the package
-// path tells it apart from the regular ChatGPT app, as in sendkeys.ps1.
+// Windows: the same tests as sendkeys.ps1. Claude Desktop runs from its AnthropicClaude folder;
+// Codex runs as ChatGPT.exe from its OpenAI.Codex package (or as Codex.exe).
 const WIN_RUNNING_PS = "Get-Process -Name claude,antigravity,ChatGPT,Codex -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessName + '|' + $_.Path }";
 function refreshRunningAppsWindows() {
   execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WIN_RUNNING_PS], { windowsHide: true, maxBuffer: 8 << 20 }, (err, out) => {
@@ -163,7 +163,8 @@ function refreshRunningAppsWindows() {
     for (const line of String(out).split(/\r?\n/)) {
       const [name = '', exe = ''] = line.trim().split('|');
       const n = name.toLowerCase();
-      if (n === 'claude') found.add('claude');
+      // claude.exe also names the Claude Code CLI; only the desktop app's install counts.
+      if (n === 'claude' && /AnthropicClaude/i.test(exe)) found.add('claude');
       else if (n === 'antigravity') found.add('antigravity');
       else if (n === 'codex' || /OpenAI\.Codex/i.test(exe)) found.add('codex');
     }
@@ -481,10 +482,11 @@ function onPress(k, heldMs) {
     // Press once to start talking. Press again to send, or hold to send with extra time
     // for a long prompt's text to finish landing.
     case 'voice': {
-      if (!listeningByProvider[pid] && host === 'local' && process.platform === 'darwin'
+      if (host === 'local' && process.platform === 'darwin'
         && runningApps && pid in APP_NAMES && !runningApps.has(pid)) {
-        // The app is closed: open it, and start dictation on the next press, once it is open,
-        // so nothing said while it loads is lost.
+        // The app is closed (it may have quit mid-dictation): open it, and start dictation on the
+        // next press, once it is open, so nothing said while it loads is lost.
+        listeningByProvider[pid] = false;
         runAction([{ op: 'focus', launch: true }], pid, host);
         log(`voice: opening ${pid}; press Voice again once it is open`);
         showOk(i);
