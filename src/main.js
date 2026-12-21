@@ -16,6 +16,7 @@ const http = require('node:http');
 const { spawn, execFile } = require('node:child_process');
 
 const R = require('./render');
+const { Fireworks } = require('./fireworks');
 const KM = require('./keymap');
 const { Deck, isPresent } = require('./device');
 const { Store, loadConfig, DECK_DIR, STATE_DIR, readJson } = require('./store');
@@ -462,6 +463,7 @@ function draw() {
       if (f.until > now) svg = flashOverlay(svg, f.kind);
       else flash.delete(k.index);
     }
+    if (fireworks) svg = fireworks.apply(svg, k.row, k.col);
     // Cheap change test: the SVG string is the face's identity.
     if (lastSent.get(k.index) === svg) continue;
     lastSent.set(k.index, svg);
@@ -817,10 +819,50 @@ function checkActiveTarget() {
 }
 
 // ---------- connect, and reconnect when the pad comes back ----------
+// ---------- easter egg: both round buttons held together ----------
+// Pressing the two round buttons together does neither button's action. Held together past the
+// hold time and let go before the hold is cancelled, it sets off fireworks across the grid for
+// 15 s, drawn in front of the keys so their state stays readable.
+const roundDown = new Set();
+let combo = null;       // when both round buttons went down together
+let fireworks = null;
+let fireworksTimer = null;
+let fireworksBusy = false;
+function startFireworks() {
+  if (!deck) return;
+  fireworks = new Fireworks(KM.cols, KM.rows, 15000);
+  clearInterval(fireworksTimer);
+  log('fireworks!');
+  fireworksTimer = setInterval(() => {
+    if (!fireworks || !deck) return;
+    if (!fireworks.active) {
+      clearInterval(fireworksTimer);
+      fireworks = null;
+      repaintAll();
+      return;
+    }
+    // One frame at a time: the next waits until the pad has taken the last one.
+    if (fireworksBusy) return;
+    fireworks.step();
+    fireworksBusy = true;
+    draw();
+    Promise.resolve(deck.queue).then(() => { fireworksBusy = false; }, () => { fireworksBusy = false; });
+  }, 120);
+}
+
 function wire(d) {
   const actionOf = (kind, index) => (kind === 'round' ? KM.round[index] : KM.keys[index] && KM.keys[index].action);
   d.on('down', (kind, index) => {
     downAt.set(`${kind}:${index}`, Date.now());
+    if (kind === 'round') {
+      roundDown.add(index);
+      if (roundDown.size >= 2 && !combo) {
+        combo = Date.now();
+        for (const r of roundDown) holdEnd(`round:${r}`);
+        log('both round buttons down');
+      }
+      if (combo) return;
+    }
     holdStart(`${kind}:${index}`, actionOf(kind, index));
   });
   d.on('up', (kind, index) => {
@@ -828,6 +870,19 @@ function wire(d) {
     const held = Date.now() - (downAt.get(id) || Date.now());
     downAt.delete(id);
     holdEnd(id);
+    if (kind === 'round') {
+      roundDown.delete(index);
+      if (combo) {
+        // Neither button acts on its own; the pair decides once both are up.
+        if (roundDown.size === 0) {
+          const together = Date.now() - combo;
+          combo = null;
+          if (together > KM.HOLD_MS && together <= holdCancelMs()) startFireworks();
+          else log(`both round buttons: ${together}ms, no fireworks`);
+        }
+        return;
+      }
+    }
     const k = kind === 'round'
       ? { index: -1 - index, action: KM.round[index] || 'blank', slot: null }
       : KM.keys[index];
