@@ -24,7 +24,8 @@ const C = require('./controls');
 const A = require('./actions');
 const Layout = require('./layout');
 const { Deck, isPresent } = require('./device');
-const { Store, loadConfig, DECK_DIR, STATE_DIR, readJson } = require('./store');
+const { Store, loadConfig, configError, DECK_DIR, STATE_DIR, CONFIG_FILE, readJson } = require('./store');
+const { createLayoutWatch } = require('./layout-watch');
 const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
 
@@ -316,8 +317,11 @@ function sourceInfo() {
 }
 
 // ---------- drawing ----------
-// The layout in force, and one control's binding in it.
-const layout = () => Layout.resolve(loadConfig());
+// The layout in force (layout-watch.js), and one control's binding in it.
+const layoutWatch = createLayoutWatch({
+  file: CONFIG_FILE, loadConfig, configError, resolve: Layout.resolve, log, repaint: () => repaintAll(),
+});
+const layout = () => layoutWatch.current();
 const bind = id => layout().controls[id] || {};
 const slotsPerPage = () => layout().slotsPerPage;
 // The session a slot face shows, on the page shown.
@@ -333,8 +337,9 @@ function faceFor(b) {
       return R.slotFace(slotFor(b), tick);
     }
     case 'new': return R.commandFace('new', 'New');
-    case 'approve': return R.commandFace('approve', 'Approve', { inactive: unavailable('approve') });
-    case 'reject': return R.commandFace('reject', 'Reject', { inactive: unavailable('reject') });
+    // Approve and Reject glow while the key's own single press can act.
+    case 'approve': return R.commandFace('approve', 'Approve', { inactive: unavailable(b.single) });
+    case 'reject': return R.commandFace('reject', 'Reject', { inactive: unavailable(b.single) });
     case 'ship': return R.commandFace('ship', 'Ship');
     case 'plan': return R.commandFace('plan', 'Plan');
     case 'voice': return R.commandFace('voice', 'Voice');
@@ -898,17 +903,17 @@ const holdCancelMs = G.holdCancelMs;
 
 // A pressed control, as actions see it: its id, its flash index (grid keys only flash), and on a
 // slot key its 0-based slot.
-function pressed(c) {
-  const b = bind(c.id);
+function pressed(c, b = bind(c.id)) {
   const index = c.kind === 'round' ? -1 - c.index : c.kind === 'knob' ? 'knob' : c.index;
-  return { id: c.id, index, slot: b.face === 'slot' ? b.slot - 1 : null };
+  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null };
 }
 
 function wire(d) {
+  const downBinding = new Map(); // control id -> its binding when the press began
   d.on('down', (kind, index) => {
     const c = C.control(kind, index);
     downAt.set(`${kind}:${index}`, Date.now());
-    if (c) holdStart(c.id);
+    if (c) { downBinding.set(c.id, bind(c.id)); holdStart(c.id); }
   });
   d.on('up', (kind, index) => {
     const id = `${kind}:${index}`;
@@ -917,11 +922,12 @@ function wire(d) {
     const c = C.control(kind, index);
     if (!c) { log(`press on unmapped key ${id}`); return; }
     holdEnd(c.id);
-    const k = pressed(c);
-    const b = bind(c.id);
+    const b = downBinding.get(c.id) || bind(c.id);
+    downBinding.delete(c.id);
+    const k = pressed(c, b);
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${c.row + 1}c${c.col + 1})`;
     log(`press ${where} -> ${b.single || b.face || 'nothing'}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > C.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
-    G.release(k, held);
+    G.release(k, held, { binding: b });
   });
   // A knob detent runs the knob's left or right binding, once per detent.
   d.on('knob', delta => {
@@ -936,6 +942,7 @@ function wire(d) {
   let knobReleases = false;
   d.on('knobPress', () => {
     knobDownAt = Date.now();
+    downBinding.set('knob', bind('knob'));
     if (knobReleases) holdStart('knob');
     else G.tap(knobK);
   });
@@ -943,7 +950,7 @@ function wire(d) {
     if (!knobReleases) { knobReleases = true; log('the knob reports releases'); return; }
     const held = Date.now() - knobDownAt;
     holdEnd('knob');
-    G.release(knobK, held, { dropTaps: false });
+    G.release(knobK, held, { dropTaps: false, binding: downBinding.get('knob') });
   });
   d.on('disconnected', () => {
     log('pad disconnected; waiting for it to come back');
@@ -1024,6 +1031,9 @@ setInterval(() => {
   draw();
 }, 600);
 setInterval(refreshAndDraw, 1500);
+
+// ---------- layout reload ----------
+layoutWatch.start();
 
 // ---------- menu bar (macOS) ----------
 // A small Swift helper shows the deck's icon in the menu bar, with launch at login, the config

@@ -1,0 +1,93 @@
+// The layout reload, end to end on a real folder: config.json saved the way editors save it
+// (a new file renamed over the old one), a broken save, a fix with a mistake in it.
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+// A deck folder of our own: store.js finds it from the home folder, read once at require time.
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'deck-layout-'));
+process.env.HOME = home;
+process.env.LOCALAPPDATA = path.join(home, 'Local');
+process.env.APPDATA = path.join(home, 'Roaming');
+const { loadConfig, configError, CONFIG_FILE } = require('../src/store');
+const { resolve } = require('../src/layout');
+const { createLayoutWatch } = require('../src/layout-watch');
+
+fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true });
+after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let stamp = Date.now() / 1000;
+// Saves like an editor: write a temporary file, rename it over config.json. Each save gets its own
+// modification time, so the config cache cannot mistake it for the last one.
+function save(text) {
+  const tmp = `${CONFIG_FILE}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, text);
+  stamp += 2;
+  fs.utimesSync(tmp, stamp, stamp);
+  fs.renameSync(tmp, CONFIG_FILE);
+}
+async function until(fn, ms = 3000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (fn()) return true;
+    await sleep(20);
+  }
+  return false;
+}
+
+test('a saved change is picked up, a broken save keeps the last good layout, problems are logged', async () => {
+  save('{}');
+  const lines = [];
+  let repaints = 0;
+  const w = createLayoutWatch({
+    file: CONFIG_FILE, loadConfig, configError, resolve,
+    log: m => lines.push(m), repaint: () => { repaints++; }, debounceMs: 30,
+  });
+  try {
+    w.start();
+    assert.match(lines[0], /^layout loaded, default$/);
+    assert.equal(w.current().controls.key7.single, 'new');
+
+    // Swap New and Approve.
+    save(JSON.stringify({ layout: { controls: { key7: { single: 'approve' }, key8: { single: 'new' } } } }));
+    assert.ok(await until(() => repaints === 1), `no reload: ${lines.join(' | ')}`);
+    assert.equal(w.current().controls.key7.face, 'approve');
+    assert.match(lines.at(-1), /^layout reloaded \(config\.json changed\)$/);
+
+    // A half-saved file: the swap stays.
+    save('{ "layout": { "controls": { "key7": ');
+    assert.ok(await until(() => lines.some(l => l.startsWith('config.json cannot be read'))), lines.join(' | '));
+    assert.equal(w.current().controls.key7.face, 'approve');
+    assert.equal(repaints, 1);
+
+    // Fixed, with one typo: the rest applies, the typo is named.
+    save(JSON.stringify({ layout: { controls: { key14: { single: 'plan', double: 'shipp' } } } }));
+    assert.ok(await until(() => repaints === 2), lines.join(' | '));
+    assert.equal(w.current().controls.key7.face, 'new', 'key7 is back to default');
+    assert.equal(w.current().controls.key14.double, undefined);
+    assert.ok(lines.some(l => /^layout reloaded .*1 problem/.test(l)), lines.join(' | '));
+    assert.ok(lines.some(l => /^layout: layout\.controls\.key14\.double: unknown action "shipp"/.test(l)), lines.join(' | '));
+
+    // Saving the same layout again is not a change.
+    save(JSON.stringify({ layout: { controls: { key14: { single: 'plan', double: 'shipp' } } }, brightness: 50 }));
+    await sleep(300);
+    assert.equal(repaints, 2);
+
+    // Other files in the folder do not count.
+    fs.writeFileSync(path.join(path.dirname(CONFIG_FILE), 'deck.log'), 'x');
+    await sleep(200);
+    assert.equal(repaints, 2);
+  } finally {
+    w.stop();
+  }
+});
+
+test('a config that never could be read gives the default layout', () => {
+  save('not json');
+  const w = createLayoutWatch({ file: CONFIG_FILE, loadConfig, configError, resolve });
+  assert.equal(w.current().controls.key7.single, 'new');
+  assert.ok(configError());
+});

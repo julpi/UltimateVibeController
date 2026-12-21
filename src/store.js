@@ -22,17 +22,21 @@ const DEFAULT_CONFIG = {
 };
 
 let cfgCache = { mtimeMs: -1, cfg: null };
+let cfgError = null; // why config.json could not be read, while it cannot (a missing file is fine)
 function loadConfig() {
   try {
     const st = fs.statSync(CONFIG_FILE);
     if (cfgCache.cfg && cfgCache.mtimeMs === st.mtimeMs) return cfgCache.cfg;
     const cfg = { ...DEFAULT_CONFIG, ...JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) };
     cfgCache = { mtimeMs: st.mtimeMs, cfg };
+    cfgError = null;
     return cfg;
-  } catch {
+  } catch (e) {
+    cfgError = e.code === 'ENOENT' ? null : e.message;
     return { ...DEFAULT_CONFIG };
   }
 }
+const configError = () => cfgError;
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
@@ -360,6 +364,6 @@ function diagnose(providerId) {
 }
 
 module.exports = {
-  Store, snapshot, diagnose, loadConfig, readJson, cleanPath, projectRoot, base, sameProject,
+  Store, snapshot, diagnose, loadConfig, configError, readJson, cleanPath, projectRoot, base, sameProject,
   APPDATA, LOCAL, DECK_DIR, STATE_DIR, CONFIG_FILE, DAY, DEFAULT_CONFIG,
 };

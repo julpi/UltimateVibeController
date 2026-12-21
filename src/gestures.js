@@ -33,8 +33,9 @@ function createGestures({ loadConfig, bindings, run, log = () => {}, where = () 
   // Whether a control has a long press.
   const hasHold = id => !!bound(id).long;
 
-  function fire(k, gesture) {
-    const name = bound(k.id)[gesture];
+  // `b`: the binding to use, when it must be the one the press started with.
+  function fire(k, gesture, b = bound(k.id)) {
+    const name = b[gesture];
     log(`gesture ${gesture} on ${k.id}${name ? ` -> ${name}` : ': nothing bound'} [${where()}]`);
     if (name) run(name, k);
   }
@@ -42,30 +43,35 @@ function createGestures({ loadConfig, bindings, run, log = () => {}, where = () 
   // Taps count while they come within tapWindowMs of each other. A control acts as soon as it
   // reaches its highest bound count (at once for a single-only key), and further taps in the same
   // run are absorbed; below that, it acts when the run ends.
-  const taps = new Map(); // control id -> { count, timer, fired }
-  function tap(k) {
-    const b = bound(k.id);
+  // A run of taps keeps the binding (and the control as pressed) it started with, so a layout
+  // change in the middle of a double press cannot mix two layouts.
+  const taps = new Map(); // control id -> { count, timer, fired, b, k }
+  function tap(k, binding) {
+    const t = taps.get(k.id) || { count: 0, timer: null, fired: false, b: binding || bound(k.id), k };
+    const { b } = t;
     const most = b.triple ? 3 : b.double ? 2 : 1;
-    const t = taps.get(k.id) || { count: 0, timer: null, fired: false };
     clearTimeout(t.timer);
     t.count++;
     if (!t.fired && t.count >= most) {
       t.fired = true;
-      fire(k, tapGesture(b, t.count));
+      fire(t.k, tapGesture(b, t.count), b);
     } else if (t.fired) {
       log(`extra tap on ${k.id} absorbed`);
     }
     t.timer = setTimeout(() => {
       taps.delete(k.id);
-      if (!t.fired) fire(k, tapGesture(b, t.count));
+      if (!t.fired) fire(t.k, tapGesture(b, t.count), b);
     }, tapWindow());
     taps.set(k.id, t);
   }
 
   // A control let go after `held` ms: cancelled, a long press, or one more tap. `dropTaps`: a long
   // press also ends a run of taps still counting (grid keys and round buttons; the knob keeps them).
-  function release(k, held, { dropTaps = true } = {}) {
-    if (hasHold(k.id) && held > holdCancelMs()) {
+  // `binding`: the control's binding when the press began, so a layout change during a hold
+  // does not change what the hold does.
+  function release(k, held, { dropTaps = true, binding } = {}) {
+    const b = binding || bound(k.id);
+    if (b.long && held > holdCancelMs()) {
       log(`hold cancelled on ${k.id} (${held}ms)`);
       return;
     }
@@ -75,11 +81,11 @@ function createGestures({ loadConfig, bindings, run, log = () => {}, where = () 
         clearTimeout((taps.get(k.id) || {}).timer);
         taps.delete(k.id);
       }
-      if (hasHold(k.id)) fire(k, 'long');
+      if (b.long) fire(k, 'long', b);
       else log(`no long press on ${k.id}`);
       return;
     }
-    tap(k);
+    tap(k, b);
   }
 
   return { hasHold, fire, tap, release, holdCancelMs, tapWindow };
