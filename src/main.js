@@ -378,7 +378,7 @@ function applyModel(next, i) {
   setTimeout(refreshAndDraw, 2000);
 }
 
-// Which supported desktop apps are running, refreshed in the background, so holding Page
+// Which supported desktop apps are running, refreshed once a minute, so holding Page
 // only offers apps you can actually use. null means unknown: offer them all, as before.
 const APP_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
 let runningApps = null;
@@ -395,7 +395,7 @@ function refreshRunningApps() {
   else execFile('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true, maxBuffer: 8 << 20 }, done);
 }
 refreshRunningApps();
-setInterval(refreshRunningApps, 3000);
+setInterval(refreshRunningApps, 60 * 1000);
 const runningProviderIds = () => providerIds().filter(id => !runningApps || !(id in APP_NAMES) || runningApps.has(id));
 
 function cycleMode() {
