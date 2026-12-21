@@ -410,7 +410,7 @@ function holdColor(action, slot) {
   return R.KEY_BORDERS[action] || R.HOLD_GREY;
 }
 function withHoldMark(svg, action, id, slot, bright = false) {
-  if (!KM.HOLD_ACTIONS.has(action)) return svg;
+  if (!hasHold(action)) return svg;
   const color = holdColor(action, slot);
   if (!color) return svg;
   const armed = holdLit.has(id);
@@ -424,7 +424,7 @@ function withHoldMark(svg, action, id, slot, bright = false) {
 // message box even with nothing waiting): the key dims, but its hold mark is drawn on top, bright.
 const HOLD_WORKS_GREYED = new Set(['reject']);
 function holdStart(id, action) {
-  if (!KM.HOLD_ACTIONS.has(action)) return;
+  if (!hasHold(action)) return;
   holdEnd(id);
   holdTimers.set(id, [
     setTimeout(() => { holdLit.add(id); draw(); }, KM.HOLD_MS),
@@ -863,12 +863,9 @@ function checkActiveTarget() {
 }
 
 // ---------- connect, and reconnect when the pad comes back ----------
-// ---------- easter egg: both round buttons held together ----------
-// Pressing the two round buttons together does neither button's action. Held together past the
-// hold time and let go before the hold is cancelled, it sets off fireworks across the grid for
-// 15 s, drawn in front of the keys so their state stays readable.
-const roundDown = new Set();
-let combo = null;       // when both round buttons went down together
+// ---------- easter egg: fireworks ----------
+// Fireworks across the keys and the strip for 15 s, drawn in front of the faces so their state
+// stays readable. Set off by a gesture binding (by default: the knob pressed three times).
 let fireworks = null;
 let fireworksTimer = null;
 let fireworksBusy = false;
@@ -894,19 +891,55 @@ function startFireworks() {
   }, 120);
 }
 
+// ---------- gestures ----------
+// Every control (grid keys, round buttons, knob press) can tell four gestures apart: a single
+// press, a double press, a triple press, and a long press (held past the hold time, let go before
+// the hold is cancelled). A single and a long press do what they always did; config.json
+// "gestures" binds any of the four, per action, to another action or to "fireworks", e.g.
+// { "gestures": { "knob": { "triple": "fireworks" }, "plan": { "double": "ship" } } }.
+// Only a control with a double or triple binding waits to count taps, so all the others still
+// act the instant they are released.
+const DEFAULT_GESTURES = { knob: { triple: 'fireworks' } };
+const TAP_NAMES = { 1: 'single', 2: 'double', 3: 'triple' };
+const tapWindow = () => Number(loadConfig().tapWindowMs ?? 350);
+function gestureBindings(action) {
+  const own = (loadConfig().gestures || {})[action] || {};
+  return { ...(DEFAULT_GESTURES[action] || {}), ...own };
+}
+// Whether a control has a long press: its own hold action, or one bound in config.
+const hasHold = action => KM.HOLD_ACTIONS.has(action) || !!gestureBindings(action).long;
+function runBinding(name, k) {
+  if (name === 'fireworks') return startFireworks();
+  if (name === 'none') return undefined;
+  return onPress({ ...k, action: name }, 0);
+}
+function fire(k, gesture, held = 0) {
+  const b = gestureBindings(k.action);
+  log(`gesture ${gesture} on ${k.action}${b[gesture] ? ` -> ${b[gesture]}` : ''} [${targetKey()}]`);
+  if (b[gesture]) return runBinding(b[gesture], k);
+  if (gesture === 'single' || gesture === 'long') return onPress(k, held);
+  // A double or triple with no binding of its own: that many single presses.
+  for (let n = gesture === 'double' ? 2 : 3; n > 0; n--) fire(k, 'single');
+  return undefined;
+}
+const taps = new Map(); // control -> { count, timer }
+function tap(id, k) {
+  const b = gestureBindings(k.action);
+  const most = b.triple ? 3 : b.double ? 2 : 1;
+  if (most === 1) return fire(k, 'single');
+  const t = taps.get(id) || { count: 0, timer: null };
+  clearTimeout(t.timer);
+  t.count++;
+  if (t.count >= most) { taps.delete(id); return fire(k, TAP_NAMES[t.count]); }
+  t.timer = setTimeout(() => { taps.delete(id); fire(k, TAP_NAMES[t.count]); }, tapWindow());
+  taps.set(id, t);
+  return undefined;
+}
+
 function wire(d) {
   const actionOf = (kind, index) => (kind === 'round' ? KM.round[index] : KM.keys[index] && KM.keys[index].action);
   d.on('down', (kind, index) => {
     downAt.set(`${kind}:${index}`, Date.now());
-    if (kind === 'round') {
-      roundDown.add(index);
-      if (roundDown.size >= 2 && !combo) {
-        combo = Date.now();
-        for (const r of roundDown) holdEnd(`round:${r}`);
-        log('both round buttons down');
-      }
-      if (combo) return;
-    }
     holdStart(`${kind}:${index}`, actionOf(kind, index));
   });
   d.on('up', (kind, index) => {
@@ -914,34 +947,44 @@ function wire(d) {
     const held = Date.now() - (downAt.get(id) || Date.now());
     downAt.delete(id);
     holdEnd(id);
-    if (kind === 'round') {
-      roundDown.delete(index);
-      if (combo) {
-        // Neither button acts on its own; the pair decides once both are up.
-        if (roundDown.size === 0) {
-          const together = Date.now() - combo;
-          combo = null;
-          if (together > KM.HOLD_MS && together <= holdCancelMs()) startFireworks();
-          else log(`both round buttons: ${together}ms, no fireworks`);
-        }
-        return;
-      }
-    }
     const k = kind === 'round'
       ? { index: -1 - index, action: KM.round[index] || 'blank', slot: null }
       : KM.keys[index];
     if (!k) { log(`press on unmapped key ${id}`); return; }
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${k.row + 1}c${k.col + 1})`;
     log(`press ${where} -> ${k.action}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > KM.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
-    if (KM.HOLD_ACTIONS.has(k.action) && held > holdCancelMs()) {
+    if (hasHold(k.action) && held > holdCancelMs()) {
       log(`hold cancelled on ${k.action} (${held}ms)`);
       return;
     }
-    onPress(k, held);
+    if (hasHold(k.action) && held > KM.HOLD_MS) {
+      clearTimeout((taps.get(id) || {}).timer);
+      taps.delete(id);
+      fire(k, 'long', held);
+      return;
+    }
+    tap(id, k);
   });
   d.on('knob', onKnob);
-  // The knob's press is left free for now: turning it is all it does (effort, applied once it rests).
-  d.on('knobPress', () => log(`press knob (no action) [${targetKey()}]`));
+  // The knob's press is a control like the others. Some firmware reports its release and some
+  // does not: until a release has been seen, every press counts as a tap straight away; once one
+  // has, a press is timed from down to up, so the knob gets a long press too.
+  const knobK = { index: 'knob', action: 'knob', slot: null };
+  let knobDownAt = 0;
+  let knobReleases = false;
+  d.on('knobPress', () => {
+    knobDownAt = Date.now();
+    if (knobReleases) holdStart('knob', 'knob');
+    else tap('knob', knobK);
+  });
+  d.on('knobRelease', () => {
+    if (!knobReleases) { knobReleases = true; log('the knob reports releases'); return; }
+    const held = Date.now() - knobDownAt;
+    holdEnd('knob');
+    if (hasHold('knob') && held > holdCancelMs()) { log(`hold cancelled on knob (${held}ms)`); return; }
+    if (hasHold('knob') && held > KM.HOLD_MS) fire(knobK, 'long', held);
+    else tap('knob', knobK);
+  });
   d.on('disconnected', () => {
     log('pad disconnected; waiting for it to come back');
     try { d.close(); } catch {}
