@@ -154,7 +154,15 @@ class Deck extends EventEmitter {
         }
       } else if (ev.type === 'knob') {
         if (ev.delta) this.emit('knob', ev.delta);
-        else if (ev.down) this.emit('knobPress');
+        else if (ev.down) {
+          // A held knob may repeat its press; count it once, like the keys.
+          if (this.held.has('knob')) continue;
+          this.held.add('knob');
+          this.emit('knobPress');
+        } else {
+          this.held.delete('knob');
+          this.emit('knobRelease');
+        }
       }
     }
     this.emit('report', buf);
