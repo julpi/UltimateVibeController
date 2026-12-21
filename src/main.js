@@ -146,9 +146,6 @@ const providerIds = () => listProviders().map(p => p.id);
 // launches and quits as they happen. Windows: checked once a minute, only while "running" is set.
 const APP_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
 const APP_IDS = { claude: 'com.anthropic.claudefordesktop', codex: 'com.openai.codex' }; // macOS
-// Windows process names. Codex runs as ChatGPT.exe, which the regular ChatGPT app shares, so it
-// has none here and is always offered.
-const WIN_EXES = { claude: 'claude.exe', antigravity: 'antigravity.exe' };
 let runningApps = null; // Set of app ids, or null while unknown (then every app is offered)
 function setRunningApps({ names = [], bundles = [] }) {
   const next = new Set(Object.keys(APP_NAMES).filter(id => bundles.includes(APP_IDS[id]) || names.includes(APP_NAMES[id])));
@@ -156,11 +153,21 @@ function setRunningApps({ names = [], bundles = [] }) {
   runningApps = next;
   if ([...next].join(',') !== was) log(`running apps: ${[...next].join(', ') || 'none'}`);
 }
+// Windows: Codex runs as ChatGPT.exe from its OpenAI.Codex package (or Codex.exe); the package
+// path tells it apart from the regular ChatGPT app, as in sendkeys.ps1.
+const WIN_RUNNING_PS = "Get-Process -Name claude,antigravity,ChatGPT,Codex -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessName + '|' + $_.Path }";
 function refreshRunningAppsWindows() {
-  execFile('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true, maxBuffer: 8 << 20 }, (err, out) => {
+  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WIN_RUNNING_PS], { windowsHide: true, maxBuffer: 8 << 20 }, (err, out) => {
     if (err) { runningApps = null; return; }
-    const text = String(out).toLowerCase();
-    runningApps = new Set(Object.keys(APP_NAMES).filter(id => !WIN_EXES[id] || text.includes(`"${WIN_EXES[id]}"`)));
+    const found = new Set();
+    for (const line of String(out).split(/\r?\n/)) {
+      const [name = '', exe = ''] = line.trim().split('|');
+      const n = name.toLowerCase();
+      if (n === 'claude') found.add('claude');
+      else if (n === 'antigravity') found.add('antigravity');
+      else if (n === 'codex' || /OpenAI\.Codex/i.test(exe)) found.add('codex');
+    }
+    runningApps = found;
   });
 }
 const cycleRunningOnly = () => String(loadConfig().pageCycle || 'all').toLowerCase() === 'running';

@@ -6,21 +6,17 @@ const readline = require('node:readline');
 
 const APP_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
 // Codex's desktop app now ships as ChatGPT.app under Codex's bundle id, and an older Codex.app
-// may still be installed beside it. Use the name of whichever copy is running, so a key press
-// never launches the old one; fall back to "Codex". Looked up on a press, cached for a minute.
+// may still be installed beside it. Use the name of whichever copy is running, looked up on every
+// press (one quick System Events query), so a press never goes to, or launches, the other copy.
+// Falls back to "Codex".
 const BUNDLE_IDS = { codex: 'com.openai.codex' };
-const nameCache = new Map();
 async function appFor(target) {
   const id = String(target || 'claude').toLowerCase();
   const fallback = APP_NAMES[id] || 'Claude';
   const bundle = BUNDLE_IDS[id];
   if (!bundle) return fallback;
-  const hit = nameCache.get(id);
-  if (hit && Date.now() - hit.at < 60000) return hit.name;
   const out = await osascript([`tell application "System Events" to get name of first process whose bundle identifier is "${bundle}"`]);
-  const name = out && !out.startsWith('err') ? out.trim() : fallback;
-  nameCache.set(id, { name, at: Date.now() });
-  return name;
+  return out && !out.startsWith('err') ? out.trim() : fallback;
 }
 
 // Is the target app open, and if not, may this command open it? Commands that start something
@@ -35,17 +31,20 @@ async function ensureRunning(target, launch) {
   const ref = appRef(id);
   if ((await osascript([`return ${ref} is running`])) === 'true') return true;
   if (!launch) return false;
-  await osascript([
+  // Up to 15 s for the process to appear, then the settle time; the script gets its own timeout
+  // so a slow cold start is not cut short. Only a script that ran to the end counts as launched.
+  const out = await osascript([
     `tell ${ref} to activate`,
     'set t to 0',
     `repeat until (${ref} is running) or t > 60`,
     '  delay 0.25',
     '  set t to t + 1',
     'end repeat',
+    `if not (${ref} is running) then return "timeout"`,
     `delay ${LAUNCH_SETTLE_S}`,
-  ]);
-  nameCache.delete(id);
-  return (await osascript([`return ${ref} is running`])) === 'true';
+    'return "ready"',
+  ], (15 + LAUNCH_SETTLE_S + 6) * 1000);
+  return out === 'ready';
 }
 
 // SendKeys named keys -> macOS virtual key codes.
@@ -89,9 +88,9 @@ function sendKeysToScript(keys) {
   return lines;
 }
 
-function osascript(lines) {
+function osascript(lines, timeout = 5000) {
   return new Promise(resolve => {
-    execFile('osascript', lines.flatMap(l => ['-e', l]), { timeout: 5000 }, (err, stdout, stderr) => {
+    execFile('osascript', lines.flatMap(l => ['-e', l]), { timeout }, (err, stdout, stderr) => {
       resolve(err ? `err ${(stderr || err.message).trim()}` : stdout.trim());
     });
   });
