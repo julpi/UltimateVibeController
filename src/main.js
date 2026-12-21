@@ -394,15 +394,18 @@ function holdColor(action, slot) {
   if (action === 'slot') return slot ? R.COLORS[slot.state] || R.HOLD_GREY : null;
   return R.KEY_BORDERS[action] || R.HOLD_GREY;
 }
-function withHoldMark(svg, action, id, slot) {
+function withHoldMark(svg, action, id, slot, bright = false) {
   if (!KM.HOLD_ACTIONS.has(action)) return svg;
   const color = holdColor(action, slot);
   if (!color) return svg;
   const armed = holdLit.has(id);
   // Armed: the whole key goes amber until release (then the usual green flash) or cancel.
   if (armed) svg = svg.replace(/<\/svg>$/, `<rect width="100%" height="100%" fill="${R.COLORS.input}" opacity="0.32"/></svg>`);
-  return R.holdMark(svg, color, armed);
+  return R.holdMark(svg, color, armed || bright);
 }
+// Keys whose hold still does something while the key is greyed out (Reject held clears the
+// message box even with nothing waiting): the key dims, but its hold mark is drawn on top, bright.
+const HOLD_WORKS_GREYED = new Set(['reject']);
 function holdStart(id, action) {
   if (!KM.HOLD_ACTIONS.has(action)) return;
   holdEnd(id);
@@ -443,8 +446,12 @@ function draw() {
     let svg = faceFor(k);
     if (!svg) continue;
     const slot = k.action === 'slot' ? st.slot(k.slot + page * KM.slotsPerPage) : null;
-    svg = withHoldMark(svg, k.action, `key:${k.index}`, slot);
-    svg = dimIfUnavailable(svg, k.action);
+    if (HOLD_WORKS_GREYED.has(k.action) && dimLevel() && unavailable(k.action)) {
+      svg = withHoldMark(dimIfUnavailable(svg, k.action), k.action, `key:${k.index}`, slot, true);
+    } else {
+      svg = withHoldMark(svg, k.action, `key:${k.index}`, slot);
+      svg = dimIfUnavailable(svg, k.action);
+    }
     const f = flash.get(k.index);
     if (f) {
       if (f.until > now) svg = flashOverlay(svg, f.kind);

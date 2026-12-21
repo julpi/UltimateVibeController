@@ -79,6 +79,8 @@ The deck runs on its own Node in `~/Library/Application Support/UltimateVibeCont
   moment on release; **armed** = amber tint over the whole key while a hold is active (0.7 s up to
   `holdCancelMs`), then the green click tint on release; past `holdCancelMs` the hold is cancelled
   and the key goes back to its default look.
+- **Greyed out but holdable**: a greyed-out key whose hold still works (Reject: held, it clears
+  the message box) keeps its hold mark bright on top of the veil, so you can see the hold is there.
 Words Jules uses for the key faces, so every session reads them the same way:
 
 - **glow**: the top-edge light of a session slot, a radial gradient (`cx 50% cy 0% r 110%`) from a colour to transparent. Two kinds:
