@@ -71,6 +71,10 @@ The deck runs on its own Node in `~/Library/Application Support/UltimateVibeCont
 
 ## Design vocabulary
 
+- **Hold mark**: a short vertical bar (8 x 25 px, as wide as a working dot and as long as three
+  touching) inside the right edge of every key with a hold. It takes the key's border colour
+  (Reject red, a slot's state colour) and is grey otherwise; faint at rest, bright once a press
+  becomes a hold (0.7 s), faint again past `holdCancelMs` (5 s), where releasing cancels.
 Words Jules uses for the key faces, so every session reads them the same way:
 
 - **glow**: the top-edge light of a session slot, a radial gradient (`cx 50% cy 0% r 110%`) from a colour to transparent. Two kinds:
