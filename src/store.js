@@ -158,6 +158,7 @@ class Store {
     this.projects = [];        // [{ root, name, lastActivity }] most recent first; root = newest folder
     this.overflow = 0;
     this.focused = null;
+    this.reach = null; // () -> the slot indexes keys can show (set by the deck); null: every slot
     this.online = true;
     this.clockSkew = 0;
   }
@@ -269,23 +270,27 @@ class Store {
     this.sessions = sessions;
 
     // Sticky slots: a session keeps its key until it leaves; new ones take the first free slot.
+    // Only the slots a key can show take sessions; slotCount caps them.
+    const reach = this.reach && this.reach();
+    const open = reach ? reach.filter(i => i < this.slots.length) : [...this.slots.keys()];
+    const usable = new Set(open);
     let changed = false;
     for (let i = 0; i < this.slots.length; i++) {
-      if (this.slots[i] && !sessions.has(this.slots[i])) { this.slots[i] = null; changed = true; }
+      if (this.slots[i] && (!sessions.has(this.slots[i]) || !usable.has(i))) { this.slots[i] = null; changed = true; }
     }
     const placed = new Set(this.slots.filter(Boolean));
     const waiting = [...sessions.values()].filter(s => !placed.has(s.key)).sort((a, b) => b.lastActivity - a.lastActivity);
     for (const s of waiting) {
-      const free = this.slots.indexOf(null);
-      if (free === -1) break;
+      const free = open.find(i => !this.slots[i]);
+      if (free === undefined) break;
       this.slots[free] = s.key; placed.add(s.key); changed = true;
     }
     // Full: a session that needs you replaces the oldest quiet one.
     for (const s of waiting) {
       if (placed.has(s.key) || !(s.state === 'input' || s.state === 'error' || s.state === 'working')) continue;
       let victim = -1; let oldest = Infinity;
-      this.slots.forEach((k, i) => {
-        const o = sessions.get(k);
+      open.forEach(i => {
+        const o = sessions.get(this.slots[i]);
         if (o && (o.state === 'seen' || o.state === 'idle' || o.state === 'done') && o.lastActivity < oldest) { oldest = o.lastActivity; victim = i; }
       });
       if (victim === -1) break;

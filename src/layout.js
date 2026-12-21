@@ -70,7 +70,8 @@ function control(id, entry, problems) {
     if (!name) { problems.push(`${where}.${field}: unknown action ${JSON.stringify(value)}; does nothing`); continue; }
     b[field] = name;
   }
-  if ('slot' in entry) {
+  if ('slot' in entry && c.kind === 'strip') problems.push(`${where}.slot: a strip screen only takes a face; ignored`);
+  else if ('slot' in entry) {
     if (Number.isInteger(entry.slot) && entry.slot >= 1) b.slot = entry.slot;
     else problems.push(`${where}.slot: ${JSON.stringify(entry.slot)} is not a slot number (1, 2, ...); ignored`);
   }
@@ -93,6 +94,11 @@ function control(id, entry, problems) {
       problems.push(`${where}.${g}: ${b[g]} needs "slot"; does nothing`);
       delete b[g];
     }
+  }
+  // A slot nothing uses (no slot face, no slot action) is dropped, so it cannot move the pages.
+  if (b.slot && b.face !== 'slot' && !fields.some(g => (ACTIONS[b[g]]?.needs || []).includes('slot'))) {
+    problems.push(`${where}.slot: nothing on this control uses a slot; ignored`);
+    delete b.slot;
   }
   return b;
 }
@@ -120,8 +126,11 @@ function build(cfg = {}) {
   foldGestures(controls, cfg.gestures, own, problems);
   // Page 2 adds the highest slot number any control reaches on page 1 (6 by default), so moving
   // or removing a slot key never shifts the others or reaches a slot twice.
-  const slotsPerPage = Math.max(0, ...Object.values(controls).map(b => b.slot).filter(Number.isInteger)) || 6;
-  return { controls, slotsPerPage, problems };
+  const slots = [...new Set(Object.values(controls).map(b => b.slot).filter(Number.isInteger))];
+  const slotsPerPage = Math.max(0, ...slots) || 6;
+  // The slots the two pages reach (0-based), so sessions are only placed where a key shows them.
+  const reach = [0, 1].flatMap(p => slots.map(s => s - 1 + p * slotsPerPage)).sort((a, b) => a - b);
+  return { controls, slotsPerPage, reach, problems };
 }
 
 // Resolved once per config object: loadConfig() hands back the same object until the file changes.

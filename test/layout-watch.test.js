@@ -119,3 +119,29 @@ test('a save takes effect when it is checked, not before', () => {
   w.check('test');
   assert.equal(w.current().controls.key7.single, 'ship');
 });
+
+test('a start on a broken config repaints when the first good save brings a different layout', () => {
+  save('{ broken');
+  let repaints = 0;
+  const w = createLayoutWatch({ file: CONFIG_FILE, loadConfig, configError, resolve, repaint: () => repaints++ });
+  w.check();
+  assert.equal(w.current().controls.key7.single, 'new'); // the default, drawn meanwhile
+  save(JSON.stringify({ layout: { controls: { key7: { single: 'approve' } } } }));
+  w.check('test');
+  assert.equal(w.current().controls.key7.single, 'approve');
+  assert.equal(repaints, 1);
+});
+
+test('a watch that cannot start is tried again, then the config is read', async () => {
+  const dir = path.join(home, 'later');
+  const lines = [];
+  const w = createLayoutWatch({ file: path.join(dir, 'config.json'), loadConfig, configError, resolve, log: l => lines.push(l), retryMs: 100 });
+  try {
+    w.start();
+    assert.ok(lines.some(l => /^config watch: .*trying again/.test(l)), lines.join(' | '));
+    fs.mkdirSync(dir);
+    assert.ok(await until(() => lines.includes('config watch back')), lines.join(' | '));
+  } finally {
+    w.stop();
+  }
+});

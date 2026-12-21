@@ -8,7 +8,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-function createLayoutWatch({ file, loadConfig, configError, resolve, log = () => {}, repaint = () => {}, debounceMs = 150 }) {
+function createLayoutWatch({ file, loadConfig, configError, resolve, log = () => {}, repaint = () => {}, debounceMs = 150, retryMs = 10000 }) {
   // The layout in force: input and drawing both read it, and it changes only in check(), right
   // before the repaint, so a key never acts on a binding its face does not show yet.
   let last = null;
@@ -27,11 +27,15 @@ function createLayoutWatch({ file, loadConfig, configError, resolve, log = () =>
     const err = configError();
     if (err) { log(`config.json cannot be read (${err}); the last good layout stays`); return false; }
     const r = resolve(cfg);
+    const prev = last;
     last = r;
     const json = JSON.stringify(r.controls);
     const problems = JSON.stringify(r.problems);
-    const first = shown === null;
-    const changed = json !== shown;
+    // The first check after a start on an unreadable config repaints too when the layout it
+    // brings differs from the default that was drawn meanwhile.
+    const drawn = shown === null && prev ? JSON.stringify(prev.controls) : shown;
+    const first = drawn === null;
+    const changed = json !== drawn;
     if (!changed && problems === reported) return false;
     shown = json;
     reported = problems;
@@ -40,25 +44,43 @@ function createLayoutWatch({ file, loadConfig, configError, resolve, log = () =>
     log(`${parts.join(' ')}${cfg.layout ? '' : ', default'}${r.problems.length ? `, ${r.problems.length} problem(s)` : ''}`);
     for (const p of r.problems) log(`layout: ${p}`);
     if (changed && !first) repaint();
-    return changed;
+    return changed && !first;
   }
 
-  function start() {
+  // A watch that fails to start or breaks later is tried again after retryMs, and the config is
+  // read once it is back, so a save made in between is not lost.
+  let retry = null;
+  let stopped = false;
+  function watch() {
     const dir = path.dirname(file);
     const name = path.basename(file);
-    check();
+    const again = e => {
+      log(`config watch: ${e.message}; trying again in ${Math.round(retryMs / 1000)} s`);
+      if (watcher) { try { watcher.close(); } catch {} watcher = null; }
+      clearTimeout(retry);
+      if (!stopped) retry = setTimeout(() => { if (watch()) { log('config watch back'); check('watch back'); } }, retryMs);
+    };
     try {
       watcher = fs.watch(dir, (event, changed) => {
         if (changed && changed !== name) return;
         clearTimeout(timer);
         timer = setTimeout(() => check(`${name} changed`), debounceMs);
       });
-      watcher.on('error', e => log(`config watch: ${e.message}`));
-    } catch (e) { log(`config watch failed: ${e.message}`); }
+      watcher.on('error', again);
+      return true;
+    } catch (e) { again(e); return false; }
+  }
+
+  function start() {
+    stopped = false;
+    check();
+    watch();
   }
 
   function stop() {
+    stopped = true;
     clearTimeout(timer);
+    clearTimeout(retry);
     if (watcher) watcher.close();
     watcher = null;
   }

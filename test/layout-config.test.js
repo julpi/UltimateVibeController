@@ -188,3 +188,13 @@ test('the page offset counts slots on any control, not only slot faces', () => {
   assert.equal(resolve({ layout: { controls: { round1: { single: 'slot.jump', slot: 7 } } } }).slotsPerPage, 7);
   assert.equal(resolve({ layout: { controls: { key7: { face: 'slot', slot: 9 } } } }).slotsPerPage, 9);
 });
+
+test('a slot only counts where something uses it', () => {
+  const strip = resolve({ layout: { controls: { strip1: { face: 'voice', slot: 12 } } } });
+  assert.equal(strip.slotsPerPage, 6);
+  assert.ok(strip.problems.some(p => /strip1\.slot: a strip screen only takes a face/.test(p)), strip.problems.join(' | '));
+  const unused = resolve({ layout: { controls: { key7: { single: 'new', slot: 12 } } } });
+  assert.equal(unused.slotsPerPage, 6);
+  assert.equal(unused.controls.key7.slot, undefined);
+  assert.ok(unused.problems.some(p => /key7\.slot: nothing on this control uses a slot/.test(p)));
+});

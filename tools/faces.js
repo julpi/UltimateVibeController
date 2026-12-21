@@ -86,7 +86,7 @@ function faceFor(b) {
       return R.pageFace(0, total > LAYOUT.slotsPerPage ? 2 : 1, st.overflow, {
         label: 'THIS PC', remote: false, forced: false, online: true,
         providerLabel: prov.label, providerAccent: prov.accent, providerForced: false,
-      });
+      }, LAYOUT.slotsPerPage);
     }
     case 'project': {
       const name = st.projectName();

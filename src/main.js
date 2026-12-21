@@ -158,6 +158,7 @@ function getStore(pid, host) {
       return r ? request(r, 'GET', urlPath) : Promise.reject(new Error('remote removed'));
     }, pid);
   }
+  st.reach = () => layout().reach;
   stores.set(key, st);
   return st;
 }
