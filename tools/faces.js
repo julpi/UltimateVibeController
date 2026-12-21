@@ -53,6 +53,7 @@ function build() {
     };
   }
   const st = new Store(() => {}, 'local', null, prov.id);
+  st.reach = () => LAYOUT.reach;
   st.apply(snapshot(undefined, prov.id));
   return st;
 }

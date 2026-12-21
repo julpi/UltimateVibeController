@@ -198,3 +198,20 @@ test('a slot only counts where something uses it', () => {
   assert.equal(unused.controls.key7.slot, undefined);
   assert.ok(unused.problems.some(p => /key7\.slot: nothing on this control uses a slot/.test(p)));
 });
+
+test('page 2 exists only while a control switches to it', () => {
+  assert.equal(resolve({}).pages, 2);
+  const r = resolve({ layout: { controls: { key15: { single: 'app.cycle' } } } });
+  assert.equal(r.pages, 1);
+  assert.deepEqual(r.reach, [0, 1, 2, 3, 4, 5]);
+  assert.equal(resolve({ layout: { controls: { key15: { single: 'app.cycle' }, knob: { double: 'page.toggle' } } } }).pages, 2);
+});
+
+test('only keys show a slot face', () => {
+  const r = resolve({ layout: { controls: { round1: { face: 'slot', slot: 7 } } } });
+  assert.ok(r.problems.some(p => /round1\.face: only keys show a slot/.test(p)), r.problems.join(' | '));
+  assert.equal(r.slotsPerPage, 6);
+  assert.equal(r.controls.round1.slot, undefined);
+  // A round button may still act on a slot.
+  assert.equal(resolve({ layout: { controls: { round1: { single: 'slot.jump', slot: 7 } } } }).slotsPerPage, 7);
+});

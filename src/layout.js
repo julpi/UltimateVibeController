@@ -84,6 +84,10 @@ function control(id, entry, problems) {
     if (c.kind === 'strip') b.face = 'face' in entry ? 'blank' : DEFAULT.controls[id].face;
     else if (c.kind !== 'knob') b.face = (b.single && ACTIONS[b.single].face) || 'blank';
   }
+  if (b.face === 'slot' && c.kind !== 'key') {
+    problems.push(`${where}.face: only keys show a slot; the single action's face is used`);
+    b.face = (b.single && ACTIONS[b.single].face) || 'blank';
+  }
   if (b.face === 'slot' && !b.slot) {
     problems.push(`${where}: a slot face needs "slot"; blank`);
     b.face = 'blank';
@@ -129,8 +133,10 @@ function build(cfg = {}) {
   const slots = [...new Set(Object.values(controls).map(b => b.slot).filter(Number.isInteger))];
   const slotsPerPage = Math.max(0, ...slots) || 6;
   // The slots the two pages reach (0-based), so sessions are only placed where a key shows them.
-  const reach = [0, 1].flatMap(p => slots.map(s => s - 1 + p * slotsPerPage)).sort((a, b) => a - b);
-  return { controls, slotsPerPage, reach, problems };
+  // Page 2 exists only while some control switches to it.
+  const pages = Object.values(controls).some(b => Object.values(b).includes('page.toggle')) ? 2 : 1;
+  const reach = [0, 1].slice(0, pages).flatMap(p => slots.map(s => s - 1 + p * slotsPerPage)).sort((a, b) => a - b);
+  return { controls, slotsPerPage, pages, reach, problems };
 }
 
 // Resolved once per config object: loadConfig() hands back the same object until the file changes.

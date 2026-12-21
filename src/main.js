@@ -320,7 +320,7 @@ function sourceInfo() {
 // ---------- drawing ----------
 // The layout in force (layout-watch.js), and one control's binding in it.
 const layoutWatch = createLayoutWatch({
-  file: CONFIG_FILE, loadConfig, configError, resolve: Layout.resolve, log, repaint: () => repaintAll(),
+  file: CONFIG_FILE, loadConfig, configError, resolve: Layout.resolve, log, repaint: () => { if (page && layout().pages < 2) page = 0; repaintAll(); },
 });
 const layout = () => layoutWatch.current();
 const bind = id => layout().controls[id] || {};
@@ -354,8 +354,9 @@ function faceFor(b) {
         list.length ? { accent: err ? R.COLORS.error : R.COLORS.input, badge: String(list.length) } : {});
     }
     case 'page': {
-      const total = st.slots.filter(Boolean).length;
-      return R.pageFace(page, total > slotsPerPage() ? 2 : 1, st.overflow, sourceInfo(), slotsPerPage());
+      // Two pages when a session sits on page 2, whatever the count (a layout can leave gaps).
+      const second = st.slots.some((key, i) => key && i >= slotsPerPage());
+      return R.pageFace(page, second ? 2 : 1, st.overflow, sourceInfo(), slotsPerPage());
     }
     case 'project': {
       const name = st.projectName();
@@ -918,6 +919,8 @@ function wire(d) {
   // control id -> { b, k }: its binding when the press began, and the control as pressed then
   const downBinding = new Map();
   const snapshot = c => { const b = bind(c.id); return { b, k: pressed(c, b) }; };
+  // A press held across a layout change does nothing: the face no longer shows what it would do.
+  const outdated = (id, b) => JSON.stringify(b) !== JSON.stringify(bind(id));
   d.on('down', (kind, index) => {
     const c = C.control(kind, index);
     downAt.set(`${kind}:${index}`, Date.now());
@@ -932,6 +935,7 @@ function wire(d) {
     holdEnd(c.id);
     const { b, k } = downBinding.get(c.id) || snapshot(c);
     downBinding.delete(c.id);
+    if (outdated(c.id, b)) { log(`press on ${c.id} dropped: the layout changed while it was held`); return; }
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${c.row + 1}c${c.col + 1})`;
     log(`press ${where} -> ${b.single || b.face || 'nothing'}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > C.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
     G.release(k, held, { binding: b });
@@ -959,6 +963,7 @@ function wire(d) {
     holdEnd('knob');
     const { b, k } = downBinding.get('knob') || snapshot(C.KNOB);
     downBinding.delete('knob');
+    if (outdated('knob', b)) { log('knob press dropped: the layout changed while it was held'); return; }
     G.release(k, held, { dropTaps: false, binding: b });
   });
   d.on('disconnected', () => {
