@@ -1,7 +1,7 @@
 // Menu bar item for the deck on macOS. The deck starts this helper and keeps its stdin open;
 // when the deck exits, stdin closes and the helper quits with it.
 //
-//   DeckMenu --config <config.json> [--label <launchd label>]   run the menu bar item
+//   DeckMenu --config <config.json> [--example <sample.json>] [--label <launchd label>]
 //   DeckMenu --render-icon <out.png>                              draw the icon, for checking
 //
 // Menu: launch at login (launchctl enable/disable of the deck's LaunchAgent), open the config
@@ -14,18 +14,24 @@ func arg(_ name: String) -> String? {
   return args[i + 1]
 }
 
-// The pad, stylized, as a template image: the rounded case, the knob, and one line for the key
-// display below it. Template images follow the menu bar's light or dark look.
+// The pad, stylized, as a template image: the rounded case, and the knob as a larger circle on
+// its top-right corner (flush with the case's top and right edges), where the case's outline
+// stops just short of it. Template images follow
+// the menu bar's light or dark look.
 func deckIcon() -> NSImage {
-  let image = NSImage(size: NSSize(width: 14, height: 18), flipped: true) { _ in
+  let image = NSImage(size: NSSize(width: 15, height: 18), flipped: true) { _ in
     NSColor.black.set()
-    let body = NSBezierPath(roundedRect: NSRect(x: 0.75, y: 0.75, width: 12.5, height: 16.5), xRadius: 3, yRadius: 3)
+    let body = NSBezierPath(roundedRect: NSRect(x: 0.75, y: 0.75, width: 13.5, height: 16.5), xRadius: 2.8, yRadius: 2.8)
     body.lineWidth = 1.5
     body.stroke()
-    let knob = NSBezierPath(ovalIn: NSRect(x: 7.6, y: 3.2, width: 3.4, height: 3.4))
-    knob.lineWidth = 1.3
+    // Cut the outline around the knob, leaving a small gap, then draw the knob.
+    let knobRect = NSRect(x: 8.0, y: 0.0, width: 7.0, height: 7.0)
+    NSGraphicsContext.current?.compositingOperation = .clear
+    NSBezierPath(ovalIn: knobRect.insetBy(dx: -0.9, dy: -0.9)).fill()
+    NSGraphicsContext.current?.compositingOperation = .sourceOver
+    let knob = NSBezierPath(ovalIn: knobRect.insetBy(dx: 0.7, dy: 0.7))
+    knob.lineWidth = 1.4
     knob.stroke()
-    NSBezierPath(roundedRect: NSRect(x: 3.0, y: 9.0, width: 8.0, height: 1.5), xRadius: 0.75, yRadius: 0.75).fill()
     return true
   }
   image.isTemplate = true
@@ -35,14 +41,14 @@ func deckIcon() -> NSImage {
 if let out = arg("--render-icon") {
   let icon = deckIcon()
   let scale = 8.0
-  let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(14 * scale), pixelsHigh: Int(18 * scale),
+  let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(15 * scale), pixelsHigh: Int(18 * scale),
                              bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                              colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
   NSGraphicsContext.saveGraphicsState()
   NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
   NSColor.white.setFill()
-  NSRect(x: 0, y: 0, width: 14 * scale, height: 18 * scale).fill()
-  icon.draw(in: NSRect(x: 0, y: 0, width: 14 * scale, height: 18 * scale))
+  NSRect(x: 0, y: 0, width: 15 * scale, height: 18 * scale).fill()
+  icon.draw(in: NSRect(x: 0, y: 0, width: 15 * scale, height: 18 * scale))
   NSGraphicsContext.restoreGraphicsState()
   try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
   exit(0)
@@ -65,6 +71,7 @@ func run(_ path: String, _ arguments: [String]) -> (status: Int32, output: Strin
 final class Menu: NSObject, NSApplicationDelegate {
   let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
   let configPath = arg("--config") ?? ""
+  let examplePath = arg("--example")
   let label = arg("--label")
   let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: "")
   var domain: String { "gui/\(getuid())" }
@@ -83,6 +90,11 @@ final class Menu: NSObject, NSApplicationDelegate {
     let open = NSMenuItem(title: "Open Config File", action: #selector(openConfig), keyEquivalent: ",")
     open.target = self
     menu.addItem(open)
+    if examplePath != nil {
+      let sample = NSMenuItem(title: "Open Sample Config", action: #selector(openSample), keyEquivalent: "")
+      sample.target = self
+      menu.addItem(sample)
+    }
     menu.addItem(.separator())
     let quit = NSMenuItem(title: "Quit Vibe Controller", action: #selector(quitAll), keyEquivalent: "q")
     quit.target = self
@@ -118,6 +130,12 @@ final class Menu: NSObject, NSApplicationDelegate {
     }
     // The app set for .json files; a plain text editor if none is.
     if run("/usr/bin/open", [configPath]).status != 0 { run("/usr/bin/open", ["-t", configPath]) }
+  }
+
+  // Every setting at its default, refreshed by the deck at each start; edits there are not read.
+  @objc func openSample() {
+    guard let examplePath else { return }
+    if run("/usr/bin/open", [examplePath]).status != 0 { run("/usr/bin/open", ["-t", examplePath]) }
   }
 
   @objc func quitAll() {

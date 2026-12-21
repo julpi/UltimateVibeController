@@ -169,6 +169,9 @@ While the deck runs, a small pad icon sits in the menu bar. Its menu has:
   is not started at the next login; the running deck is left alone.
 - **Open Config File**: opens `config.json` in the app set for `.json` files (a text editor if
   none is), creating it if missing.
+- **Open Sample Config**: opens `config.example.json`, every setting at its default, copied next to
+  `config.json` each time the deck starts. Copy the lines you want into `config.json`; edits to the
+  sample itself are not read.
 - **Quit Vibe Controller**: unloads the LaunchAgent (so it is not restarted), puts the pad to
   sleep and removes the icon. Start it again by logging in again, or with
   `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.vibecontroller.deck.plist`.
@@ -215,6 +218,9 @@ Still sending too early? Raise `voiceSendMs` (tap) or `voiceHoldSendMs` (hold) i
 
 Everything lives in `%LOCALAPPDATA%\ClaudeDeck\config.json` (on macOS,
 `~/Library/Application Support/ClaudeDeck/config.json`). All optional.
+[`config.example.json`](config.example.json) lists every setting at its default (macOS values for
+the shortcuts); `npm run check:config` fails if it drifts from the code, so run it after adding or
+changing a setting.
 
 ```json
 {

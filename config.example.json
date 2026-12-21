@@ -1,0 +1,46 @@
+{
+  "$comment": "Every setting at its default (macOS values for the shortcuts). Copy the ones you want to change into config.json, next to this file. What each one does: README, Tuning.",
+
+  "brightness": 60,
+  "keyPx": 96,
+  "stripPx": 80,
+  "slotScheme": "identity",
+
+  "windowHours": 12,
+  "projectDays": 7,
+  "projectCount": 5,
+  "slotCount": 12,
+  "blockedState": "input",
+  "workingFallbackSec": 20,
+
+  "holdCancelMs": 5000,
+  "tapWindowMs": 350,
+  "dimUnavailable": 0,
+  "pageCycle": "all",
+  "effortApplyMs": 700,
+  "voiceSendMs": 1000,
+  "voiceHoldSendMs": 2500,
+  "menubar": true,
+
+  "gestures": {
+    "knob": { "triple": "fireworks" }
+  },
+
+  "claudeShortcuts": {
+    "approve": "#{ENTER}{WAIT 450}#{ENTER}",
+    "reject": "#.",
+    "clear": "#a{BACKSPACE}",
+    "stop": "{ESC}",
+    "dictate": "#d",
+    "bottom": ""
+  },
+  "codexShortcuts": {
+    "focus": "",
+    "clear": "#a{BACKSPACE}",
+    "dictate": "#+d",
+    "recentModels": "^#m"
+  },
+  "codexModels": [],
+
+  "remotes": {}
+}

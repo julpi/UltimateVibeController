@@ -361,5 +361,5 @@ function diagnose(providerId) {
 
 module.exports = {
   Store, snapshot, diagnose, loadConfig, readJson, cleanPath, projectRoot, base, sameProject,
-  APPDATA, LOCAL, DECK_DIR, STATE_DIR, CONFIG_FILE, DAY,
+  APPDATA, LOCAL, DECK_DIR, STATE_DIR, CONFIG_FILE, DAY, DEFAULT_CONFIG,
 };
