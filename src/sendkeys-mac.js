@@ -5,19 +5,10 @@ const { execFile } = require('node:child_process');
 const readline = require('node:readline');
 
 const APP_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
-// Codex's desktop app now ships as ChatGPT.app under Codex's bundle id, and an older Codex.app
-// may still be installed beside it. Use the name of whichever copy is running, looked up on every
-// press (one quick System Events query), so a press never goes to, or launches, the other copy.
-// Falls back to "Codex".
+// Codex's desktop app now ships as ChatGPT.app under Codex's bundle id, an older Codex.app may
+// still be installed beside it, and the regular ChatGPT app has the same process name. So Codex is
+// found by bundle id, both to check whether it is in front and to bring it there.
 const BUNDLE_IDS = { codex: 'com.openai.codex' };
-async function appFor(target) {
-  const id = String(target || 'claude').toLowerCase();
-  const fallback = APP_NAMES[id] || 'Claude';
-  const bundle = BUNDLE_IDS[id];
-  if (!bundle) return fallback;
-  const out = await osascript([`tell application "System Events" to get name of first process whose bundle identifier is "${bundle}"`]);
-  return out && !out.startsWith('err') ? out.trim() : fallback;
-}
 
 // Is the target app open, and if not, may this command open it? Commands that start something
 // (New, dictation) carry launch: true: they launch the app if it is installed, wait for its
@@ -110,38 +101,60 @@ function osascript(lines, timeout = 5000) {
 
 // Claude ignores Cmd+Enter / Cmd+. for ~400 ms after its window gains focus, so wait longer
 // when we had to bring it forward, and barely at all when it was already in front.
-const focusLines = app => [
-  'tell application "System Events" to set frontApp to name of first process whose frontmost is true',
-  `if frontApp is not "${app}" then`,
-  `  tell application "${app}" to activate`,
-  '  delay 0.5',
-  'end if',
-];
+const focusLines = target => {
+  const id = String(target || 'claude').toLowerCase();
+  const bundle = BUNDLE_IDS[id];
+  if (!bundle) {
+    const app = APP_NAMES[id] || 'Claude';
+    return [
+      'tell application "System Events" to set frontApp to name of first process whose frontmost is true',
+      `if frontApp is not "${app}" then`,
+      `  tell application "${app}" to activate`,
+      '  delay 0.5',
+      'end if',
+    ];
+  }
+  // The running copy is brought forward through System Events; if none runs, the app registered
+  // for the bundle id is launched, as activating by name did before.
+  return [
+    'tell application "System Events"',
+    '  set frontId to bundle identifier of first process whose frontmost is true',
+    `  set hits to (processes whose bundle identifier is "${bundle}")`,
+    'end tell',
+    `if frontId is not "${bundle}" then`,
+    '  if (count of hits) > 0 then',
+    '    tell application "System Events" to set frontmost of item 1 of hits to true',
+    '  else',
+    `    tell application id "${bundle}" to activate`,
+    '  end if',
+    '  delay 0.5',
+    'end if',
+  ];
+};
 const systemEvents = body => ['tell application "System Events"', ...body, 'end tell'];
 
 async function handle(cmd) {
   if (cmd.op !== 'fg' && cmd.op !== 'open' && !(await ensureRunning(cmd.target, !!cmd.launch))) {
     return `err ${cmd.target || 'claude'} is not running`;
   }
-  const app = await appFor(cmd.target);
   switch (cmd.op) {
     case 'open':
       await new Promise(r => execFile('open', [cmd.url], () => r()));
-      await osascript(['delay 0.4', ...focusLines(app)]);
+      await osascript(['delay 0.4', ...focusLines(cmd.target)]);
       return 'ok open';
     case 'focus':
-      return `ok focus ${!(await osascript(focusLines(app))).startsWith('err')}`;
+      return `ok focus ${!(await osascript(focusLines(cmd.target))).startsWith('err')}`;
     case 'fg':
       // Only used on Windows, to follow front apps and Remote Desktop windows.
       return 'fg {"proc":"","title":"","path":""}';
     case 'keys': {
-      const out = await osascript([...focusLines(app), ...systemEvents(sendKeysToScript(cmd.keys))]);
+      const out = await osascript([...focusLines(cmd.target), ...systemEvents(sendKeysToScript(cmd.keys))]);
       return out.startsWith('err') ? out : 'ok keys true';
     }
     case 'type': {
       const body = [`keystroke "${esc(cmd.text)}"`];
       if (cmd.enter) body.push('delay 0.12', `key code ${KEY_CODES.ENTER}`);
-      const out = await osascript([...focusLines(app), ...systemEvents(body)]);
+      const out = await osascript([...focusLines(cmd.target), ...systemEvents(body)]);
       return out.startsWith('err') ? out : 'ok type true';
     }
     case 'seq': {
@@ -154,7 +167,7 @@ async function handle(cmd) {
           if (step.enter) body.push('delay 0.12', `key code ${KEY_CODES.ENTER}`);
         }
       }
-      const out = await osascript([...focusLines(app), ...systemEvents(body)]);
+      const out = await osascript([...focusLines(cmd.target), ...systemEvents(body)]);
       return out.startsWith('err') ? out : 'ok seq true';
     }
     default:

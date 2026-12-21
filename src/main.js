@@ -481,6 +481,15 @@ function onPress(k, heldMs) {
     // Press once to start talking. Press again to send, or hold to send with extra time
     // for a long prompt's text to finish landing.
     case 'voice': {
+      if (!listeningByProvider[pid] && host === 'local' && process.platform === 'darwin'
+        && runningApps && pid in APP_NAMES && !runningApps.has(pid)) {
+        // The app is closed: open it, and start dictation on the next press, once it is open,
+        // so nothing said while it loads is lost.
+        runAction([{ op: 'focus', launch: true }], pid, host);
+        log(`voice: opening ${pid}; press Voice again once it is open`);
+        showOk(i);
+        break;
+      }
       if (!listeningByProvider[pid]) {
         // Starting dictation may launch the app if it is closed.
         runAction(prov.actions.voiceToggle().map(c => ({ ...c, launch: true })), pid, host);
