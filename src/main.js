@@ -243,8 +243,8 @@ function faceFor(k) {
       return R.slotFace(st.slot(k.slot + page * KM.slotsPerPage), tick);
     }
     case 'new': return R.commandFace('new', 'New');
-    case 'approve': return R.commandFace('approve', 'Approve');
-    case 'reject': return R.commandFace('reject', 'Reject');
+    case 'approve': return R.commandFace('approve', 'Approve', { inactive: unavailable('approve') });
+    case 'reject': return R.commandFace('reject', 'Reject', { inactive: unavailable('reject') });
     case 'ship': return R.commandFace('ship', 'Ship');
     case 'plan': return R.commandFace('plan', 'Plan');
     case 'voice': return R.commandFace('voice', 'Voice');
@@ -271,7 +271,7 @@ function faceFor(k) {
   }
 }
 
-// Keys that can do nothing right now are drawn at half brightness over black, so you can see at
+// Keys that can do nothing right now are drawn under a 60% black veil, so you can see at
 // a glance what will act. Presses still go through: state can lag a moment, and hold actions
 // (Reject held clears the message box) work regardless. Decided on every redraw from the session
 // state the deck already keeps, so this adds no polling of its own.
@@ -288,7 +288,7 @@ function unavailable(action) {
     default: return false;
   }
 }
-const dimmed = svg => svg.replace(/<\/svg>$/, '<rect width="100%" height="100%" fill="#000" opacity="0.5"/></svg>');
+const dimmed = svg => svg.replace(/<\/svg>$/, '<rect width="100%" height="100%" fill="#000" opacity="0.6"/></svg>');
 
 // A pressed key gets a brief tint so you can see the deck registered it.
 function flashOverlay(svg, kind) {
