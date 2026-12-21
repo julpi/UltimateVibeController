@@ -11,8 +11,8 @@ const PROJECTS_DIR = path.join(CLAUDE_HOME, 'projects');
 // On macOS, Claude ignores Ctrl+Enter and Esc on tool cards and swallows the first Cmd+Enter
 // after a card appears, so approve sends Cmd+Enter twice, 450 ms apart.
 const SHORTCUTS = IS_MAC
-  ? { approve: '#{ENTER}{WAIT 450}#{ENTER}', reject: '#.', stop: '{ESC}', clear: '#a{BACKSPACE}', dictate: '#d', bottom: '{PGDN 12}' }
-  : { approve: '^{ENTER}', reject: '{ESC}', stop: '{ESC}', clear: '^a{BACKSPACE}', dictate: '^d', bottom: '^{END}' };
+  ? { approve: '#{ENTER}{WAIT 450}#{ENTER}', reject: '#.', stop: '{ESC}', clear: '#a{BACKSPACE}', dictate: '#d' }
+  : { approve: '^{ENTER}', reject: '{ESC}', stop: '{ESC}', clear: '^a{BACKSPACE}', dictate: '^d' };
 
 // Optional per-machine overrides in config.json, e.g. { "claudeShortcuts": { "dictate": "%#d" } },
 // for when the app's shortcuts were changed in its settings. Read on every press, so no restart is needed.
@@ -184,8 +184,9 @@ module.exports = {
     stop: () => [{ op: 'keys', keys: key('stop') }],
     voiceToggle: () => [{ op: 'keys', keys: key('dictate') }],
     voiceSend: () => [{ op: 'keys', keys: '{ENTER}' }],
-    // Needs you with nothing waiting: scroll the chat on screen to its latest message.
-    scrollBottom: () => [{ op: 'keys', keys: key('bottom') }],
+    // Needs you: scroll the chat to its latest message. Off unless claudeShortcuts.bottom is set,
+    // since no reliable key is known (End does nothing while the message box has focus).
+    scrollBottom: () => (key('bottom') ? [{ op: 'keys', keys: key('bottom') }] : null),
     ship: () => [{ op: 'type', text: 'push', enter: true }],
     plan: long => [{ op: 'type', text: long ? '/code-review' : '/plan', enter: true }],
     applyModel: next => [{ op: 'type', text: `/model ${next}`, enter: true }],
