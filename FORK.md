@@ -61,3 +61,12 @@ Open: [#4](https://github.com/DandanITman/UltimateVibeController/pull/4) `claude
 
 `~/Library/Application Support/ClaudeDeck/config.json` holds `{ "claudeShortcuts": { "dictate": "%#d" } }`, because this Mac's Claude app uses Option+Cmd+D for dictation.
 The deck runs on its own Node in `~/Library/Application Support/UltimateVibeController-node/`, the only binary with Accessibility.
+
+## Design vocabulary
+
+Words Jules uses for the key faces, so every session reads them the same way:
+
+- **glow**: the top-edge light of a session slot, a radial gradient (`cx 50% cy 0% r 110%`) from the state colour at about 0.5 opacity to transparent, as on a working (blue) or waiting (yellow) slot. Approve and Reject glow green and red only while they can act.
+- **rounded cap**: every light key is a rounded rectangle matching the slot border (`x 3, y 3, rx 16`), not a full square.
+- **greyed out**: a key that can do nothing right now sits under a 60% black veil. Presses still go through.
+- **A badge**: the white circle with an "A" on the Page key's app chip, meaning auto mode (following the app in front). Pinned to one app, the chip shows the name alone.
