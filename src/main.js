@@ -356,10 +356,43 @@ function stripFaceFor(action) {
 }
 
 // The three small screens above the grid: the two round buttons and the knob.
+// ---------- hold mark ----------
+// Keys with a hold carry a faint bar on the right; it lights while a press has become a hold,
+// and fades again once the press passes the cancel time, where releasing does nothing.
+const holdLit = new Set();        // "key:i" / "round:i" ids whose press is currently a hold
+const holdTimers = new Map();     // id -> [lightTimer, cancelTimer]
+const holdCancelMs = () => Math.max(KM.HOLD_MS + 500, Number(loadConfig().holdCancelMs) || 5000);
+function holdColor(action, slot) {
+  if (action === 'slot') return slot ? R.COLORS[slot.state] || R.HOLD_GREY : null;
+  return R.KEY_BORDERS[action] || R.HOLD_GREY;
+}
+function withHoldMark(svg, action, id, slot) {
+  if (!KM.HOLD_ACTIONS.has(action)) return svg;
+  const color = holdColor(action, slot);
+  return color ? R.holdMark(svg, color, holdLit.has(id)) : svg;
+}
+function holdStart(id, action) {
+  if (!KM.HOLD_ACTIONS.has(action)) return;
+  holdEnd(id);
+  holdTimers.set(id, [
+    setTimeout(() => { holdLit.add(id); draw(); }, KM.HOLD_MS),
+    setTimeout(() => { holdLit.delete(id); draw(); }, holdCancelMs()),
+  ]);
+}
+function holdEnd(id) {
+  for (const t of holdTimers.get(id) || []) clearTimeout(t);
+  holdTimers.delete(id);
+  if (holdLit.delete(id)) draw();
+}
+
 function drawStrip() {
   if (!deck || !protocol.stripCount) return;
   for (let i = 0; i < Math.min(KM.strip.length, protocol.stripCount); i++) {
-    const svg = dimIfUnavailable(stripFaceFor(KM.strip[i]), KM.strip[i]);
+    const action = KM.strip[i];
+    const round = KM.round.indexOf(action);
+    let svg = stripFaceFor(action);
+    if (round >= 0) svg = withHoldMark(svg, action, `round:${round}`);
+    svg = dimIfUnavailable(svg, action);
     const key = `strip:${i}`;
     if (lastSent.get(key) === svg) continue;
     lastSent.set(key, svg);
@@ -373,9 +406,12 @@ function draw() {
   if (!deck) return;
   drawStrip();
   const now = Date.now();
+  const st = active();
   for (const k of KM.keys) {
     let svg = faceFor(k);
     if (!svg) continue;
+    const slot = k.action === 'slot' ? st.slot(k.slot + page * KM.slotsPerPage) : null;
+    svg = withHoldMark(svg, k.action, `key:${k.index}`, slot);
     svg = dimIfUnavailable(svg, k.action);
     const f = flash.get(k.index);
     if (f) {
@@ -594,17 +630,26 @@ function checkActiveTarget() {
 
 // ---------- connect, and reconnect when the pad comes back ----------
 function wire(d) {
-  d.on('down', (kind, index) => { downAt.set(`${kind}:${index}`, Date.now()); });
+  const actionOf = (kind, index) => (kind === 'round' ? KM.round[index] : KM.keys[index] && KM.keys[index].action);
+  d.on('down', (kind, index) => {
+    downAt.set(`${kind}:${index}`, Date.now());
+    holdStart(`${kind}:${index}`, actionOf(kind, index));
+  });
   d.on('up', (kind, index) => {
     const id = `${kind}:${index}`;
     const held = Date.now() - (downAt.get(id) || Date.now());
     downAt.delete(id);
+    holdEnd(id);
     const k = kind === 'round'
       ? { index: -1 - index, action: KM.round[index] || 'blank', slot: null }
       : KM.keys[index];
     if (!k) { log(`press on unmapped key ${id}`); return; }
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${k.row + 1}c${k.col + 1})`;
     log(`press ${where} -> ${k.action}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > KM.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
+    if (KM.HOLD_ACTIONS.has(k.action) && held > holdCancelMs()) {
+      log(`hold cancelled on ${k.action} (${held}ms)`);
+      return;
+    }
     onPress(k, held);
   });
   d.on('knob', onKnob);
