@@ -89,3 +89,9 @@ Words Jules uses for the key faces, so every session reads them the same way:
 - **rounded cap**: every light key is a rounded rectangle matching the slot border (`x 3, y 3, rx 16`), not a full square.
 - **greyed out**: a key that can do nothing right now sits under a 60% black veil. Presses still go through.
 - **A badge**: the white circle with an "A" on the Page key's app chip, meaning auto mode (following the app in front). Pinned to one app, the chip shows the name alone.
+
+## Gestures
+
+Every control supports single, double, triple and long press (see `gestures` in the README).
+The pad reports one round button at a time, so two buttons held together cannot be detected;
+the knob's triple press sets off the fireworks instead.
