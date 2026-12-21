@@ -61,6 +61,10 @@ Open:
 - [#4](https://github.com/DandanITman/UltimateVibeController/pull/4) `claudeShortcuts` overrides.
 - [#5](https://github.com/DandanITman/UltimateVibeController/pull/5) rounded caps on light keys (`pr/rounded-keycaps`).
 - [#6](https://github.com/DandanITman/UltimateVibeController/pull/6) optional dimming, `dimUnavailable` (`pr/dim-unavailable-keys`).
+- [#7](https://github.com/DandanITman/UltimateVibeController/pull/7) follow the front app on macOS (`pr/follow-front-app-mac`).
+- [#8](https://github.com/DandanITman/UltimateVibeController/pull/8) Codex shipped as ChatGPT.app (`pr/codex-chatgpt-app`, on #7).
+- [#9](https://github.com/DandanITman/UltimateVibeController/pull/9) `pageCycle`; New and Voice open a closed app (`pr/page-cycle-setting`, on #8).
+- [#10](https://github.com/DandanITman/UltimateVibeController/pull/10) model and effort kept while an app is closed (`pr/closed-app-picks`, on #9).
 
 Kept in this fork only: green and red borders with static glow on Approve and Reject, and the A badge for auto mode.
 
