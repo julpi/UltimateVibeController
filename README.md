@@ -212,6 +212,9 @@ Everything lives in `%LOCALAPPDATA%\ClaudeDeck\config.json` (on macOS,
 - **`slotScheme`** — `identity` means slot 1 is top-left. If your images land on the wrong
   rows, use `flip-rows`.
 - **`windowHours`** — how far back a session counts as current.
+- **`codexShortcuts`**: override the keys sent to the Codex app, as SendKeys strings (`^` Ctrl,
+  `+` Shift, `%` Alt/Option, `#` Cmd on macOS): `focus` (put the cursor in the message box; none
+  on macOS), `clear`, `dictate`, `recentModels`. `""` turns a step off.
 - **`codexModels`** — optional array of Codex model slugs (e.g. `["gpt-5.3-codex", "gpt-5-mini"]`)
   to override the automatic list read from `~/.codex/models_cache.json`.
 

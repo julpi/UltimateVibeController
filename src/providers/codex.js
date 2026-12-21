@@ -101,6 +101,19 @@ function modelLabel(id) {
 
 // One newest model per family from models_cache.json (up to 5 entries),
 // or user override via `codexModels` in config.json.
+// Codex's shortcuts, as SendKeys strings (^ Ctrl, + Shift, % Alt/Option, # Cmd on macOS), from the
+// app's own key map. On Windows, Alt+L focuses the message box; macOS has no shortcut for that
+// (Option+L types "¬"), so there the focus step is skipped and keys go to the box, which has focus
+// once the app is in front. config.json "codexShortcuts" overrides any of these; "" turns a step off.
+const SHORTCUTS = IS_MAC
+  ? { focus: '', clear: '#a{BACKSPACE}', dictate: '#+d', recentModels: '^#m' }
+  : { focus: '%l', clear: '^a{BACKSPACE}', dictate: '^+d', recentModels: '%m' };
+function key(name) {
+  const own = loadConfig().codexShortcuts || {};
+  return Object.prototype.hasOwnProperty.call(own, name) ? String(own[name]) : SHORTCUTS[name];
+}
+const focusSteps = wait => (key('focus') ? [{ keys: key('focus') }, { wait }] : []);
+
 function modelsList(cfg = loadConfig()) {
   if (Array.isArray(cfg.codexModels) && cfg.codexModels.length) return cfg.codexModels;
   const { entries } = loadModelsCache();
@@ -402,18 +415,17 @@ module.exports = {
     newSession: folder => [{ op: 'open', url: folder ? `codex://threads/new?path=${encodeURIComponent(cleanPath(folder))}` : 'codex://threads/new' }],
     approve: () => [{ op: 'keys', keys: '{ENTER}' }],
     reject: long => (long
-      ? [{ op: 'seq', steps: [{ keys: '%l' }, { wait: 60 }, { keys: '^a{BACKSPACE}' }] }]
+      ? [{ op: 'seq', steps: [...focusSteps(60), { keys: key('clear') }] }]
       : [{ op: 'keys', keys: '{ESC}' }]),
     // Codex uses double-Escape within 2s to interrupt a running turn (1st arms confirmation, 2nd stops).
     stop: () => [{ op: 'seq', steps: [{ keys: '{ESC}' }, { wait: 160 }, { keys: '{ESC}' }] }],
-    voiceToggle: () => [{ op: 'keys', keys: '^+d' }],
+    voiceToggle: () => [{ op: 'keys', keys: key('dictate') }],
     voiceSend: () => [{ op: 'keys', keys: '{ENTER}' }],
-    ship: () => [{ op: 'seq', steps: [{ keys: '%l' }, { wait: 80 }, { type: 'push', enter: true }] }],
+    ship: () => [{ op: 'seq', steps: [...focusSteps(80), { type: 'push', enter: true }] }],
     plan: long => [{
       op: 'seq',
       steps: [
-        { keys: '%l' },
-        { wait: 80 },
+        ...focusSteps(80),
         { type: long ? '/review' : '/plan', enter: false },
         { wait: 180 },
         { keys: '{ENTER}' },
@@ -423,9 +435,8 @@ module.exports = {
     applyModel: next => [{
       op: 'seq',
       steps: [
-        { keys: '%l' },
-        { wait: 80 },
-        { keys: '%m' },
+        ...focusSteps(80),
+        { keys: key('recentModels') },
         { wait: 200 },
         { type: modelDisplayName(next), enter: false },
         { wait: 180 },
@@ -435,8 +446,7 @@ module.exports = {
     applyEffort: level => [{
       op: 'seq',
       steps: [
-        { keys: '%l' },
-        { wait: 80 },
+        ...focusSteps(80),
         { type: '/reasoning', enter: false },
         { wait: 180 },
         { keys: '{ENTER}' },
