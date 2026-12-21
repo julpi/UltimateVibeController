@@ -61,8 +61,7 @@ nine controls.
 | **Page** | Slots 1-6 / 7-12 | Cycle auto → Claude → Codex → Antigravity → remote PCs (only apps that are running) |
 | **Voice** (round) | Press to start talking, press again to send (Claude: `Ctrl+D`, Codex: `Ctrl+Shift+D`, Antigravity: `Ctrl+M`) | Send, with extra time to finish |
 | **Stop** (round) | Halt the agent (Claude: `Esc`, Codex: double `Esc`, Antigravity: `Ctrl+D`) | |
-| **Knob** | Turn: reasoning low → max (Claude/Codex), applied once the knob rests (`effortApplyMs`) · Press: nothing for now | |
-| **Both round buttons** | Hold together (0.7 s, let go before 5 s): fireworks across the keys and the strip for 15 s, with every face 30% darker meanwhile. Pressed together, neither button acts. | |
+| **Knob** | Turn: reasoning low → max (Claude/Codex), applied once the knob rests (`effortApplyMs`) · Press three times: fireworks across the keys and the strip for 15 s | |
 
 ## Setup
 
@@ -236,6 +235,14 @@ Everything lives in `%LOCALAPPDATA%\ClaudeDeck\config.json` (on macOS,
 - **`codexShortcuts`**: override the keys sent to the Codex app, as SendKeys strings (`^` Ctrl,
   `+` Shift, `%` Alt/Option, `#` Cmd on macOS): `focus` (put the cursor in the message box; none
   on macOS), `clear`, `dictate`, `recentModels`. `""` turns a step off.
+- **`gestures`**: every control (each grid key, both round buttons, the knob press) tells four
+  gestures apart: `single`, `double`, `triple` and `long` (held past 0.7 s, let go before
+  `holdCancelMs`). Bind any of them, per action, to another action's name, to `"fireworks"`, or to
+  `"none"`, e.g. `{ "gestures": { "plan": { "double": "ship" }, "knob": { "triple": "fireworks" } } }`.
+  Unbound, `single` and `long` do what the key always did, and a double or triple counts as that
+  many single presses. Only a control with a double or triple binding waits `tapWindowMs` (350 ms)
+  after a tap to count the next one; the rest act at once. Default: the knob's triple press sets off
+  the fireworks.
 - **`codexModels`** — optional array of Codex model slugs (e.g. `["gpt-5.3-codex", "gpt-5-mini"]`)
   to override the automatic list read from `~/.codex/models_cache.json`.
 - **`claudeShortcuts`**: overrides for the keys the deck sends to Claude, for when you
