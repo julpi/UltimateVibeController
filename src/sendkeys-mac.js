@@ -5,7 +5,23 @@ const { execFile } = require('node:child_process');
 const readline = require('node:readline');
 
 const APP_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
-const appFor = target => APP_NAMES[String(target || 'claude').toLowerCase()] || 'Claude';
+// Codex's desktop app now ships as ChatGPT.app under Codex's bundle id, and an older Codex.app
+// may still be installed beside it. Use the name of whichever copy is running, so a key press
+// never launches the old one; fall back to "Codex". Looked up on a press, cached for a minute.
+const BUNDLE_IDS = { codex: 'com.openai.codex' };
+const nameCache = new Map();
+async function appFor(target) {
+  const id = String(target || 'claude').toLowerCase();
+  const fallback = APP_NAMES[id] || 'Claude';
+  const bundle = BUNDLE_IDS[id];
+  if (!bundle) return fallback;
+  const hit = nameCache.get(id);
+  if (hit && Date.now() - hit.at < 60000) return hit.name;
+  const out = await osascript([`tell application "System Events" to get name of first process whose bundle identifier is "${bundle}"`]);
+  const name = out && !out.startsWith('err') ? out.trim() : fallback;
+  nameCache.set(id, { name, at: Date.now() });
+  return name;
+}
 
 // SendKeys named keys -> macOS virtual key codes.
 const KEY_CODES = {
@@ -68,7 +84,7 @@ const focusLines = app => [
 const systemEvents = body => ['tell application "System Events"', ...body, 'end tell'];
 
 async function handle(cmd) {
-  const app = appFor(cmd.target);
+  const app = await appFor(cmd.target);
   switch (cmd.op) {
     case 'open':
       await new Promise(r => execFile('open', [cmd.url], () => r()));
