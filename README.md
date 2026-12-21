@@ -161,6 +161,22 @@ Accessibility too.
 
 The deck keeps its config and log in `~/Library/Application Support/ClaudeDeck/`.
 
+### Menu bar
+
+While the deck runs, a small pad icon sits in the menu bar. Its menu has:
+
+- **Launch at Login**: on by default. Off runs `launchctl disable` on the deck's LaunchAgent, so it
+  is not started at the next login; the running deck is left alone.
+- **Open Config File**: opens `config.json` in the app set for `.json` files (a text editor if
+  none is), creating it if missing.
+- **Quit Vibe Controller**: unloads the LaunchAgent (so it is not restarted), puts the pad to
+  sleep and removes the icon. Start it again by logging in again, or with
+  `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.vibecontroller.deck.plist`.
+
+The icon is a small Swift helper (`src/menubar/DeckMenu.swift`), compiled with `swiftc` (Xcode
+Command Line Tools) into the deck folder the first time the deck starts, and again whenever the
+source changes. Set `"menubar": false` in `config.json` to go without it.
+
 ### Mac shortcuts
 
 The Mac app does not answer to the Windows shortcuts. The deck sends these instead:

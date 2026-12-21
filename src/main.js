@@ -1086,6 +1086,50 @@ setInterval(() => {
 }, 600);
 setInterval(refreshAndDraw, 1500);
 
+// ---------- menu bar (macOS) ----------
+// A small Swift helper shows the deck's icon in the menu bar, with launch at login, the config
+// file and quit. It is built from src/menubar/DeckMenu.swift on first run (and whenever the
+// source is newer), and lives as long as the deck: it quits when its stdin closes.
+let menubar = null;
+function startMenubar() {
+  if (process.platform !== 'darwin' || loadConfig().menubar === false) return;
+  const src = path.join(__dirname, 'menubar', 'DeckMenu.swift');
+  const bin = path.join(DECK_DIR, 'menubar', 'DeckMenu');
+  const stale = () => {
+    try { return fs.statSync(bin).mtimeMs < fs.statSync(src).mtimeMs; } catch { return true; }
+  };
+  const launch = () => {
+    const label = process.env.XPC_SERVICE_NAME === 'com.vibecontroller.deck' ? ['--label', 'com.vibecontroller.deck'] : [];
+    menubar = spawn(bin, ['--config', path.join(DECK_DIR, 'config.json'), ...label], { stdio: ['pipe', 'pipe', 'pipe'] });
+    menubar.stdout.on('data', d => {
+      for (const line of String(d).split('\n')) if (line.trim() === 'quit') quitAll();
+    });
+    menubar.stderr.on('data', d => log(`menubar err: ${String(d).trim()}`));
+    menubar.on('error', e => log(`menubar failed: ${e.message}`));
+    menubar.on('exit', c => { if (!shuttingDown) log(`menubar exit ${c}`); menubar = null; });
+    log('menubar started');
+  };
+  if (!stale()) return launch();
+  fs.mkdirSync(path.dirname(bin), { recursive: true });
+  log('menubar: building');
+  execFile('/usr/bin/swiftc', ['-O', '-o', bin, src], { timeout: 180000 }, err => {
+    if (err) { log(`menubar build failed: ${String(err.message).split('\n')[0]}`); return; }
+    launch();
+  });
+}
+
+// Quit from the menu bar: under launchd, unload the agent so KeepAlive does not bring the deck
+// straight back (launchd then sends SIGTERM, and shutdown() puts the pad to sleep); run by hand,
+// just shut down. It loads again at the next login, unless launch at login is off.
+function quitAll() {
+  log('quit from the menu bar');
+  if (process.env.XPC_SERVICE_NAME === 'com.vibecontroller.deck' && typeof process.getuid === 'function') {
+    execFile('/bin/launchctl', ['bootout', `gui/${process.getuid()}/com.vibecontroller.deck`], err => {
+      if (err) { log(`bootout failed: ${err.message}`); shutdown(); }
+    });
+  } else shutdown();
+}
+
 async function shutdown() {
   log('shutting down');
   shuttingDown = true;
@@ -1097,6 +1141,7 @@ async function shutdown() {
     }
   } catch {}
   try { if (helper) helper.kill(); } catch {}
+  try { if (menubar) menubar.kill(); } catch {}
   process.exit(0);
 }
 process.on('SIGINT', shutdown);
@@ -1104,3 +1149,4 @@ process.on('SIGTERM', shutdown);
 
 log(`starting, node ${process.version}`);
 connect();
+startMenubar();
