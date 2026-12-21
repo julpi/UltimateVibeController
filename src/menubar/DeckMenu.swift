@@ -19,13 +19,13 @@ func arg(_ name: String) -> String? {
 // stops just short of it. Template images follow
 // the menu bar's light or dark look.
 func deckIcon() -> NSImage {
-  let image = NSImage(size: NSSize(width: 15, height: 18), flipped: true) { _ in
+  let image = NSImage(size: NSSize(width: 12, height: 18), flipped: true) { _ in
     NSColor.black.set()
-    let body = NSBezierPath(roundedRect: NSRect(x: 0.75, y: 0.75, width: 13.5, height: 16.5), xRadius: 2.8, yRadius: 2.8)
+    let body = NSBezierPath(roundedRect: NSRect(x: 0.75, y: 0.75, width: 10.5, height: 16.5), xRadius: 2.6, yRadius: 2.6)
     body.lineWidth = 1.5
     body.stroke()
     // Cut the outline around the knob, leaving a small gap, then draw the knob.
-    let knobRect = NSRect(x: 8.0, y: 0.0, width: 7.0, height: 7.0)
+    let knobRect = NSRect(x: 6.0, y: 0.0, width: 6.0, height: 6.0)
     NSGraphicsContext.current?.compositingOperation = .clear
     NSBezierPath(ovalIn: knobRect.insetBy(dx: -0.9, dy: -0.9)).fill()
     NSGraphicsContext.current?.compositingOperation = .sourceOver
@@ -41,14 +41,14 @@ func deckIcon() -> NSImage {
 if let out = arg("--render-icon") {
   let icon = deckIcon()
   let scale = 8.0
-  let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(15 * scale), pixelsHigh: Int(18 * scale),
+  let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(12 * scale), pixelsHigh: Int(18 * scale),
                              bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                              colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
   NSGraphicsContext.saveGraphicsState()
   NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
   NSColor.white.setFill()
-  NSRect(x: 0, y: 0, width: 15 * scale, height: 18 * scale).fill()
-  icon.draw(in: NSRect(x: 0, y: 0, width: 15 * scale, height: 18 * scale))
+  NSRect(x: 0, y: 0, width: 12 * scale, height: 18 * scale).fill()
+  icon.draw(in: NSRect(x: 0, y: 0, width: 12 * scale, height: 18 * scale))
   NSGraphicsContext.restoreGraphicsState()
   try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
   exit(0)
