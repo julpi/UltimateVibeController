@@ -215,6 +215,10 @@ Everything lives in `%LOCALAPPDATA%\ClaudeDeck\config.json` (on macOS,
 - **`slotScheme`** — `identity` means slot 1 is top-left. If your images land on the wrong
   rows, use `flip-rows`.
 - **`windowHours`** — how far back a session counts as current.
+- **`holdCancelMs`**: keys with a hold carry a short bar inside their right edge (in the key's
+  border colour, grey otherwise). It lights once a press has become a hold (0.7 s) and fades
+  again past this time (default `5000`); releasing after that does nothing, so a long press
+  is a way to change your mind.
 - **`dimUnavailable`**: draw keys that can do nothing right now under a black veil of this
   opacity, from 0 to 1 (try `0.6`); 0 or unset turns it off. Approve and Reject dim when no
   session is waiting on you, Stop when none is working, Needs you when nothing needs you, and

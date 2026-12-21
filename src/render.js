@@ -90,6 +90,15 @@ function icon(name, x, y, size, color, strokeW = 1.9) {
 // and red, which glare on the pad.
 const KEY_BORDERS = { approve: '#16a34a', reject: '#dc2626' };
 
+// Hold mark: a short vertical bar inside the right edge, on keys that do something else when
+// held. As wide as a working dot and as long as three of them touching. Faint at rest, bright
+// once the press has become a hold, faint again past the cancel time.
+const HOLD_GREY = '#8a8e99';
+function holdMark(svg, color = HOLD_GREY, lit = false) {
+  const mark = `<rect x="${U - 18}" y="${U / 2 - 12.5}" width="8" height="25" rx="4" fill="${color}" opacity="${lit ? 1 : 0.4}"/>`;
+  return svg.replace(/<\/svg>$/, `${mark}</svg>`);
+}
+
 // Light keycap face for command keys, like the white Codex Micro keys.
 function commandFace(name, label, opts = {}) {
   const { accent = null, badge = null, dim = false, inactive = false } = opts;
@@ -165,7 +174,8 @@ function slotFace(slot, tick) {
     `<rect x="3" y="3" width="${U - 6}" height="${U - 6}" rx="16" fill="none" stroke="${c}" stroke-opacity="${st === 'seen' || st === 'idle' ? 0.35 : 0.95}" stroke-width="5"/>`;
   inner += glyph(st, 30, 30, 15, tick);
   inner += `<text x="${U - 14}" y="37" text-anchor="end" font-size="19" font-weight="600" fill="#9ea2ad">${esc(ago(Date.now() - slot.since))}</text>`;
-  const lines = wrap(slot.title, 13, 3);
+  // 11 characters a line leaves room for the hold mark on the right.
+  const lines = wrap(slot.title, 11, 3);
   const titleColor = st === 'seen' || st === 'idle' ? '#b9bcc5' : '#ffffff';
   lines.forEach((ln, i) => {
     inner += `<text x="14" y="${70 + i * 22}" font-size="19" font-weight="600" fill="${titleColor}">${esc(ln)}</text>`;
@@ -411,5 +421,5 @@ module.exports = {
   slotFace, commandFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
   toRgba, toPng, toJpeg, encodeJpeg, toDataUrl,
   setKeySize, keySize, icon, frame,
-  EFFORTS, MODELS, COLORS, ICONS, modelFamily, modelLabel,
+  EFFORTS, MODELS, COLORS, ICONS, KEY_BORDERS, HOLD_GREY, holdMark, modelFamily, modelLabel,
 };
