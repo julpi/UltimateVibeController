@@ -62,7 +62,7 @@ nine controls.
 | **Voice** (round) | Press to start talking, press again to send (Claude: `Ctrl+D`, Codex: `Ctrl+Shift+D`, Antigravity: `Ctrl+M`) | Send, with extra time to finish |
 | **Stop** (round) | Halt the agent (Claude: `Esc`, Codex: double `Esc`, Antigravity: `Ctrl+D`) | |
 | **Knob** | Turn: reasoning low → max (Claude/Codex), applied once the knob rests (`effortApplyMs`) · Press: Voice (start dictation, press again to send) | |
-| **Both round buttons** | Hold together (0.7 s, let go before 5 s): fireworks across the keys for 15 s. Pressed together, neither button acts. | |
+| **Both round buttons** | Hold together (0.7 s, let go before 5 s): fireworks across the keys and the strip for 15 s, with every face 30% darker meanwhile. Pressed together, neither button acts. | |
 
 ## Setup
 

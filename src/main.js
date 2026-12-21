@@ -434,6 +434,7 @@ function drawStrip() {
     let svg = stripFaceFor(action);
     if (round >= 0) svg = withHoldMark(svg, action, `round:${round}`);
     svg = dimIfUnavailable(svg, action);
+    if (fireworks) svg = fireworks.applyStrip(svg, i);
     const key = `strip:${i}`;
     if (lastSent.get(key) === svg) continue;
     lastSent.set(key, svg);
@@ -830,7 +831,7 @@ let fireworksTimer = null;
 let fireworksBusy = false;
 function startFireworks() {
   if (!deck) return;
-  fireworks = new Fireworks(KM.cols, KM.rows, 15000);
+  fireworks = new Fireworks(KM.cols, KM.rows, 15000, Math.min(KM.strip.length, protocol.stripCount || 0));
   clearInterval(fireworksTimer);
   log('fireworks!');
   fireworksTimer = setInterval(() => {
