@@ -92,14 +92,17 @@ const KEY_BORDERS = { approve: '#16a34a', reject: '#dc2626' };
 
 // Light keycap face for command keys, like the white Codex Micro keys.
 function commandFace(name, label, opts = {}) {
-  const { accent = null, badge = null, dim = false } = opts;
+  const { accent = null, badge = null, dim = false, inactive = false } = opts;
   const bg = dim ? '#9a9ca3' : '#e9eaee';
   const border = !dim && KEY_BORDERS[name];
-  let inner = `<defs><radialGradient id="g" cx="50%" cy="38%" r="70%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="${bg}"/></radialGradient>` +
-    (border ? `<radialGradient id="t" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${border}" stop-opacity="0.42"/><stop offset="1" stop-color="${border}" stop-opacity="0"/></radialGradient>` : '') +
-    `</defs><rect ${CAP} fill="url(#g)"/>`;
-  // Yes/no keys also glow in their colour from the top edge, like a session slot's state glow.
-  if (border) inner += `<rect ${CAP} fill="url(#t)"/>`;
+  // Yes/no keys, while they can act, glow in their colour from the top edge: the same gradient
+  // as a session slot's state glow, on a flat cap. Inactive, they keep only the coloured border.
+  const glow = border && !inactive;
+  let inner = glow
+    ? `<defs><radialGradient id="g" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${border}" stop-opacity="0.5"/><stop offset="1" stop-color="${border}" stop-opacity="0"/></radialGradient></defs>` +
+      `<rect ${CAP} fill="${bg}"/><rect ${CAP} fill="url(#g)"/>`
+    : `<defs><radialGradient id="g" cx="50%" cy="38%" r="70%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="${bg}"/></radialGradient></defs>` +
+      `<rect ${CAP} fill="url(#g)"/>`;
   const ring = accent || border;
   if (ring) inner += `<rect ${CAP} fill="none" stroke="${ring}" stroke-width="6"/>`;
   inner += icon(name, 38, 26, 68, '#1c1d21', 1.7);
@@ -209,13 +212,19 @@ function pageFace(page, pages, overflow, source) {
   const hasProv = !!(source && source.providerLabel);
   let inner = '';
   if (hasProv) {
-    // "AUTO · CLAUDE" while the deck follows the app in front; just "CLAUDE" when pinned to it.
-    const name = String(source.providerLabel).toUpperCase().slice(0, 11);
-    const ptag = source.providerForced ? name : `AUTO · ${name}`;
+    // While the deck follows the app in front, the chip starts with a white "A" badge; pinned to
+    // one app, it shows the name alone.
+    const ptag = String(source.providerLabel).toUpperCase().slice(0, 11);
     const pcol = source.providerAccent || '#5d6068';
-    const psize = ptag.length > 14 ? 9.5 : ptag.length > 8 ? 11 : 13;
-    inner += `<rect x="12" y="6" width="120" height="22" rx="11" fill="${pcol}"/>` +
-      `<text x="72" y="21" text-anchor="middle" font-size="${psize}" font-weight="700" fill="#fff" letter-spacing="${ptag.length > 8 ? 0.6 : 1.2}">${esc(ptag)}</text>`;
+    const auto = !source.providerForced;
+    const psize = ptag.length > 8 ? 11 : 13;
+    const tx = auto ? 81 : 72;   // name centred in the room the badge leaves
+    inner += `<rect x="12" y="6" width="120" height="22" rx="11" fill="${pcol}"/>`;
+    if (auto) {
+      inner += `<circle cx="23" cy="17" r="8" fill="#fff"/>` +
+        `<text x="23" y="21.2" text-anchor="middle" font-size="11.5" font-weight="800" fill="${pcol}">A</text>`;
+    }
+    inner += `<text x="${tx}" y="21" text-anchor="middle" font-size="${psize}" font-weight="700" fill="#fff" letter-spacing="${ptag.length > 8 ? 0.6 : 1.2}">${esc(ptag)}</text>`;
     inner += icon(remote ? 'remote' : 'page', 54, 32, 36, '#1c1d21', 1.8);
     inner += `<text x="72" y="90" text-anchor="middle" font-size="22" font-weight="700" fill="#1c1d21">${page === 0 ? '1–6' : '7–12'}</text>`;
     inner += `<text x="72" y="109" text-anchor="middle" font-size="13" font-weight="600" fill="#5d6068">${pages > 1 ? `PAGE ${page + 1}/${pages}` : 'SLOTS'}${overflow ? ` +${overflow}` : ''}</text>`;
