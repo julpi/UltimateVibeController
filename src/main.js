@@ -271,6 +271,25 @@ function faceFor(k) {
   }
 }
 
+// Keys that can do nothing right now are drawn at half brightness over black, so you can see at
+// a glance what will act. Presses still go through: state can lag a moment, and hold actions
+// (Reject held clears the message box) work regardless. Decided on every redraw from the session
+// state the deck already keeps, so this adds no polling of its own.
+function unavailable(action) {
+  const st = active();
+  if (!st.online) return false;
+  const states = [...st.all.values()].map(s => s.state);
+  switch (action) {
+    case 'approve':
+    case 'reject': return !states.includes('input');
+    case 'stop': return !states.includes('working');
+    case 'next': return st.needsMe().length === 0;
+    case 'project': return st.projects.length === 0;
+    default: return false;
+  }
+}
+const dimmed = svg => svg.replace(/<\/svg>$/, '<rect width="100%" height="100%" fill="#000" opacity="0.5"/></svg>');
+
 // A pressed key gets a brief tint so you can see the deck registered it.
 function flashOverlay(svg, kind) {
   const c = kind === 'alert' ? R.COLORS.error : R.COLORS.done;
@@ -295,7 +314,8 @@ function stripFaceFor(action) {
 function drawStrip() {
   if (!deck || !protocol.stripCount) return;
   for (let i = 0; i < Math.min(KM.strip.length, protocol.stripCount); i++) {
-    const svg = stripFaceFor(KM.strip[i]);
+    let svg = stripFaceFor(KM.strip[i]);
+    if (unavailable(KM.strip[i])) svg = dimmed(svg);
     const key = `strip:${i}`;
     if (lastSent.get(key) === svg) continue;
     lastSent.set(key, svg);
@@ -312,6 +332,7 @@ function draw() {
   for (const k of KM.keys) {
     let svg = faceFor(k);
     if (!svg) continue;
+    if (unavailable(k.action)) svg = dimmed(svg);
     const f = flash.get(k.index);
     if (f) {
       if (f.until > now) svg = flashOverlay(svg, f.kind);
