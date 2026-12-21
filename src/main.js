@@ -399,10 +399,19 @@ function applyModel(next, i) {
   setTimeout(refreshAndDraw, 2000);
 }
 
-// Which supported desktop apps are running, refreshed once a minute, so holding Page
-// only offers apps you can actually use. null means unknown: offer them all, as before.
+// Which supported desktop apps are running, so holding Page only offers apps you can actually
+// use. null means unknown: offer them all, as before. macOS: the app watcher reports launches and
+// quits as they happen. Windows: checked once a minute.
 const APP_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
+// macOS bundle ids. The Codex desktop app now ships as ChatGPT.app, under Codex's bundle id.
+const APP_IDS = { claude: 'com.anthropic.claudefordesktop', codex: 'com.openai.codex' };
 let runningApps = null;
+function setRunningApps({ names = [], bundles = [] }) {
+  const next = new Set(Object.keys(APP_NAMES).filter(id => bundles.includes(APP_IDS[id]) || names.includes(APP_NAMES[id])));
+  const was = runningApps ? [...runningApps].join(',') : null;
+  runningApps = next;
+  if ([...next].join(',') !== was) log(`running apps: ${[...next].join(', ') || 'none'}`);
+}
 function refreshRunningApps() {
   const mac = process.platform === 'darwin';
   const done = (err, out) => {
@@ -415,8 +424,10 @@ function refreshRunningApps() {
   if (mac) execFile('ps', ['-axo', 'comm='], { maxBuffer: 8 << 20 }, done);
   else execFile('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true, maxBuffer: 8 << 20 }, done);
 }
-refreshRunningApps();
-setInterval(refreshRunningApps, 60 * 1000);
+if (process.platform !== 'darwin') {
+  refreshRunningApps();
+  setInterval(refreshRunningApps, 60 * 1000);
+}
 const runningProviderIds = () => providerIds().filter(id => !runningApps || !(id in APP_NAMES) || runningApps.has(id));
 
 function cycleMode() {
@@ -626,6 +637,10 @@ function watchFrontmost() {
     while ((i = buf.indexOf('\n')) !== -1) {
       const line = buf.slice(0, i).trim();
       buf = buf.slice(i + 1);
+      if (line.startsWith('apps ')) {
+        try { setRunningApps(JSON.parse(line.slice(5))); } catch {}
+        continue;
+      }
       if (!line.startsWith('fg ')) continue;
       try { fgInfo = JSON.parse(line.slice(3)); } catch { continue; }
       log(`front app: ${fgInfo.proc}`);
