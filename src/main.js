@@ -271,10 +271,15 @@ function faceFor(k) {
   }
 }
 
-// Keys that can do nothing right now are drawn under a 60% black veil, so you can see at
-// a glance what will act. Presses still go through: state can lag a moment, and hold actions
-// (Reject held clears the message box) work regardless. Decided on every redraw from the session
-// state the deck already keeps, so this adds no polling of its own.
+// Optional: keys that can do nothing right now are drawn under a black veil, so you can see at a
+// glance what will act. config.json "dimUnavailable" sets the veil's opacity (0.6 is a good
+// start); 0 or unset turns it off. Presses still go through: state can lag a moment, and hold
+// actions (Reject held clears the message box) work regardless. Decided on every redraw from the
+// session state the deck already keeps, so this adds no polling of its own.
+function dimLevel() {
+  const v = Number(loadConfig().dimUnavailable);
+  return Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : 0;
+}
 function unavailable(action) {
   const st = active();
   if (!st.online) return false;
@@ -288,7 +293,11 @@ function unavailable(action) {
     default: return false;
   }
 }
-const dimmed = svg => svg.replace(/<\/svg>$/, '<rect width="100%" height="100%" fill="#000" opacity="0.6"/></svg>');
+function dimIfUnavailable(svg, action) {
+  const level = dimLevel();
+  if (!level || !unavailable(action)) return svg;
+  return svg.replace(/<\/svg>$/, `<rect width="100%" height="100%" fill="#000" opacity="${level}"/></svg>`);
+}
 
 // A pressed key gets a brief tint so you can see the deck registered it.
 function flashOverlay(svg, kind) {
@@ -314,8 +323,7 @@ function stripFaceFor(action) {
 function drawStrip() {
   if (!deck || !protocol.stripCount) return;
   for (let i = 0; i < Math.min(KM.strip.length, protocol.stripCount); i++) {
-    let svg = stripFaceFor(KM.strip[i]);
-    if (unavailable(KM.strip[i])) svg = dimmed(svg);
+    const svg = dimIfUnavailable(stripFaceFor(KM.strip[i]), KM.strip[i]);
     const key = `strip:${i}`;
     if (lastSent.get(key) === svg) continue;
     lastSent.set(key, svg);
@@ -332,7 +340,7 @@ function draw() {
   for (const k of KM.keys) {
     let svg = faceFor(k);
     if (!svg) continue;
-    if (unavailable(k.action)) svg = dimmed(svg);
+    svg = dimIfUnavailable(svg, k.action);
     const f = flash.get(k.index);
     if (f) {
       if (f.until > now) svg = flashOverlay(svg, f.kind);
