@@ -797,12 +797,9 @@ function onPress(k, heldMs) {
       const list = st.needsMe();
       // Jump to whoever waited longest, if anyone, then scroll the chat on screen to the bottom
       // (where the waiting message is), after the jump has had time to land.
-      if (list.length) jump(list[0], i);
-      if (prov.actions.scrollBottom) {
-        const cmds = prov.actions.scrollBottom();
-        if (list.length) setTimeout(() => runAction(cmds, pid, host), 600);
-        else { runAction(cmds, pid, host); showOk(i); }
-      } else if (!list.length) showAlert(i);
+      if (list.length) jump(list[0], i); else showOk(i);
+      const cmds = prov.actions.scrollBottom && prov.actions.scrollBottom();
+      if (cmds) setTimeout(() => runAction(cmds, pid, host), list.length ? 600 : 0);
       break;
     }
     case 'page':
