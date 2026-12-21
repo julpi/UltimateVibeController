@@ -16,7 +16,7 @@
 //   next      count of sessions waiting on you. Tap: jump to the longest wait.
 //   project   Tap: next recent project. Hold: all projects.
 //   page      Tap: slots 1-6 / 7-12. Hold: cycle this PC / auto / each remote PC.
-//   effort    shows the reasoning level; tap applies a knob pick that has not been sent yet
+//   effort    shows the reasoning level; a knob turn applies itself once the knob rests
 //   voice     Tap: Ctrl+D (start or stop dictation). Hold: stop, wait, then Enter.
 
 // Grid order is top-to-bottom, left-to-right. `null` leaves a key dark.

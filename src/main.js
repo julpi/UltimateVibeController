@@ -738,7 +738,8 @@ function onKnob(delta) {
   effortPick = efforts[next] === currentEffort() ? null : efforts[next];
   effortPickAt = Date.now();
   clearTimeout(effortTimer);
-  const ms = Number(loadConfig().effortApplyMs ?? 2000);
+  // Turning applies by itself once the knob rests; each further step restarts the wait.
+  const ms = Number(loadConfig().effortApplyMs ?? 700);
   if (effortPick && ms > 0) effortTimer = setTimeout(() => { if (effortPick) applyEffort(); }, ms);
   draw();
 }
@@ -786,14 +787,11 @@ function wire(d) {
     onPress(k, held);
   });
   d.on('knob', onKnob);
+  // Pressing the knob is a second Voice button: start dictation, press again to send.
   d.on('knobPress', () => {
-    const prov = activeProvider();
-    if (prov.modelPickerOnly && prov.actions.openModelSelector) {
-      runAction(prov.actions.openModelSelector());
-      log(`open model selector (knob) on ${targetKey()}`);
-    } else if (effortPick) {
-      applyEffort();
-    }
+    const r = KM.round.indexOf('voice');
+    log(`press knob -> voice [${targetKey()}]`);
+    onPress({ index: -1 - (r < 0 ? 0 : r), action: 'voice', slot: null }, 0);
   });
   d.on('disconnected', () => {
     log('pad disconnected; waiting for it to come back');
