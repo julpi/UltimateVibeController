@@ -68,6 +68,7 @@ async function ensureRunning(target, launch) {
 const KEY_CODES = {
   ENTER: 36, RETURN: 36, ESC: 53, ESCAPE: 53, BACKSPACE: 51, BS: 51, DEL: 117, DELETE: 117,
   TAB: 48, UP: 126, DOWN: 125, LEFT: 123, RIGHT: 124, HOME: 115, END: 119, SPACE: 49,
+  PGUP: 116, PAGEUP: 116, PGDN: 121, PAGEDOWN: 121,
 };
 // SendKeys modifier prefixes. ^ stays Control here; Mac-specific remaps belong in src/providers/.
 const MODIFIERS = { '^': 'control down', '+': 'shift down', '%': 'option down', '#': 'command down' };
@@ -93,7 +94,15 @@ function sendKeysToScript(keys) {
         // Mac-only extension: {WAIT 450} pauses, so Claude sees two presses as separate.
         const wait = /^WAIT (\d+)$/i.exec(name);
         if (wait) { lines.push(`delay ${Number(wait[1]) / 1000}`); mods = []; continue; }
-        const code = KEY_CODES[name.toUpperCase()];
+        // SendKeys repeat syntax: {PGDN 30} presses Page Down 30 times.
+        const rep = /^([A-Z]+) (\d+)$/i.exec(name);
+        const code = KEY_CODES[(rep ? rep[1] : name).toUpperCase()];
+        if (rep && code !== undefined) {
+          const times = Math.min(Number(rep[2]), 100);
+          for (let n = 0; n < times; n++) lines.push(mods.length ? `key code ${code} using {${mods.join(', ')}}` : `key code ${code}`);
+          mods = [];
+          continue;
+        }
         stroke = code !== undefined ? `key code ${code}` : `keystroke "${esc(name)}"`;
       }
     } else {

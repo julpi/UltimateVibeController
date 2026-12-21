@@ -11,7 +11,7 @@ const PROJECTS_DIR = path.join(CLAUDE_HOME, 'projects');
 // On macOS, Claude ignores Ctrl+Enter and Esc on tool cards and swallows the first Cmd+Enter
 // after a card appears, so approve sends Cmd+Enter twice, 450 ms apart.
 const SHORTCUTS = IS_MAC
-  ? { approve: '#{ENTER}{WAIT 450}#{ENTER}', reject: '#.', stop: '{ESC}', clear: '#a{BACKSPACE}', dictate: '#d', bottom: '{END}' }
+  ? { approve: '#{ENTER}{WAIT 450}#{ENTER}', reject: '#.', stop: '{ESC}', clear: '#a{BACKSPACE}', dictate: '#d', bottom: '{PGDN 30}' }
   : { approve: '^{ENTER}', reject: '{ESC}', stop: '{ESC}', clear: '^a{BACKSPACE}', dictate: '^d', bottom: '^{END}' };
 
 // Optional per-machine overrides in config.json, e.g. { "claudeShortcuts": { "dictate": "%#d" } },
