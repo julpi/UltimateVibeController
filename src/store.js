@@ -21,14 +21,17 @@ const DEFAULT_CONFIG = {
   remotes: {},            // { "<rdp host name>": { "url": "http://<tailscale ip>:47615", "token": "..." } }
 };
 
-let cfgCache = { mtimeMs: -1, cfg: null };
+// Keyed by more than the modification time: a file renamed over config.json (how editors save)
+// is a new file even when it keeps the old time.
+let cfgCache = { stamp: '', cfg: null };
+const fileStamp = st => `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
 let cfgError = null; // why config.json could not be read, while it cannot (a missing file is fine)
 function loadConfig() {
   try {
     const st = fs.statSync(CONFIG_FILE);
-    if (cfgCache.cfg && cfgCache.mtimeMs === st.mtimeMs) return cfgCache.cfg;
+    if (cfgCache.cfg && cfgCache.stamp === fileStamp(st)) return cfgCache.cfg;
     const cfg = { ...DEFAULT_CONFIG, ...JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) };
-    cfgCache = { mtimeMs: st.mtimeMs, cfg };
+    cfgCache = { stamp: fileStamp(st), cfg };
     cfgError = null;
     return cfg;
   } catch (e) {

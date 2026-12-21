@@ -96,6 +96,16 @@ test('slot: tap jumps, hold hides, on the page shown', () => {
   assert.deepEqual(press('slot', true, k, { sessions }), [['hide', 's1'], ['ok', 1]]);
 });
 
+test('slot: the page offset is the one the press began under', () => {
+  const sessions = Array.from({ length: 14 }, (_, i) => ({ key: `s${i}`, state: 'idle' }));
+  const k = { id: 'key1', index: 0, slot: 0, stride: 6 };
+  // The deck's layout now says 7 per page; the press began under 6.
+  const { d, calls } = fakeDeck({ sessions, page: 1 });
+  d.slotsPerPage = () => 7;
+  ACTIONS['slot.jump'].run(d, k);
+  assert.deepEqual(calls, [['jump', sessions[6], 0]]);
+});
+
 test('slot: holding an empty slot falls through to the jump (which alerts)', () => {
   const k = { id: 'key2', index: 1, slot: 1 };
   assert.deepEqual(press('slot', true, k, { sessions: [] }), [['jump', null, 1]]);

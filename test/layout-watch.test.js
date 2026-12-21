@@ -76,10 +76,26 @@ test('a saved change is picked up, a broken save keeps the last good layout, pro
     await sleep(300);
     assert.equal(repaints, 2);
 
+    // A mistake that changes no control is still reported, once.
+    const n = lines.length;
+    save(JSON.stringify({ layout: { controls: { key14: { single: 'plan', double: 'shipp' }, key16: { single: 'ship' } } } }));
+    assert.ok(await until(() => lines.some(l => /^layout unchanged .*2 problem/.test(l))), lines.join(' | '));
+    assert.ok(lines.slice(n).some(l => /key16: no such control/.test(l)));
+    assert.equal(repaints, 2);
+
+    // A file renamed over config.json with the very same modification time is still a new file.
+    const tmp = `${CONFIG_FILE}.other`;
+    fs.writeFileSync(tmp, JSON.stringify({ layout: { controls: { key10: { single: 'next' } } } }));
+    const before = fs.statSync(CONFIG_FILE);
+    fs.utimesSync(tmp, before.atime, before.mtime);
+    fs.renameSync(tmp, CONFIG_FILE);
+    assert.ok(await until(() => repaints === 3), lines.join(' | '));
+    assert.equal(w.current().controls.key10.face, 'next');
+
     // Other files in the folder do not count.
     fs.writeFileSync(path.join(path.dirname(CONFIG_FILE), 'deck.log'), 'x');
     await sleep(200);
-    assert.equal(repaints, 2);
+    assert.equal(repaints, 3);
   } finally {
     w.stop();
   }

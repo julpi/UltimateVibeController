@@ -903,17 +903,20 @@ const holdCancelMs = G.holdCancelMs;
 
 // A pressed control, as actions see it: its id, its flash index (grid keys only flash), and on a
 // slot key its 0-based slot.
-function pressed(c, b = bind(c.id)) {
+// `stride`: the page offset of the layout the press began under.
+function pressed(c, b = bind(c.id), stride = slotsPerPage()) {
   const index = c.kind === 'round' ? -1 - c.index : c.kind === 'knob' ? 'knob' : c.index;
-  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null };
+  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride };
 }
 
 function wire(d) {
-  const downBinding = new Map(); // control id -> its binding when the press began
+  // control id -> { b, k }: its binding when the press began, and the control as pressed then
+  const downBinding = new Map();
+  const snapshot = c => { const b = bind(c.id); return { b, k: pressed(c, b) }; };
   d.on('down', (kind, index) => {
     const c = C.control(kind, index);
     downAt.set(`${kind}:${index}`, Date.now());
-    if (c) { downBinding.set(c.id, bind(c.id)); holdStart(c.id); }
+    if (c) { downBinding.set(c.id, snapshot(c)); holdStart(c.id); }
   });
   d.on('up', (kind, index) => {
     const id = `${kind}:${index}`;
@@ -922,9 +925,8 @@ function wire(d) {
     const c = C.control(kind, index);
     if (!c) { log(`press on unmapped key ${id}`); return; }
     holdEnd(c.id);
-    const b = downBinding.get(c.id) || bind(c.id);
+    const { b, k } = downBinding.get(c.id) || snapshot(c);
     downBinding.delete(c.id);
-    const k = pressed(c, b);
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${c.row + 1}c${c.col + 1})`;
     log(`press ${where} -> ${b.single || b.face || 'nothing'}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > C.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
     G.release(k, held, { binding: b });
@@ -937,20 +939,22 @@ function wire(d) {
   // The knob's press is a control like the others. Some firmware reports its release and some
   // does not: until a release has been seen, every press counts as a tap straight away; once one
   // has, a press is timed from down to up, so the knob gets a long press too.
-  const knobK = pressed(C.KNOB);
   let knobDownAt = 0;
   let knobReleases = false;
   d.on('knobPress', () => {
     knobDownAt = Date.now();
-    downBinding.set('knob', bind('knob'));
+    const snap = snapshot(C.KNOB);
+    downBinding.set('knob', snap);
     if (knobReleases) holdStart('knob');
-    else G.tap(knobK);
+    else G.tap(snap.k, snap.b);
   });
   d.on('knobRelease', () => {
     if (!knobReleases) { knobReleases = true; log('the knob reports releases'); return; }
     const held = Date.now() - knobDownAt;
     holdEnd('knob');
-    G.release(knobK, held, { dropTaps: false, binding: downBinding.get('knob') });
+    const { b, k } = downBinding.get('knob') || snapshot(C.KNOB);
+    downBinding.delete('knob');
+    G.release(k, held, { dropTaps: false, binding: b });
   });
   d.on('disconnected', () => {
     log('pad disconnected; waiting for it to come back');

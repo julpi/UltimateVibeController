@@ -10,7 +10,8 @@ const path = require('node:path');
 
 function createLayoutWatch({ file, loadConfig, configError, resolve, log = () => {}, repaint = () => {}, debounceMs = 150 }) {
   let last = null;   // the last layout resolved from a readable config
-  let shown = null;  // JSON of the controls last announced, to log only real changes
+  let shown = null;  // JSON of the controls last announced, to repaint only on real changes
+  let reported = '[]'; // JSON of the problems last logged, to log each new set once
   let timer = null;
   let watcher = null;
 
@@ -27,15 +28,18 @@ function createLayoutWatch({ file, loadConfig, configError, resolve, log = () =>
     if (err) { log(`config.json cannot be read (${err}); the last good layout stays`); return false; }
     const r = current();
     const json = JSON.stringify(r.controls);
-    if (json === shown) return false;
+    const problems = JSON.stringify(r.problems);
     const first = shown === null;
+    const changed = json !== shown;
+    if (!changed && problems === reported) return false;
     shown = json;
-    const parts = [first ? 'layout loaded' : 'layout reloaded'];
+    reported = problems;
+    const parts = [first ? 'layout loaded' : changed ? 'layout reloaded' : 'layout unchanged'];
     if (why) parts.push(`(${why})`);
     log(`${parts.join(' ')}${cfg.layout ? '' : ', default'}${r.problems.length ? `, ${r.problems.length} problem(s)` : ''}`);
     for (const p of r.problems) log(`layout: ${p}`);
-    if (!first) repaint();
-    return true;
+    if (changed && !first) repaint();
+    return changed;
   }
 
   function start() {
