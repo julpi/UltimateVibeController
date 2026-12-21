@@ -795,7 +795,10 @@ function onPress(k, heldMs) {
     case 'next': {
       if (launching.has(pid)) { log(`next: ${pid} is still opening`); showAlert(i); break; }
       const list = st.needsMe();
-      if (list.length) jump(list[0], i); else showOk(i);
+      if (list.length) { jump(list[0], i); break; }
+      // Nothing waiting: scroll the chat on screen to the bottom, where the app supports it.
+      if (prov.actions.scrollBottom) { runAction(prov.actions.scrollBottom()); showOk(i); }
+      else showAlert(i);
       break;
     }
     case 'page':
