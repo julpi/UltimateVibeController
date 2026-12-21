@@ -1,0 +1,63 @@
+# This fork
+
+Jules's fork of [DandanITman/UltimateVibeController](https://github.com/DandanITman/UltimateVibeController).
+This file exists only on this fork's `main`; it is never part of a pull request to the original.
+
+## Remotes
+
+| Remote | Points to | Notes |
+|---|---|---|
+| `origin` | `julpi/UltimateVibeController` | this fork; everything is pushed here |
+| `upstream` | `DandanITman/UltimateVibeController` | the original; fetch only, push is disabled |
+
+## Branches
+
+| Branch | Role |
+|---|---|
+| `main` | Integration branch. Always checked out in `~/Sviluppo/personal/UltimateVibeController`, and the deck's login item runs from it. Own features are merged here. |
+| `upstream-main` | Mirror of the original's `main`. Fast-forward only, never commit to it. Tracks `upstream/main`, pushes to `origin`. |
+| `feature/<name>` | One change each. Branch from `upstream-main` if it may be proposed upstream, from `main` if it is personal. |
+
+Do not use GitHub's "Sync fork" button: it would merge the original into the fork's `main` behind your back.
+
+## Make a change
+
+Work in a worktree so the running deck is not touched until the change is done:
+
+```bash
+git worktree add -b feature/<name> ../UltimateVibeController-worktrees/<name> upstream-main   # or main
+cd ../UltimateVibeController-worktrees/<name> && npm install
+# edit, test with `node tools/faces.js --demo` or by stopping the deck and running `npm start`
+git push -u origin feature/<name>
+```
+
+Then, back in the main checkout:
+
+```bash
+git merge --no-ff feature/<name> && git push
+launchctl kickstart -k gui/$(id -u)/com.vibecontroller.deck   # reload the deck
+```
+
+Tear the worktree down with `trash ../UltimateVibeController-worktrees/<name> && git worktree prune` (Trash, never `rm`).
+
+## Take the original's new work
+
+```bash
+git fetch upstream
+git switch upstream-main && git merge --ff-only upstream/main && git push && git switch main
+git log --oneline main..upstream-main     # what is new
+git merge upstream-main && git push       # merge, never rebase: main is published
+launchctl kickstart -k gui/$(id -u)/com.vibecontroller.deck
+```
+
+Rebase only unpublished or PR feature branches onto `upstream-main`, never `main`.
+
+## Propose a change upstream
+
+Open the PR from a `feature/` branch that was cut from `upstream-main`, with `--repo DandanITman/UltimateVibeController --head julpi:feature/<name>`.
+Open: [#4](https://github.com/DandanITman/UltimateVibeController/pull/4) `claudeShortcuts` overrides.
+
+## Local config
+
+`~/Library/Application Support/ClaudeDeck/config.json` holds `{ "claudeShortcuts": { "dictate": "%#d" } }`, because this Mac's Claude app uses Option+Cmd+D for dictation.
+The deck runs on its own Node in `~/Library/Application Support/UltimateVibeController-node/`, the only binary with Accessibility.
