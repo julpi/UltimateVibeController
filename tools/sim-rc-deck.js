@@ -1,0 +1,109 @@
+// Runs the whole deck (src/main.js) with a made-up pad and no key sender, presses keys, and prints
+// what two connected rc sessions and the key sender received. Started by test/rc-deck.test.js.
+const fs = require('node:fs');
+const net = require('node:net');
+const path = require('node:path');
+const cp = require('node:child_process');
+const { EventEmitter } = require('node:events');
+const { PassThrough } = require('node:stream');
+
+const typed = [];   // what would have been typed into the app in front
+let watcher;
+cp.spawn = (cmd, args) => {
+  const p = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill() {}, exitCode: null });
+  p.stdin.on('data', d => typed.push(...String(d).split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(c => c.op !== 'fg')));
+  if (args.some(a => String(a).includes('frontmost'))) watcher = p.stdout;
+  return p;
+};
+cp.execFile = () => new EventEmitter();
+let pad;
+const faces = [];
+class Deck extends EventEmitter {
+  constructor() { super(); pad = this; this.keyCount = 15; this.keyPx = 112; }
+  async open() {}
+  close() {}
+  setKeyImage(i, svg) { faces[i] = svg; }
+}
+for (const m of ['setStripImage', 'setBrightness', 'clearKey', 'clearAll', 'wake', 'sleepPanel', 'shutdown']) Deck.prototype[m] = async () => {};
+require('../src/device').Deck = Deck;
+require('../src/device').isPresent = () => true;
+require('../src/protocol').encodeImage = svg => svg;
+
+const { DECK_DIR } = require('../src/platform');
+const STATE = path.join(DECK_DIR, 'state');
+fs.mkdirSync(STATE, { recursive: true });
+const write = (id, state, event = 'Stop') => fs.writeFileSync(path.join(STATE, `rc_${id}.json`), JSON.stringify({
+  agent: 'claude', key: `rc_${id}`, linked: true, cliSessionId: id, pid: process.pid, cwd: `/w/${id}`, state, event, firstPrompt: `Task ${id}`, model: '', effort: 'high', at: Date.now(),
+}));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const key = async n => { pad.emit('down', 'key', n - 1); await sleep(30); pad.emit('up', 'key', n - 1); await sleep(450); };
+const got = { a: [], b: [] };
+const line = (sock, m) => sock.write(JSON.stringify(m) + '\n');
+function connect(first, on) {
+  const s = net.connect(path.join(DECK_DIR, 'link.sock'));
+  s.on('connect', () => line(s, first));
+  s.on('error', () => {});
+  s.on('data', d => String(d).split('\n').filter(Boolean).forEach(l => on(JSON.parse(l), s)));
+  return s;
+}
+const session = id => connect({ type: 'session', session: id }, (m, s) => {
+  if (m.op === 'hello') return;
+  got[id].push(m.op === 'command' ? `/${m.name} ${m.args || ''}`.trim() : m.op === 'prompt' ? m.text : m.op);
+  line(s, { type: 'ack', session: id, id: m.id, ok: true, model: m.name === 'model' ? m.args : undefined });
+});
+const slotKey = id => faces.findIndex(f => f && f.includes(`>Task ${id}<`)) + 1;
+const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`), 'utf8')).state;
+
+(async () => {
+  write('a', 'stopped');
+  write('b', 'working');
+  require('../src/main');
+  await sleep(300);
+  watcher.write(`apps ${JSON.stringify({ names: [], bundles: [] })}\n`); // Claude Desktop is closed
+  const a = session('a');
+  session('b');
+  await sleep(1800);
+  const out = {};
+  await key(10); // Ship with two sessions and none chosen: goes to neither
+  out.unaimed = [...got.a, ...got.b];
+  typed.length = 0;
+  await key(slotKey('b'));
+  out.ringOnB = faces[slotKey('b') - 1].includes('stroke="#ffffff" stroke-width="3"');
+  await key(10);
+  await key(13);
+  await key(14);
+  pad.emit('up', 'round', 1);
+  await sleep(450);
+  pad.emit('knob', -1);
+  await sleep(1100);
+  pad.emit('up', 'round', 0); // Voice
+  await sleep(450);
+  out.b = [...got.b];
+  // Both wait; Approve must answer b's request.
+  const answers = {};
+  for (const id of ['a', 'b']) {
+    write(id, 'input', 'PermissionRequest');
+    connect({ type: 'permission', session: id, tool: 'Bash', summary: `run ${id}` }, m => { answers[id] = m.behavior; });
+  }
+  await sleep(1800);
+  out.approveFace = faces[7].includes('run b') && !faces[7].includes('run a');
+  await key(8);
+  out.answers = { ...answers };
+  out.states = [state('a'), state('b')];
+  await key(slotKey('a'));
+  await sleep(500);
+  await key(9);
+  out.answersAfter = { ...answers };
+  a.destroy(); // a ends; b is the only one left, and Claude Desktop is closed
+  await sleep(300);
+  await key(10);
+  out.aOnly = got.a;
+  out.bLast = got.b.at(-1);
+  watcher.write(`apps ${JSON.stringify({ names: ['Claude'], bundles: ['com.anthropic.claudefordesktop'] })}\n`);
+  await sleep(300);
+  out.typedWhileAimed = typed.length;
+  const n = got.b.length;
+  await key(10); // Claude Desktop is open again: Ship is typed there, as before
+  out.desktop = { typed: typed.length > 0, b: got.b.length - n };
+  process.stdout.write(`RESULT ${JSON.stringify(out)}\n`, () => process.exit(0));
+})();

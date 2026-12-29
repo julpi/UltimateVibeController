@@ -42,7 +42,11 @@ async function listen($) {
     while ((i = buf.indexOf('\n')) !== -1) {
       const line = buf.slice(0, i);
       buf = buf.slice(i + 1);
-      if (line === '{"op":"hello"}') { linked = true; continue; }
+      if (line === '{"op":"hello"}') {
+        linked = true;
+        void $.session.model().then(model => tell($, { type: 'ack', session, model })).catch(() => {});
+        continue;
+      }
       if (line.trim()) void handle($, line).catch(() => {});
     }
   }
