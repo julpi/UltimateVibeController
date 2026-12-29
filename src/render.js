@@ -429,17 +429,17 @@ function stripFace(action, data = {}) {
 // ---------- strip widgets ----------
 // A widget covers one, two or three of the strip's screens. The screens are separate, with the
 // case between them, so a wide widget is drawn as one picture as wide as the screens and the gaps
-// together, and cut up: a line crossing a gap goes on where it should, and text stays on one
-// screen. The gap follows fireworks.js: 54 units of the key grid, at the strip's scale.
+// together, and cut up; whatever has to be read stays on one screen. The gap follows fireworks.js: 54 units of the key grid, at the strip's scale.
 const STRIP_GAP = 65;
 const cellX = i => i * (U + STRIP_GAP);
+const levelsOf = d => (Array.isArray(d.efforts) && d.efforts.length ? d.efforts : EFFORTS);
 
 // What a widget says, whatever its width: a caption, a value, the colour of both, and for the
 // widest a line of detail.
 function readout(face, d) {
   const accent = d.providerAccent || '#c7c9d1';
   switch (face) {
-    case 'effort': return { caption: 'EFFORT', value: d.level || '?', color: d.pending ? COLORS.input : accent };
+    case 'effort': return { caption: 'EFFORT', value: d.level || '?', color: effortColor(d.level, levelsOf(d)) };
     case 'voice': return { caption: 'VOICE', value: d.listening ? 'LISTENING' : d.opening ? 'OPENING' : 'ready', color: d.listening ? COLORS.error : d.opening ? COLORS.input : '#38bdf8' };
     case 'stop': return { caption: 'STOP', value: d.working ? `${d.working} working` : 'idle', color: COLORS.error };
     case 'model': return { caption: 'MODEL', value: d.model || '?', color: d.modelPending ? COLORS.input : accent };
@@ -499,17 +499,18 @@ function stripWidget(face, data = {}, span = 1) {
       inner += captionText(72, 40, r.caption) + valueText(72, 96, r.value, r.color);
     } else {
       inner += icon(WIDGET_ICONS[face], cellX(0) + 40, 22, 64, r.color, 2.1) + captionText(mid(0), 112, r.caption);
-      inner += valueText(mid(1), 82, r.value, '#fff');
-      if (span === 3) {
+      inner += valueText(mid(1), face === 'effort' && span === 2 ? 70 : 82, r.value, face === 'effort' ? r.color : '#fff');
+      if (span === 3 && face !== 'effort') {
         inner += r.detail
           ? wrap(r.detail, 11, 3).map((l, i, all) => `<text x="${mid(2)}" y="${78 + (i - (all.length - 1) / 2) * 24}" text-anchor="middle" font-size="20" font-weight="600" fill="#c7c9d1">${esc(l)}</text>`).join('')
           : captionText(mid(2), 80, data.providerLabel || '', data.providerAccent);
       }
       if (face === 'effort') {
-        // The level as one line along the whole widget, across the gaps.
-        const list = Array.isArray(data.efforts) && data.efforts.length ? data.efforts : EFFORTS;
-        const part = (Math.max(0, list.indexOf(data.level)) + 1) / list.length;
-        inner += `<rect x="14" y="124" width="${width - 28}" height="10" rx="5" fill="#2c2e35"/><rect x="14" y="124" width="${Math.round((width - 28) * part)}" height="10" rx="5" fill="${r.color}"/>`;
+        // The level bars of the small screen, all on the last one: spread along the widget, the
+        // current level could fall into a gap.
+        const list = levelsOf(data);
+        const many = list.length > 5;
+        inner += `<g transform="translate(${cellX(span - 1)} 0)">${effortBars(list, data.level, data.pending, { baseline: span === 3 ? 92 : 128, w: many ? 14 : 16, gap: many ? 4 : 6 })}</g>`;
       }
     }
   }

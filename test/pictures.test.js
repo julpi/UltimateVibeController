@@ -106,3 +106,11 @@ test('every strip widget draws one picture per screen it covers', () => {
 test('the three widgets of the default layout look as they did', () => {
   for (const face of ['voice', 'stop', 'effort']) assert.deepEqual(R.stripWidget(face, { level: 'high' }), [R.stripFace(face, { level: 'high' })]);
 });
+
+test('a wide effort widget uses the effort colour scale, hollow while the pick is pending', () => {
+  const wide = pending => R.stripWidget('effort', { level: 'xhigh', pending, efforts: R.EFFORTS, providerAccent: '#123456' }, 3).join('');
+  const red = R.effortColor('xhigh', R.EFFORTS);
+  assert.ok(wide(false).includes(`fill="${red}"`));
+  assert.ok(!wide(false).includes('fill-opacity="0.25"'));
+  assert.ok(wide(true).includes(`fill-opacity="0.25" stroke="${red}"`));
+});
