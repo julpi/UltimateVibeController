@@ -18,7 +18,7 @@ const { HOLD_MS } = require('./controls');
 const applies = b => b.single === 'voice.toggle' && (!b.long || b.long === 'voice.send-slow');
 
 // deps:
-//   gestures          createGestures()'s counting(id) and release(k, held, opts)
+//   gestures          createGestures()'s counting(id), pause(id), forget(id) and release(k, held, opts)
 //   voice.listening() whether the app on screen is taking dictation
 //   voice.start(k)    starts it; returns what finish and cancel need, or null if it could not
 //   voice.finish(s)   stops it and sends the message
@@ -34,6 +34,7 @@ function createPushToTalk({ gestures, voice, log = () => {} }) {
     if (gestures.counting(k.id)) {
       // One more tap in a quick run. A run that began by sending is not ours.
       if (!t) return false;
+      if (b.double || b.triple) gestures.pause(k.id);
     } else {
       last.delete(k.id);
       if (voice.listening()) return false;
@@ -72,7 +73,7 @@ function createPushToTalk({ gestures, voice, log = () => {} }) {
 
   // The pad went away: a button still down will never report its release.
   function drop() {
-    for (const t of down.values()) end(t, 'cancel');
+    for (const [id, t] of down) { end(t, 'cancel'); gestures.forget(id); }
     down.clear();
     last.clear();
   }

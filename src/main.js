@@ -89,7 +89,7 @@ function sender() {
       if (line.startsWith('fg ')) {
         try { fgInfo = JSON.parse(line.slice(3)); } catch {}
         checkActiveTarget();
-      } else if (line && !line.startsWith('ok ')) {
+      } else if (line && (!line.startsWith('ok ') || line.startsWith('ok call '))) {
         log(`helper: ${line}`);
       }
     }

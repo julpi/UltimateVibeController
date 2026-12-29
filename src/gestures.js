@@ -93,7 +93,13 @@ function createGestures({ loadConfig, bindings, run, log = () => {}, where = () 
   // Whether a control's run of taps is still open: one more tap now would join it.
   const counting = id => taps.has(id);
 
-  return { hasHold, counting, fire, tap, release, holdCancelMs, tapWindow };
+  // A button went down again while its run is open: the run waits for that press to end, so a second
+  // tap counts by when it began, not by when it was let go. release() or forget() must follow.
+  const pause = id => { clearTimeout((taps.get(id) || {}).timer); };
+  // Drops a run without running anything.
+  const forget = id => { pause(id); taps.delete(id); };
+
+  return { hasHold, counting, pause, forget, fire, tap, release, holdCancelMs, tapWindow };
 }
 
 module.exports = { createGestures, tapGesture, TAP_NAMES };

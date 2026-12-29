@@ -190,7 +190,8 @@ async function handle(cmd) {
         execFile('osascript', ['-l', 'JavaScript', path.join(__dirname, 'call-button-mac.jxa'), 'press'], { timeout: 15000 },
           (err, stdout, stderr) => resolve(err ? `err ${(stderr || err.message).trim()}` : stdout.trim()));
       });
-      return out || 'err the call button script said nothing';
+      // "ok call start ..." or "ok call end ...", which the deck logs.
+      return out.startsWith('ok ') ? `ok call ${out.slice(3)}` : out || 'err the call button script said nothing';
     }
     case 'type': {
       const body = [`keystroke "${esc(cmd.text)}"`];

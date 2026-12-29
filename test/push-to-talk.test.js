@@ -205,3 +205,32 @@ test('default double: a hold is still push-to-talk', () => {
   wait(1000);
   assert.deepEqual(did, ['start', 'send claude']);
 });
+
+test('default double: the second tap counts by when it goes down', () => {
+  b = resolve({}).controls.round1;
+  press(100);
+  wait(300);
+  press(200); // down inside the 350 ms window, up after it
+  wait(1000);
+  assert.deepEqual(did, ['start', 'cancel claude', 'voice.call']);
+});
+
+test('default double: a tap then a hold sends once and starts no call', () => {
+  b = resolve({}).controls.round1;
+  press(100);
+  wait(200);
+  press(2000);
+  wait(1000);
+  assert.deepEqual(did, ['start', 'send claude']);
+});
+
+test('the pad going away mid-double leaves no open run behind', () => {
+  b = resolve({}).controls.round1;
+  press(100);
+  wait(100);
+  down();
+  T.drop();
+  assert.equal(T.G.counting('round1'), false);
+  press(100);
+  assert.deepEqual(did, ['start', 'cancel claude', 'start']);
+});
