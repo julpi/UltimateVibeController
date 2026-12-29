@@ -62,7 +62,7 @@ The same, with each app's keystrokes (regenerate the picture with `node tools/ch
 | **Project** | Next of your 5 recent projects | Back to all projects |
 | **Model** | Cycle models (Claude / Codex) or open model selector (Antigravity: `Ctrl+/`) | Back to default model |
 | **Plan** | Types `/plan` | `/code-review` (Claude), `/review` (Codex), `/boost` (Antigravity) |
-| **Page** | Slots 1-6 / 7-12 | Cycle auto → Claude → Codex → Antigravity → remote PCs (only apps that are running) |
+| **Page** | Next page of sessions (1-6, 7-12) | Cycle auto → Claude → Codex → Antigravity → remote PCs (only apps that are running) |
 | **Voice** (round) | Tap to start talking, tap again to send (Claude: `Ctrl+D`, Codex: `Ctrl+Shift+D`, Antigravity: `Ctrl+M`). Tap twice for a [voice call](#voice-calls) (Claude on macOS) | Push-to-talk: talk while it is down, let go to send. While already listening: send, with extra time to finish |
 | **Stop** (round) | Halt the agent (Claude: `Esc`, Codex: double `Esc`, Antigravity: `Ctrl+D`) | |
 | **Knob** | Turn: reasoning low → max (Claude/Codex), applied once the knob rests (`effortApplyMs`). Same colours in every app: grey, green, amber, red, and purple for the model's top level; hollow bars mean not applied yet · Press: nothing for now | |
@@ -371,11 +371,14 @@ The deck picks up a saved change at once; no restart.
 {
   "layout": {
     "version": 1,
+    "pages": 3,
     "controls": {
       "key7":  { "face": "approve", "single": "approve" },
       "key8":  { "face": "new", "single": "new" },
+      "key10": { "single": "ship", "image": "icons/rocket.png" },
       "key14": { "face": "plan", "single": "plan", "double": "ship", "long": "code-review" },
-      "knob":  { "triple": "fireworks", "double": "next", "left": "effort.down", "right": "effort.up" }
+      "knob":  { "triple": "fireworks", "double": "next", "left": "effort.down", "right": "effort.up" },
+      "strip2": { "face": "effort", "span": 2 }
     }
   }
 }
@@ -383,27 +386,93 @@ The deck picks up a saved change at once; no restart.
 
 - **Controls**: `key1` ... `key15` (3 columns x 5 rows, top-left first, left to right),
   `round1` and `round2` (the round buttons), `knob`, and `strip1` ... `strip3` (the small screens
-  above: a face only; `strip1` sits above `round1`, `strip2` above `round2`, `strip3` above the
-  knob, and each shows the hold mark and greying of the control below it).
+  above: a face and a width; `strip1` sits above `round1`, `strip2` above `round2`, `strip3` above
+  the knob).
 - **Gestures**: `single`, `double`, `triple`, `long` (held past 0.7 s, let go before
   `holdCancelMs`), and for the knob also `left` and `right` (one per detent). Each takes an action
-  name (the list is in [`src/actions.js`](src/actions.js)); `null` or a missing gesture does
+  name from the [table below](#actions); `null` or a missing gesture does
   nothing. A tap count with no binding falls back to the nearest bound one below it (a triple on a
   key with only a double is a double), and taps beyond a key's highest count are absorbed. A long
   press never becomes a tap. A key acts as soon as it reaches its highest bound count (single-only
   keys at once); taps count while they come within `tapWindowMs` (350 ms) of each other.
 - **`face`**: what the key shows: `slot`, `new`, `approve`, `reject`, `ship`, `plan`, `voice`,
-  `stop`, `model`, `effort`, `next`, `page`, `project` or `blank` (strips: `voice`, `stop`,
-  `effort`, `blank`). Left out, it is the face of the key's single action. The hold mark appears
-  when `long` is bound; greying out follows the single action.
-- **`slot`**: the session slot (1, 2, ...) a `slot` face shows and the slot actions act on. Page 2
-  adds the highest slot number any control reaches on page 1 (6 by default); the Page key shows
-  the ranges. Sessions only take slots a key shows (up to `slotCount`); the rest count as
-  overflow on the Page key. A `slot` on a control that neither shows nor acts on a slot is ignored.
+  `stop`, `model`, `effort`, `next`, `page`, `project` or `blank`. Left out, it is the face of the
+  key's single action. The hold mark appears when `long` is bound; greying out follows the single
+  action.
+- **`slot`**: which session of the page a `slot` face shows and the slot actions act on (1, 2, ...).
+  A page holds as many sessions as the layout uses slot numbers, and they are counted without
+  gaps: with slots 1, 2 and 4, slot 4 shows the third session. Two keys showing the same slot are
+  a mistake: the first in key order keeps it, the later one is turned off.
+- **`pages`**: how many pages of sessions there are, 1 to 10 (2 by default). Six session keys on
+  10 pages reach 60 sessions. `page.toggle` and `page.prev` turn the page and skip empty pages
+  past the second; without either on some control there is one page. Sessions that fit nowhere
+  count as overflow on the Page key.
+- **Strip widgets**: each strip screen's `face` is one of `effort`, `voice`, `stop`, `model`,
+  `next` (how many sessions need you), `project`, `page`, `sessions` (a dot per session, in its
+  state's colour) or `blank`, whatever the control below it does. `"span": 2` or `3` makes a widget
+  cover the screens to its right as well: `strip1` with 3 fills the strip, `strip1` or `strip2`
+  with 2 leaves one screen for another widget. A widget that names what a control below it does
+  also shows that control's hold mark and greying.
+- **`image`, `icon`, `label`** (keys only): your own picture, symbol and name. Paths start at the
+  folder `config.json` is in; PNG, JPEG or SVG, up to 2 MB. On a key with a fixed face (New,
+  Ship, a `blank` key, ...) an `image` fills the key, with the key's name on a dark band; `label`
+  changes the name, and `"label": ""` leaves the picture alone. An `icon` replaces only the symbol
+  on the standard cap. On a live face (`slot`, `model`, `effort`, `next`, `page`, `project`) an
+  `image` sits dimmed behind it, and `icon` and `label` are ignored. A saved change to a picture
+  shows at once; one that is missing, too large or unreadable is logged, and the key shows its
+  normal face.
 - **`null`** for a control leaves it dark and doing nothing.
-- **Mistakes never stop the deck**: an unknown control, action or face, or a missing slot number,
-  is logged in `deck.log` by name and only that part is dropped. While `config.json` is not valid
-  JSON (half saved, a stray comma), the last layout that was stays in force.
+- **Mistakes never stop the deck**: a control with an unknown action or face, or a missing slot
+  number, is turned off and named in `deck.log`; the rest of the layout applies. When `config.json`
+  is not valid JSON, or `layout` is not an object, the default layout is used until it is fixed,
+  and on macOS the menu bar icon turns red, with the reason in its menu.
+
+#### Actions
+
+The old names from the `gestures` setting, such as `model` or `page`, still work as their tap.
+
+| Action | What it does | Face |
+|---|---|---|
+| `slot.jump` | Jump to the session in this slot. Needs `slot`. | slot |
+| `slot.hide` | Hide the session in this slot until it does something new. Needs `slot`. | slot |
+| `new` | New session, in the chosen project's folder; opens the app if it is closed. | new |
+| `approve` | Approve the open card. | approve |
+| `reject` | Deny the open card. | reject |
+| `composer.clear` | Clear the message box. | reject |
+| `stop` | Stop the agent. | stop |
+| `ship` | Type "push" and send it. | ship |
+| `plan` | Type /plan and send it. | plan |
+| `code-review` | Type /code-review and send it. | plan |
+| `voice.toggle` | Tap to start dictation and tap again to send it, or hold to talk and let go to send. | voice |
+| `voice.send-slow` | Like Voice, but waits longer before sending, for a long prompt's text to land. | voice |
+| `voice.call` | Start the Claude app's spoken conversation (Talk to Claude) in the session on screen; again to end it. macOS only. | voice |
+| `voice.hold` | As a long press on a key or round button: dictate while it is down, let go to send. On any other gesture, or on the knob, it is the same as Voice. | voice |
+| `model.next` | Next model. | model |
+| `model.default` | Back to the app's default model. | model |
+| `next` | Jump to the session that has waited longest on you, then scroll to the bottom. | next |
+| `project.next` | Next recent project: New opens there, and the slots show only its sessions. | project |
+| `project.all` | Back to every project. | project |
+| `page.toggle` | Next page of sessions; after the last one, back to the first. | page |
+| `page.prev` | Previous page of sessions; before the first one, the last. | page |
+| `app.cycle` | Which app and PC the deck drives: auto (the app in front), each app, each remote PC. | page |
+| `effort.down` | One reasoning level down; applied once the knob rests. | effort |
+| `effort.up` | One reasoning level up; applied once the knob rests. | effort |
+| `effort.apply` | Apply the level picked with the knob now, without waiting. | effort |
+| `fireworks` | Fireworks across the pad for 15 seconds. | blank |
+| `none` | Does nothing. | blank |
+
+For editors, the deck writes two files next to `config.json` at every start, built from the same
+code that reads the layout:
+
+- **`actions.json`**: every action by name, with its label, one-line description, the face it
+  brings, and whether it needs a `slot`; every control, with the gestures, faces and widths it
+  takes; and the default layout.
+- **`layout.schema.json`**: a JSON Schema (2020-12) of the `layout` section. Point an editor at
+  it for completion and checking. It refuses what the deck would report as a mistake (an unknown
+  control, action or face, a gesture a control does not take); a few cross-field rules, such as a
+  `slot` face needing a `slot` number, are only checked by the deck.
+
+An editor should rewrite only the `layout` key of `config.json` and keep every other key as it is.
 
 ## Troubleshooting
 
@@ -466,9 +535,11 @@ protocol.js     the byte layouts. The only file that knows the wire format.
 controls.js     the physical pad: keys, round buttons, knob, strip screens
 default-layout.json  which action each control runs, and what each key shows
 layout.js       resolves the layout in force
+editor-files.js writes actions.json and layout.schema.json for layout editors
 actions.js      everything the deck can do, by name
 gestures.js     single, double, triple and long press
 providers/      Claude, Codex, and Antigravity session readers, links, models, keystroke maps
+pictures.js     your own pictures on keys, loaded once and watched
 render.js       draws each key as SVG, rasterises to JPEG
 store.js        builds the session list from a provider snapshot (sticky slots, projects)
 main.js         the app: front-app switching, key handling, drawing loop, actions

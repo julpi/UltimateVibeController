@@ -53,6 +53,7 @@ function fakeDeck(opts = {}) {
     page: () => page,
     setPage: n => { page = n; calls.push(['setPage', n]); },
     slotsPerPage: () => 6,
+    pageCount: () => opts.pages || 2,
     repaintAll: rec('repaintAll'),
     cycleMode: rec('cycleMode'),
     voice: rec('voice'),
@@ -163,6 +164,19 @@ test('page: tap flips the page, hold cycles the app', () => {
   assert.deepEqual(press('page', false, K), [['setPage', 1], ['repaintAll'], ['ok', 13]]);
   assert.deepEqual(press('page', false, K, { page: 1 }), [['setPage', 0], ['repaintAll'], ['ok', 13]]);
   assert.deepEqual(press('page', true, K), [['cycleMode'], ['repaintAll'], ['ok', 13]]);
+});
+
+test('page: goes round every page, both ways, and steps back in from past the end', () => {
+  const to = (name, page, pages) => {
+    const { d, calls } = fakeDeck({ page, pages });
+    ACTIONS[name].run(d, K);
+    return calls[0][1];
+  };
+  assert.deepEqual([0, 1, 2, 3].map(p => to('page.toggle', p, 4)), [1, 2, 3, 0]);
+  assert.deepEqual([0, 1, 2, 3].map(p => to('page.prev', p, 4)), [3, 0, 1, 2]);
+  assert.equal(to('page.toggle', 7, 3), 0);
+  assert.equal(to('page.prev', 7, 3), 1);
+  assert.equal(to('page.toggle', 0, 1), 0);
 });
 
 test('project: tap cycles, hold clears, both back to page 1', () => {

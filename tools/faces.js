@@ -9,9 +9,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const R = require('../src/render');
 const C = require('../src/controls');
-const { resolve } = require('../src/layout');
-const { loadConfig } = require('../src/store');
+const { resolve, LIVE_FACES } = require('../src/layout');
+const { createPictures } = require('../src/pictures');
+const { loadConfig, DECK_DIR } = require('../src/store');
 const LAYOUT = resolve(loadConfig());
+for (const p of LAYOUT.problems) console.log(`layout: ${p}`);
+const pictures = createPictures({ dir: DECK_DIR, log: m => console.log(m) });
+pictures.use(LAYOUT.controls);
+pictures.stop();
 const { Store, snapshot } = require('../src/store');
 const { getProvider } = require('../src/providers');
 
@@ -64,16 +69,19 @@ const model = (st.focused && st.focused.model) || (prov.id === 'codex' ? 'gpt-5.
 const effort = (st.focused && st.focused.effort) || prov.defaultEffort || 'high';
 const efforts = prov.effortsFor(model);
 
+const NAMES = { new: 'New', approve: 'Approve', reject: 'Reject', ship: 'Ship', plan: 'Plan', voice: 'Voice', stop: 'Stop' };
 function faceFor(b) {
+  const image = pictures.get('image', b.image);
+  if (LIVE_FACES.includes(b.face)) return image ? R.behindFace(liveFace(b), image) : liveFace(b);
+  const label = b.label ?? NAMES[b.face] ?? '';
+  if (image) return R.pictureFace(image, label, { name: b.face });
+  const symbol = pictures.get('icon', b.icon);
+  return b.face === 'blank' && !symbol && !label ? R.frame('') : R.commandFace(b.face, label, { symbol });
+}
+
+function liveFace(b) {
   switch (b.face) {
     case 'slot': return R.slotFace(st.slot(b.slot - 1), tick);
-    case 'new': return R.commandFace('new', 'New');
-    case 'approve': return R.commandFace('approve', 'Approve');
-    case 'reject': return R.commandFace('reject', 'Reject');
-    case 'ship': return R.commandFace('ship', 'Ship');
-    case 'plan': return R.commandFace('plan', 'Plan');
-    case 'voice': return R.commandFace('voice', 'Voice');
-    case 'stop': return R.commandFace('stop', 'Stop');
     case 'model': return R.modelFace(model, false, prov);
     case 'effort': return R.effortFace(effort, false, tick, efforts);
     case 'next': {
@@ -106,16 +114,20 @@ const rows = Array.from({ length: C.ROWS }, (_, r) =>
     return `<div class="key">${img(faceFor(b))}<span>${b.single || b.face || 'blank'}${b.face === 'slot' ? ` ${b.slot}` : ''}</span></div>`;
   }).join('')}</div>`).join('\n');
 
-const stripFace = face => {
-  if (face === 'effort') return R.stripFace('effort', { level: effort, pending: false, efforts, providerAccent: prov.accent });
-  if (face === 'voice') return R.stripFace('voice', { listening: false, tick, providerAccent: prov.accent });
-  if (face === 'blank' || !face) return R.frame('');
-  return R.stripFace(face, { providerAccent: prov.accent });
+const waiting = st.needsMe().filter(Boolean);
+const stripData = {
+  tick, efforts, level: effort, providerAccent: prov.accent, providerLabel: prov.label,
+  model: (prov.modelLabel || R.modelLabel)(model), project: st.projectName(),
+  waiting: waiting.length, waitingError: waiting.some(s => s.state === 'error'), waitingTitle: waiting.length ? waiting[0].title : '',
+  page: 0, pages: Math.max(1, Math.ceil(st.slots.filter(Boolean).length / (LAYOUT.slotsPerPage || 1))), overflow: st.overflow,
+  sessions: st.slots.map((_, i) => (st.slot(i) || {}).state || null),
+  working: st.slots.filter((_, i) => (st.slot(i) || {}).state === 'working').length,
 };
 const strip = `<div class="row strip">` +
   C.STRIPS.map(s => {
-    const face = (LAYOUT.controls[s.id] || {}).face;
-    return `<div class="key">${img(stripFace(face))}<span>${face || 'blank'} (${s.id})</span></div>`;
+    const { face, span, covered } = LAYOUT.controls[s.id];
+    return covered ? '' : R.stripWidget(face, stripData, span).map((svg, n) =>
+      `<div class="key">${img(svg)}<span>${n ? '' : `${face} (${s.id})`}</span></div>`).join('');
   }).join('') +
   `</div>`;
 

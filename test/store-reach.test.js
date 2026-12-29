@@ -32,7 +32,7 @@ test('two slot keys fewer: eight slots, the rest is overflow', () => {
   assert.deepEqual(r.reach, [0, 1, 2, 3, 4, 5, 6, 7]);
   const st = store(r.reach);
   st.apply(snap(12));
-  assert.deepEqual(st.slots.slice(8), [null, null, null, null]);
+  assert.equal(st.slots.length, 8);
   assert.equal(st.overflow, 4);
 });
 
@@ -42,17 +42,25 @@ test('a session parked in a slot no key shows moves to one that does', () => {
   assert.equal(st.slots[11], 'h11');
   st.reach = () => [0, 1, 2, 3, 6, 7, 8, 9];
   st.apply(snap(12));
-  assert.equal(st.slots[11], null);
+  assert.equal(st.slots.length, 10);
   assert.equal(st.slots.filter(Boolean).length, 8);
   assert.equal(st.overflow, 4);
 });
 
-test('slotCount still caps the slots', () => {
-  const r = resolve({ layout: { controls: { key7: { face: 'slot', slot: 7 } } } });
-  assert.equal(r.slotsPerPage, 7);
-  const st = store(r.reach);
-  st.apply(snap(20));
+test('ten pages of five hold fifty sessions, and shrinking keeps the first pages full', () => {
+  const r = resolve({ layout: { pages: 10, controls: { key6: null } } });
+  let { reach } = r;
+  const st = store(null);
+  st.reach = () => reach;
+  st.apply(snap(60));
+  assert.equal(st.slots.filter(Boolean).length, 50);
+  assert.equal(st.overflow, 10);
+  reach = resolve({}).reach;
+  st.apply(snap(60));
   assert.equal(st.slots.length, 12);
   assert.equal(st.slots.filter(Boolean).length, 12);
-  assert.equal(st.overflow, 8);
+  reach = [];
+  st.apply(snap(3));
+  assert.deepEqual(st.slots, []);
+  assert.equal(st.overflow, 3);
 });
