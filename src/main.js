@@ -567,6 +567,7 @@ async function refreshAndDraw() {
   try {
     syncRemotes();
     layoutWatch.poke();
+    pictures.poke();
     await active().refresh();
     rememberLastUsed();
   } catch (e) { log(`refresh: ${e.stack || e}`); }

@@ -59,12 +59,13 @@ function createLayoutWatch({ file, loadConfig, configError, resolve, stamp = nul
   // folder whatever file it names, since macOS can report a rename under the temporary name only,
   // and by the deck's own refresh, in case an event never comes.
   function poke() {
-    if (!stamp || seen === null || stamp() === seen) return;
+    // A check already on its way is left alone, or frequent pokes would keep putting it off.
+    if (timer || !stamp || seen === null || stamp() === seen) return;
     schedule();
   }
   function schedule() {
     clearTimeout(timer);
-    timer = setTimeout(() => check(`${path.basename(file)} changed`), debounceMs);
+    timer = setTimeout(() => { timer = null; check(`${path.basename(file)} changed`); }, debounceMs);
   }
 
   // A watch that fails to start or breaks later is tried again after retryMs, and the config is
@@ -99,6 +100,7 @@ function createLayoutWatch({ file, loadConfig, configError, resolve, stamp = nul
   function stop() {
     stopped = true;
     clearTimeout(timer);
+    timer = null;
     clearTimeout(retry);
     if (watcher) watcher.close();
     watcher = null;
