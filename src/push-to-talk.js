@@ -12,23 +12,43 @@
 // missing. Any other long press ("none" included) turns it off: Voice then acts on release. The
 // knob always does, because some firmware never reports its release.
 //
+// A long press of voice.hold is push-to-talk on a control whose single press is something else, such
+// as a voice call. There a press may still be a tap, so dictation starts only once the button has
+// been down for voiceHoldStartMs; let go before the hold time, it is stopped unsent and the press
+// is a tap after all. Held while dictation is already on, letting go sends that.
+//
 // Kept apart from main.js so it can be tested without a pad: everything it touches comes in.
 const { HOLD_MS } = require('./controls');
 
-const applies = b => b.single === 'voice.toggle' && (!b.long || b.long === 'voice.send-slow');
+const applies = b => b.single === 'voice.toggle' && (!b.long || b.long === 'voice.send-slow' || b.long === 'voice.hold');
+const holds = b => b.long === 'voice.hold' && !applies(b);
 
 // deps:
 //   gestures          createGestures()'s counting(id), pause(id), forget(id) and release(k, held, opts)
 //   voice.listening() whether the app on screen is taking dictation
+//   voice.current()   what finish needs for a dictation already on
 //   voice.start(k)    starts it; returns what finish and cancel need, or null if it could not
 //   voice.finish(s)   stops it and sends the message
 //   voice.cancel(s)   stops it without sending
-function createPushToTalk({ gestures, voice, log = () => {} }) {
+//   startMs()         how long a voice.hold button is down before dictation starts
+function createPushToTalk({ gestures, voice, startMs = () => 250, log = () => {} }) {
   const down = new Map(); // control id -> the talk its current press belongs to
   const last = new Map(); // control id -> the talk its run of taps belongs to
 
+  const waits = new Map(); // control id -> a voice.hold press: { timer, session, joined }
+
   // A control went down. True: this press is push-to-talk's, and its release must come here.
   function press(k, b) {
+    if (holds(b)) {
+      const w = { timer: null, session: null, joined: false };
+      w.timer = setTimeout(() => {
+        w.joined = voice.listening();
+        w.session = w.joined ? voice.current() : voice.start(k);
+      }, Math.min(startMs(), HOLD_MS));
+      if (gestures.counting(k.id)) gestures.pause(k.id);
+      waits.set(k.id, w);
+      return true;
+    }
     if (!applies(b)) return false;
     let t = last.get(k.id);
     if (gestures.counting(k.id)) {
@@ -53,6 +73,20 @@ function createPushToTalk({ gestures, voice, log = () => {} }) {
 
   // A control was let go after `held` ms. True: handled here.
   function release(k, b, held) {
+    const w = waits.get(k.id);
+    if (w) {
+      waits.delete(k.id);
+      clearTimeout(w.timer);
+      if (held > HOLD_MS) {
+        log(`push-to-talk: ${k.id} released after ${held}ms`);
+        gestures.forget(k.id);
+        if (w.session) voice.finish(w.session);
+      } else {
+        if (w.session && !w.joined) voice.cancel(w.session);
+        gestures.release(k, held, { binding: b });
+      }
+      return true;
+    }
     const t = down.get(k.id);
     if (!t) return false;
     down.delete(k.id);
@@ -74,6 +108,12 @@ function createPushToTalk({ gestures, voice, log = () => {} }) {
   // The pad went away: a button still down will never report its release.
   function drop() {
     for (const [id, t] of down) { end(t, 'cancel'); gestures.forget(id); }
+    for (const [id, w] of waits) {
+      clearTimeout(w.timer);
+      if (w.session && !w.joined) voice.cancel(w.session);
+      gestures.forget(id);
+    }
+    waits.clear();
     down.clear();
     last.clear();
   }

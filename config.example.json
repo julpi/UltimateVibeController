@@ -9,7 +9,6 @@
   "windowHours": 12,
   "projectDays": 7,
   "projectCount": 5,
-  "slotCount": 12,
   "blockedState": "input",
   "workingFallbackSec": 20,
 
@@ -20,10 +19,12 @@
   "effortApplyMs": 700,
   "voiceSendMs": 1000,
   "voiceHoldSendMs": 2500,
+  "voiceHoldStartMs": 250,
   "menubar": true,
 
   "layout": {
     "version": 1,
+    "pages": 2,
     "controls": {
       "key1":   { "face": "slot", "slot": 1, "single": "slot.jump", "long": "slot.hide" },
       "key2":   { "face": "slot", "slot": 2, "single": "slot.jump", "long": "slot.hide" },

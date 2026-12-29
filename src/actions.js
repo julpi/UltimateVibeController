@@ -97,7 +97,11 @@ const ACTIONS = {
   },
   'voice.call': {
     label: 'Voice call', description: "Start the Claude app's spoken conversation (Talk to Claude) in the session on screen; again to end it. macOS only.", face: 'voice',
-    run: (d, k) => d.voiceCall(k.index),
+    run: (d, k) => d.voiceCall(k.index, k.id),
+  },
+  'voice.hold': {
+    label: 'Hold to talk', description: 'As a long press on a key or round button: dictate while it is down, let go to send. On any other gesture, or on the knob, it is the same as Voice.', face: 'voice',
+    run: (d, k) => d.voice(k.index, false),
   },
   'model.next': {
     label: 'Model', description: 'Next model.', face: 'model',
@@ -134,12 +138,12 @@ const ACTIONS = {
     run: (d, k) => project(d, k, st => st.clearProject()),
   },
   'page.toggle': {
-    label: 'Page', description: 'Slots 1-6 or 7-12.', face: 'page',
-    run(d, k) {
-      d.setPage(d.page() ? 0 : 1);
-      d.repaintAll();
-      d.ok(k.index);
-    },
+    label: 'Page', description: 'Next page of sessions; after the last one, back to the first.', face: 'page',
+    run: (d, k) => turnPage(d, k, 1),
+  },
+  'page.prev': {
+    label: 'Previous page', description: 'Previous page of sessions; before the first one, the last.', face: 'page',
+    run: (d, k) => turnPage(d, k, -1),
   },
   'app.cycle': {
     label: 'App', description: 'Which app and PC the deck drives: auto (the app in front), each app, each remote PC.', face: 'page',
@@ -174,6 +178,14 @@ const ACTIONS = {
     run: () => {},
   },
 };
+
+function turnPage(d, k, step) {
+  const n = d.pageCount();
+  // The page shown can lie past the end once its sessions are gone: step from the last one then.
+  d.setPage((Math.min(d.page(), n - 1) + step + n) % n);
+  d.repaintAll();
+  d.ok(k.index);
+}
 
 function project(d, k, change) {
   const st = d.store();

@@ -7,6 +7,7 @@
 //   controls.js     the physical pad: keys, round buttons, knob, strip screens
 //   layout.js       what each control does and shows (default-layout.json + config.json)
 //   actions.js      everything the deck can do, by name
+//   pictures.js     your own pictures on keys, loaded once and watched
 //   gestures.js     single, double, triple and long press
 //   push-to-talk.js Voice held down: talk while it is down, send on release
 //   platform.js     OS paths and fonts (Windows and macOS)
@@ -25,8 +26,10 @@ const C = require('./controls');
 const A = require('./actions');
 const Layout = require('./layout');
 const { Deck, isPresent } = require('./device');
-const { Store, loadConfig, configError, DECK_DIR, STATE_DIR, CONFIG_FILE, readJson } = require('./store');
+const { Store, loadConfig, configError, configStamp, DECK_DIR, STATE_DIR, CONFIG_FILE, readJson } = require('./store');
 const { createLayoutWatch } = require('./layout-watch');
+const { createPictures } = require('./pictures');
+const { writeEditorFiles } = require('./editor-files');
 const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
 const { createPushToTalk } = require('./push-to-talk');
@@ -339,15 +342,51 @@ function sourceInfo() {
 // ---------- drawing ----------
 // The layout in force (layout-watch.js), and one control's binding in it.
 const layoutWatch = createLayoutWatch({
-  file: CONFIG_FILE, loadConfig, configError, resolve: Layout.resolve, log, repaint: () => { if (page && layout().pages < 2) page = 0; repaintAll(); },
+  file: CONFIG_FILE, loadConfig, configError, resolve: Layout.resolve, stamp: configStamp, log,
+  repaint: () => {
+    if (page >= layout().pages) page = 0;
+    pictures.use(layout().controls);
+    repaintAll();
+  },
+  onError: e => { layoutError = e; tellMenubar(); },
 });
+let menubar = null;     // the menu bar helper's process (startMenubar)
+let layoutError = null; // why the default layout stands in for the one in config.json
+const pictures = createPictures({ dir: DECK_DIR, log, changed: () => repaintAll() });
 const layout = () => layoutWatch.current();
 const bind = id => layout().controls[id] || {};
 const slotsPerPage = () => layout().slotsPerPage;
+// The pages worth turning to: up to the last one holding a session, and always the second when the
+// layout has one, so the Page key is never dead. Empty pages after that are skipped.
+function pagesInUse() {
+  const last = active().slots.reduce((max, key, i) => (key ? i : max), -1);
+  return slotsPerPage() ? Math.max(1, Math.ceil((last + 1) / slotsPerPage())) : 1;
+}
+const pageCount = () => Math.min(layout().pages, Math.max(2, pagesInUse()));
 // The session a slot face shows, on the page shown.
 const slotFor = b => (b.face === 'slot' ? active().slot(b.slot - 1 + page * slotsPerPage()) : null);
 
+// What the keys with a fixed face are called.
+const FACE_NAMES = { new: 'New', approve: 'Approve', reject: 'Reject', ship: 'Ship', plan: 'Plan', voice: 'Voice', stop: 'Stop' };
+
+// A key's face with its own picture, symbol or name on it, where the layout gives it one. A
+// picture that cannot be read leaves the face as it was.
 function faceFor(b) {
+  const image = pictures.get('image', b.image);
+  if (Layout.LIVE_FACES.includes(b.face)) {
+    const svg = liveFace(b);
+    return svg && image ? R.behindFace(svg, image) : svg;
+  }
+  const label = b.label ?? FACE_NAMES[b.face] ?? '';
+  // Approve and Reject glow while the key's own single press can act.
+  const inactive = unavailable(b.single);
+  if (image) return R.pictureFace(image, label, { name: b.face, inactive });
+  const symbol = pictures.get('icon', b.icon);
+  if (b.face === 'blank' && !symbol && !label) return R.frame('');
+  return R.commandFace(b.face, label, { inactive, symbol });
+}
+
+function liveFace(b) {
   const st = active();
   const prov = activeProvider();
   const host = activeHost();
@@ -356,14 +395,6 @@ function faceFor(b) {
       if (!st.online) return R.offlineFace(host);
       return R.slotFace(slotFor(b), tick);
     }
-    case 'new': return R.commandFace('new', 'New');
-    // Approve and Reject glow while the key's own single press can act.
-    case 'approve': return R.commandFace('approve', 'Approve', { inactive: unavailable(b.single) });
-    case 'reject': return R.commandFace('reject', 'Reject', { inactive: unavailable(b.single) });
-    case 'ship': return R.commandFace('ship', 'Ship');
-    case 'plan': return R.commandFace('plan', 'Plan');
-    case 'voice': return R.commandFace('voice', 'Voice');
-    case 'stop': return R.commandFace('stop', 'Stop');
     case 'model': return R.modelFace(shownModel(), picksHeld(prov) ? heldLabel(prov) : !!modelPick, prov);
     case 'effort': { const e = effortView(prov); return R.effortFace(e.level, e.pending, tick, e.efforts); }
     case 'next': {
@@ -372,20 +403,17 @@ function faceFor(b) {
       return R.commandFace('next', list.length ? 'Needs you' : 'All clear',
         list.length ? { accent: err ? R.COLORS.error : R.COLORS.input, badge: String(list.length) } : {});
     }
-    case 'page': {
-      // Two pages when a session sits on page 2, whatever the count (a layout can leave gaps).
-      const second = st.slots.some((key, i) => key && i >= slotsPerPage());
-      return R.pageFace(page, second ? 2 : 1, st.overflow, sourceInfo(), slotsPerPage());
-    }
+    case 'page': return R.pageFace(page, pagesShown(), st.overflow, sourceInfo(), slotsPerPage());
     case 'project': {
       const name = st.projectName();
       const i = name ? st.projects.findIndex(p => p.name.toLowerCase() === name.toLowerCase()) : -1;
       return R.projectFace(name, Math.max(0, i), st.projects.length, st.needsMe(true).length, st.needsMe(false).length);
     }
-    case 'blank': return R.frame('');
     default: return null;
   }
 }
+// "Page 2 of 3": the pages holding sessions, and the one on screen even if it is empty.
+const pagesShown = () => Math.max(pagesInUse(), page ? page + 1 : 1);
 
 // Optional: keys that can do nothing right now are drawn under a black veil, so you can see at a
 // glance what will act. config.json "dimUnavailable" sets the veil's opacity (0.6 is a good
@@ -410,22 +438,38 @@ function flashOverlay(svg, kind) {
   return svg.replace(/<\/svg>$/, `<rect width="100%" height="100%" fill="${c}" opacity="0.28"/></svg>`);
 }
 
-function stripFaceFor(action) {
+// What the strip widgets show, gathered once per redraw.
+function stripData() {
+  const st = active();
   const prov = activeProvider();
-  if (action === 'blank' || !action) return R.frame('');
-  if (action === 'effort') {
-    const e = effortView(prov);
-    return R.stripFace('effort', {
-      level: e.level, pending: e.pending || picksHeld(prov), efforts: e.efforts, providerAccent: prov.accent,
-    });
-  }
-  if (action === 'voice') {
-    return R.stripFace('voice', { listening: isListening(), opening: opening.has(prov.id), tick, providerAccent: prov.accent });
-  }
-  return R.stripFace(action, { providerAccent: prov.accent });
+  const held = picksHeld(prov);
+  const effort = effortView(prov);
+  const waiting = st.needsMe();
+  const model = shownModel();
+  return {
+    tick,
+    providerAccent: prov.accent,
+    providerLabel: prov.label,
+    level: effort.level,
+    pending: effort.pending || held,
+    efforts: effort.efforts,
+    listening: isListening(),
+    opening: opening.has(prov.id),
+    working: [...st.all.values()].filter(s => s.state === 'working').length,
+    model: model ? (prov.modelLabel || R.modelLabel)(model) : '',
+    modelPending: held || !!modelPick,
+    waiting: waiting.length,
+    waitingError: waiting.some(s => s.state === 'error'),
+    waitingTitle: waiting.length ? waiting[0].title : '',
+    project: st.projectName(),
+    page,
+    pages: pagesShown(),
+    overflow: st.overflow,
+    // The sessions on the keys, in key order over all pages, up to the last one.
+    sessions: st.slots.slice(0, Math.max(slotsPerPage(), pagesInUse() * slotsPerPage())).map((_, i) => (st.slot(i) || {}).state || null),
+  };
 }
 
-// The three small screens above the grid: the two round buttons and the knob.
 // ---------- hold mark ----------
 // Keys with a hold carry a faint bar on the right; it lights while a press has become a hold,
 // and fades again once the press passes the cancel time, where releasing does nothing.
@@ -435,13 +479,15 @@ function holdColor(face, slot) {
   if (face === 'slot') return slot ? R.COLORS[slot.state] || R.HOLD_GREY : null;
   return R.KEY_BORDERS[face] || R.HOLD_GREY;
 }
-function withHoldMark(svg, id, face, slot, bright = false) {
+// `mark`: false on all but the last screen of a wide strip widget, which goes amber as a whole.
+function withHoldMark(svg, id, face, slot, bright = false, mark = true) {
   if (!hasHold(id)) return svg;
   const color = holdColor(face, slot);
   if (!color) return svg;
   const armed = holdLit.has(id);
   // Armed: the whole key goes amber until release (then the usual green flash) or cancel.
   if (armed) svg = svg.replace(/<\/svg>$/, `<rect width="100%" height="100%" fill="${R.COLORS.input}" opacity="0.32"/></svg>`);
+  if (!mark) return svg;
   // A greyed-out key whose hold works shows its mark above the veil at the session slots' level.
   const rest = slot || bright ? R.HOLD_REST.slot : R.HOLD_REST.key;
   return R.holdMark(svg, color, armed, rest);
@@ -463,25 +509,39 @@ function holdEnd(id) {
   if (holdLit.delete(id)) draw();
 }
 
+// Which gesture of a control does what a strip widget names, or null: then the widget has nothing
+// to do with that control. It is what the widget's greying follows.
+function namedBy(b, face) {
+  return [...C.GESTURES, ...C.TURNS].find(g => b[g] && A.action(b[g]).face === face) || null;
+}
+
 function drawStrip() {
   if (!deck || !protocol.stripCount) return;
-  for (let i = 0; i < Math.min(C.STRIPS.length, protocol.stripCount); i++) {
-    const strip = C.STRIPS[i];
-    // A strip screen shows its own face, and the hold mark and greying of the control below it.
-    // A blank strip (set to null) stays dark: no hold mark, nothing to grey.
-    const face = bind(strip.id).face;
-    let svg = stripFaceFor(face);
-    if (face !== 'blank') {
-      svg = withHoldMark(svg, strip.below, face);
-      svg = dimIfUnavailable(svg, bind(strip.below).single);
-    }
-    if (fireworks) svg = fireworks.applyStrip(svg, i);
-    const key = `strip:${i}`;
-    if (lastSent.get(key) === svg) continue;
-    lastSent.set(key, svg);
-    try {
-      deck.setStripImage(i, protocol.encodeImage(svg, protocol.stripPx));
-    } catch (e) { log(`strip ${i}: ${e.message}`); }
+  const screens = C.STRIPS.slice(0, protocol.stripCount);
+  const data = stripData();
+  for (const strip of screens) {
+    const { face, span = 1, covered } = bind(strip.id);
+    if (covered) continue; // drawn by the widget lying over it
+    const under = face === 'blank' ? null : C.STRIPS.slice(strip.index, strip.index + span)
+      .map(s => s.below).find(id => namedBy(bind(id), face));
+    R.stripWidget(face, data, span).forEach((part, n) => {
+      const i = strip.index + n;
+      if (i >= screens.length) return;
+      let svg = part;
+      // A widget naming what the control below it does shows that control's hold and greying: the
+      // round buttons and the knob have no screen of their own.
+      if (under) {
+        svg = withHoldMark(svg, under, face, null, false, n === span - 1);
+        svg = dimIfUnavailable(svg, bind(under)[namedBy(bind(under), face)]);
+      }
+      if (fireworks) svg = fireworks.applyStrip(svg, i);
+      const key = `strip:${i}`;
+      if (lastSent.get(key) === svg) return;
+      lastSent.set(key, svg);
+      try {
+        deck.setStripImage(i, protocol.encodeImage(svg, protocol.stripPx));
+      } catch (e) { log(`strip ${i}: ${e.message}`); }
+    });
   }
 }
 
@@ -526,6 +586,8 @@ async function refreshAndDraw() {
   refreshing = true;
   try {
     syncRemotes();
+    layoutWatch.poke();
+    pictures.poke();
     await active().refresh();
     rememberLastUsed();
   } catch (e) { log(`refresh: ${e.stack || e}`); }
@@ -815,12 +877,15 @@ function voiceStop({ pid, host }, { long = false, send = true } = {}) {
 }
 
 // Voice call: the app's spoken conversation, started or ended by pressing its own button on this
-// Mac. Only where the app has one, and never over a dictation still running or being sent.
+// Mac. Only where the app has one, and never over a dictation still running or being sent. When it is
+// the control's single press, that press also sends a dictation that is on, and is plain Voice in an
+// app without calls, so the button is never dead.
 const canCall = (prov = activeProvider(), host = activeHost()) => host === 'local' && !!prov.actions.voiceCall;
-function voiceCall(i) {
+function voiceCall(i, id) {
   const prov = activeProvider();
   const pid = prov.id;
   if (busyOpening(pid, i)) return;
+  if (id && bind(id).single === 'voice.call' && (isListening() || !canCall(prov))) { voicePress(i, false); return; }
   const no = !canCall(prov) ? 'not available here' : appClosed(pid) ? 'the app is closed' : dictating(pid) ? 'dictation is on' : '';
   if (no) { log(`voice call on ${targetKey()}: ${no}`); showAlert(i); return; }
   const cmds = prov.actions.voiceCall();
@@ -883,11 +948,12 @@ const D = {
   jump: (s, i) => jump(s, i),
   page: () => page,
   setPage: n => { page = n; },
+  pageCount: () => pageCount(),
   slotsPerPage: () => slotsPerPage(),
   repaintAll: () => repaintAll(),
   cycleMode: () => cycleMode(),
   voice: (i, long) => voicePress(i, long),
-  voiceCall: i => voiceCall(i),
+  voiceCall: (i, id) => voiceCall(i, id),
   model: (i, long) => modelPress(i, long),
   effortStep: delta => effortStep(delta),
   effortPress: i => effortPress(i),
@@ -995,10 +1061,12 @@ const talk = createPushToTalk({
   gestures: G,
   voice: {
     listening: isListening,
+    current: () => ({ pid: activeProviderId(), host: activeHost() }),
     start: k => { const s = voiceStart(); showOk(k.index); talkDone(); return s; },
     finish: s => { voiceStop(s); talkDone(); },
     cancel: s => { voiceStop(s, { send: false }); talkDone(); },
   },
+  startMs: () => Number(loadConfig().voiceHoldStartMs ?? 250),
   log,
 });
 const hasHold = G.hasHold;
@@ -1153,12 +1221,18 @@ setInterval(refreshAndDraw, 1500);
 
 // ---------- layout reload ----------
 layoutWatch.start();
+pictures.use(layout().controls);
 
 // ---------- menu bar (macOS) ----------
 // A small Swift helper shows the deck's icon in the menu bar, with launch at login, the config
 // file and quit. It is built from src/menubar/DeckMenu.swift on first run (and whenever the
 // source is newer), and lives as long as the deck: it quits when its stdin closes.
-let menubar = null;
+// The helper reads one line per change: "error <why>" turns the icon red and names the problem in
+// the menu, "ok" puts it back.
+function tellMenubar() {
+  if (!menubar) return;
+  try { menubar.stdin.write(layoutError ? `error ${layoutError.replace(/\s+/g, ' ')}\n` : 'ok\n'); } catch (e) { log(`menubar: ${e.message}`); }
+}
 function startMenubar() {
   if (process.platform !== 'darwin' || loadConfig().menubar === false) return;
   const src = path.join(__dirname, 'menubar', 'DeckMenu.swift');
@@ -1178,6 +1252,8 @@ function startMenubar() {
     menubar.stderr.on('data', d => log(`menubar err: ${String(d).trim()}`));
     menubar.on('error', e => log(`menubar failed: ${e.message}`));
     menubar.on('exit', c => { if (!shuttingDown) log(`menubar exit ${c}`); menubar = null; });
+    menubar.stdin.on('error', e => log(`menubar: ${e.message}`));
+    if (layoutError) tellMenubar();
     log('menubar started');
   };
   if (!stale()) return launch();
@@ -1219,5 +1295,7 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 log(`starting, node ${process.version}`);
+// actions.json and layout.schema.json, for whoever edits the layout section.
+writeEditorFiles(DECK_DIR, log);
 connect();
 startMenubar();

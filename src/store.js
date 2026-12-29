@@ -10,12 +10,15 @@ const { LOCAL, ROAMING: APPDATA, DECK_DIR } = require('./platform');
 const STATE_DIR = path.join(DECK_DIR, 'state');
 const CONFIG_FILE = path.join(DECK_DIR, 'config.json');
 const DAY = 86400 * 1000;
+// Session positions while no layout says how many there are (see Store.reach), and the most a
+// layout can have: 15 keys on each of 10 pages.
+const SLOTS = 12;
+const MAX_SLOTS = 150;
 
 const DEFAULT_CONFIG = {
   windowHours: 12,        // show sessions active in the last N hours
   projectDays: 7,         // the Project key cycles through projects active in the last N days
   projectCount: 5,        // ... at most this many, most recent first
-  slotCount: 12,          // 6 keys x 2 pages
   blockedState: 'input',  // desktop "blocked" (waiting on your word) -> input (yellow) or error (red)
   workingFallbackSec: 20, // no hook data: treat a session as working if its transcript changed this recently
   remotes: {},            // { "<rdp host name>": { "url": "http://<tailscale ip>:47615", "token": "..." } }
@@ -40,6 +43,10 @@ function loadConfig() {
   }
 }
 const configError = () => cfgError;
+// Which config.json is on disk right now ('' when there is none), to tell a new save from the last.
+function configStamp() {
+  try { return fileStamp(fs.statSync(CONFIG_FILE)); } catch { return ''; }
+}
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
@@ -144,12 +151,12 @@ class Store {
     this.fetch = fetch || (() => snapshot(loadConfig(), this.providerId));
     this.file = slotsFile(name, providerId);
     this.cfg = loadConfig();
-    this.slots = new Array(this.cfg.slotCount).fill(null); // slot -> session key
+    this.slots = new Array(SLOTS).fill(null); // slot -> session key
     this.hidden = {}; // key -> lastActivity at hide time
     this.project = null; // project name (folder name), or null for all projects
     const saved = readJson(this.file);
     if (saved && Array.isArray(saved.slots)) {
-      saved.slots.slice(0, this.cfg.slotCount).forEach((k, i) => { this.slots[i] = k || null; });
+      saved.slots.slice(0, MAX_SLOTS).forEach((k, i) => { this.slots[i] = k || null; });
       this.hidden = saved.hidden || {};
       this.project = saved.project || null;
     }
@@ -270,14 +277,16 @@ class Store {
     this.sessions = sessions;
 
     // Sticky slots: a session keeps its key until it leaves; new ones take the first free slot.
-    // Only the slots a key can show take sessions; slotCount caps them.
+    // Only the slots a key can show take sessions: the layout sets how many there are.
     const reach = this.reach && this.reach();
-    const open = reach ? reach.filter(i => i < this.slots.length) : [...this.slots.keys()];
+    const open = reach || [...this.slots.keys()];
     const usable = new Set(open);
     let changed = false;
+    if (reach) while (this.slots.length <= Math.max(-1, ...reach)) this.slots.push(null);
     for (let i = 0; i < this.slots.length; i++) {
       if (this.slots[i] && (!sessions.has(this.slots[i]) || !usable.has(i))) { this.slots[i] = null; changed = true; }
     }
+    if (reach) this.slots.length = Math.max(-1, ...reach) + 1;
     const placed = new Set(this.slots.filter(Boolean));
     const waiting = [...sessions.values()].filter(s => !placed.has(s.key)).sort((a, b) => b.lastActivity - a.lastActivity);
     for (const s of waiting) {
@@ -372,6 +381,6 @@ function diagnose(providerId) {
 }
 
 module.exports = {
-  Store, snapshot, diagnose, loadConfig, configError, readJson, cleanPath, projectRoot, base, sameProject,
+  Store, snapshot, diagnose, loadConfig, configError, configStamp, readJson, cleanPath, projectRoot, base, sameProject,
   APPDATA, LOCAL, DECK_DIR, STATE_DIR, CONFIG_FILE, DAY, DEFAULT_CONFIG,
 };

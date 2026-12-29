@@ -104,7 +104,7 @@ function holdMark(svg, color = HOLD_GREY, lit = false, rest = HOLD_REST.key) {
 
 // Light keycap face for command keys, like the white Codex Micro keys.
 function commandFace(name, label, opts = {}) {
-  const { accent = null, badge = null, dim = false, inactive = false } = opts;
+  const { accent = null, badge = null, dim = false, inactive = false, symbol = null } = opts;
   const bg = dim ? '#9a9ca3' : '#e9eaee';
   const border = !dim && KEY_BORDERS[name];
   // Yes/no keys, while they can act, glow in their colour from the top edge: the same gradient
@@ -117,13 +117,62 @@ function commandFace(name, label, opts = {}) {
       `<rect ${CAP} fill="url(#g)"/>`;
   const ring = accent || border;
   if (ring) inner += `<rect ${CAP} fill="none" stroke="${ring}" stroke-width="6"/>`;
-  inner += icon(name, 38, 26, 68, '#1c1d21', 1.7);
-  if (label) inner += `<text x="72" y="124" text-anchor="middle" font-size="17" font-weight="600" fill="#5d6068" letter-spacing="1.5">${esc(label.toUpperCase())}</text>`;
+  // A key's own symbol takes the place of the drawn one, in the same box.
+  if (symbol) inner += `<image x="38" y="26" width="68" height="68" preserveAspectRatio="xMidYMid meet" href="${symbol}"/>`;
+  else if (ICONS[name]) inner += icon(name, 38, 26, 68, '#1c1d21', 1.7);
+  if (label) inner += `<text x="72" y="124" text-anchor="middle" font-size="17" font-weight="600" fill="#5d6068" letter-spacing="1.5">${esc(keyName(label))}</text>`;
   if (badge !== null) {
     inner += `<circle cx="116" cy="28" r="20" fill="${accent || COLORS.input}"/>` +
       `<text x="116" y="36" text-anchor="middle" font-size="22" font-weight="700" fill="#111">${esc(badge)}</text>`;
   }
   return frame(inner);
+}
+
+// A key's name as its face shows it: capitals, cut to what fits across a key.
+function keyName(label) {
+  const s = String(label).toUpperCase();
+  return s.length > 11 ? `${s.slice(0, 10)}…` : s;
+}
+
+// ---------- your own pictures ----------
+const CLIP = `<clipPath id="pic"><rect ${CAP}/></clipPath>`;
+const fill = uri => `<g clip-path="url(#pic)"><image width="${U}" height="${U}" preserveAspectRatio="xMidYMid slice" href="${uri}"/></g>`;
+
+// A key that shows nothing live, filled with its picture, its name on a see-through dark band. The
+// yes and no keys keep their coloured border, and their glow while they can act.
+function pictureFace(uri, label, { name = '', inactive = false } = {}) {
+  const border = KEY_BORDERS[name];
+  let inner = `<defs>${CLIP}` + (border ? `<radialGradient id="g" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${border}" stop-opacity="0.5"/><stop offset="1" stop-color="${border}" stop-opacity="0"/></radialGradient>` : '') + `</defs>${fill(uri)}`;
+  if (label) {
+    inner += `<g clip-path="url(#pic)"><rect y="96" width="${U}" height="48" fill="#0d0e10" opacity="0.72"/></g>` +
+      `<text x="72" y="126" text-anchor="middle" font-size="17" font-weight="700" fill="#fff" letter-spacing="1.5">${esc(keyName(label))}</text>`;
+  }
+  if (border && !inactive) inner += `<rect ${CAP} fill="url(#g)"/>`;
+  if (border) inner += `<rect ${CAP} fill="none" stroke="${border}" stroke-width="6"/>`;
+  return frame(inner);
+}
+
+// A live face with a picture behind it: faint enough that state, text and glow read as before. On
+// the dark faces the picture is darkened; on the light caps it shows through the cap.
+function behindFace(svg, uri) {
+  const ground = `<rect width="${U}" height="${U}" fill="#0d0e10"/>`;
+  const light = svg.includes(`<rect ${CAP} fill="#`) || svg.includes(`<rect ${CAP} fill="url(#g)"`);
+  const veil = light ? '' : `<rect ${CAP} fill="#0d0e10" opacity="0.62"/>`;
+  const out = svg.replace(ground, () => `${ground}<defs>${CLIP}</defs>${fill(uri)}${veil}`);
+  return light ? out.replace(`<rect ${CAP} fill=`, () => `<rect ${CAP} fill-opacity="0.78" fill=`) : out;
+}
+
+// A picture file, as a data URI, redrawn at the size of a key: a whole picture fills the square, a
+// symbol fits inside it and keeps its transparency.
+function shrinkPicture(uri, kind) {
+  if (!Resvg) throw new Error('@resvg/resvg-js is not installed');
+  const img = new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${U}" height="${U}"><image width="${U}" height="${U}" preserveAspectRatio="xMidYMid ${kind === 'icon' ? 'meet' : 'slice'}" href="${uri}"/></svg>`).render();
+  // A damaged file draws nothing at all rather than failing.
+  const px = img.pixels;
+  let seen = false;
+  for (let i = 3; i < px.length && !seen; i += 4) seen = px[i] !== 0;
+  if (!seen) throw new Error('cannot be read as a picture');
+  return `data:image/png;base64,${Buffer.from(img.asPng()).toString('base64')}`;
 }
 
 function glyph(state, cx, cy, r, tick) {
@@ -248,7 +297,7 @@ function effortFace(level, pending, tick, efforts = EFFORTS) {
 // source: { label: 'THIS PC' | host, remote: bool, forced: bool, online: bool,
 //           providerLabel?: 'CLAUDE' | 'CODEX', providerAccent?: '#...', providerForced?: bool }
 function pageFace(page, pages, overflow, source, perPage = 6) {
-  const range = page === 0 ? `1–${perPage}` : `${perPage + 1}–${2 * perPage}`;
+  const range = perPage ? `${page * perPage + 1}–${(page + 1) * perPage}` : '–';
   const remote = source && source.remote;
   const bg = remote ? '#dfe9ff' : '#e9eaee';
   const hasProv = !!(source && source.providerLabel);
@@ -379,6 +428,97 @@ function stripFace(action, data = {}) {
   return frame(inner);
 }
 
+// ---------- strip widgets ----------
+// A widget covers one, two or three of the strip's screens. The screens are separate, with the
+// case between them, so a wide widget is drawn as one picture as wide as the screens and the gaps
+// together, and cut up; whatever has to be read stays on one screen. The gap follows fireworks.js: 54 units of the key grid, at the strip's scale.
+const STRIP_GAP = 65;
+const cellX = i => i * (U + STRIP_GAP);
+const levelsOf = d => (Array.isArray(d.efforts) && d.efforts.length ? d.efforts : EFFORTS);
+
+// What a widget says, whatever its width: a caption, a value, the colour of both, and for the
+// widest a line of detail.
+function readout(face, d) {
+  const accent = d.providerAccent || '#c7c9d1';
+  switch (face) {
+    case 'effort': return { caption: 'EFFORT', value: d.level || '?', color: effortColor(d.level, levelsOf(d)) };
+    case 'voice': return { caption: 'VOICE', value: d.listening ? 'LISTENING' : d.opening ? 'OPENING' : 'ready', color: d.listening ? COLORS.error : d.opening ? COLORS.input : '#38bdf8' };
+    case 'stop': return { caption: 'STOP', value: d.working ? `${d.working} working` : 'idle', color: COLORS.error };
+    case 'model': return { caption: 'MODEL', value: d.model || '?', color: d.modelPending ? COLORS.input : accent };
+    case 'next': return { caption: 'NEEDS YOU', value: d.waiting ? String(d.waiting) : 'none', color: d.waiting ? (d.waitingError ? COLORS.error : COLORS.input) : '#8a8e99', detail: d.waitingTitle };
+    case 'project': return { caption: 'PROJECT', value: d.project || 'all', color: accent };
+    case 'page': return { caption: 'PAGE', value: `${(d.page || 0) + 1}/${d.pages || 1}`, color: accent, detail: d.overflow ? `${d.overflow} more` : '' };
+    default: return { caption: '', value: '', color: accent };
+  }
+}
+const WIDGET_ICONS = { effort: 'effort', voice: 'voice', stop: 'stop', model: 'model', next: 'next', project: 'folder', page: 'page' };
+
+const captionText = (x, y, text, color = '#8a8e99') => `<text x="${x}" y="${y}" text-anchor="middle" font-size="19" font-weight="600" fill="${color}" letter-spacing="1">${esc(text)}</text>`;
+// The largest size at which a word fits one screen; a long name goes on two lines.
+function valueText(x, y, text, color = '#fff') {
+  const lines = wrap(text, 9, 2);
+  const longest = Math.max(1, ...lines.map(l => l.length));
+  const size = Math.min(44, Math.floor(214 / longest));
+  const top = y - ((lines.length - 1) * (size + 2)) / 2;
+  return lines.map((l, i) => `<text x="${x}" y="${top + i * (size + 2)}" text-anchor="middle" font-size="${size}" font-weight="700" fill="${color}">${esc(l)}</text>`).join('');
+}
+
+// One dot per session on one screen, in its state's colour. `fill-opacity`, not `opacity`: resvg
+// aborts the process on an element with opacity far outside the picture, which a dot on another
+// screen of the widget is.
+function sessionDots(x, states, tick, hidden) {
+  const cols = 4;
+  const rows = Math.max(1, Math.ceil(states.length / cols));
+  let out = '';
+  states.forEach((s, i) => {
+    const cx = x + 27 + (i % cols) * 30;
+    const cy = 76 - ((rows - 1) * 32) / 2 + Math.floor(i / cols) * 32;
+    const dim = s === 'working' && tick % 2 ? 0.45 : 1;
+    out += s ? `<circle cx="${cx}" cy="${cy}" r="11" fill="${COLORS[s]}" fill-opacity="${dim}"/>` : `<circle cx="${cx}" cy="${cy}" r="9" fill="none" stroke="${COLORS.empty}" stroke-width="3"/>`;
+  });
+  if (hidden) out += captionText(x + 72, 136, `+${hidden}`);
+  return out;
+}
+
+// The widget as one picture per screen it covers.
+function stripWidget(face, data = {}, span = 1) {
+  if (face === 'blank' || !face) return Array.from({ length: span }, () => frame(''));
+  if (span === 1 && ['voice', 'stop', 'effort'].includes(face)) return [stripFace(face, data)];
+  const width = cellX(span - 1) + U;
+  let inner = data.providerAccent ? `<rect width="${width}" height="6" fill="${data.providerAccent}"/>` : '';
+  if (face === 'sessions') {
+    const states = data.sessions || [];
+    const each = 12;
+    const shown = states.slice(0, each * span);
+    // Filled screen by screen in whole rows, spread evenly when there is room.
+    const per = Math.min(each, Math.max(4, Math.ceil(shown.length / span / 4) * 4));
+    for (let i = 0; i < span; i++) inner += sessionDots(cellX(i), shown.slice(i * per, (i + 1) * per), data.tick || 0, i === span - 1 ? states.length - shown.length + (data.overflow || 0) : 0);
+  } else {
+    const r = readout(face, data);
+    const mid = i => cellX(i) + U / 2;
+    if (face === 'voice' && data.listening) inner += `<rect width="${width}" height="${U}" fill="${r.color}" opacity="${data.tick % 2 ? 0.22 : 0.1}"/>`;
+    if (span === 1) {
+      inner += captionText(72, 40, r.caption) + valueText(72, 96, r.value, r.color);
+    } else {
+      inner += icon(WIDGET_ICONS[face], cellX(0) + 40, 22, 64, r.color, 2.1) + captionText(mid(0), 112, r.caption);
+      inner += valueText(mid(1), face === 'effort' && span === 2 ? 70 : 82, r.value, face === 'effort' ? r.color : '#fff');
+      if (span === 3 && face !== 'effort') {
+        inner += r.detail
+          ? wrap(r.detail, 11, 3).map((l, i, all) => `<text x="${mid(2)}" y="${78 + (i - (all.length - 1) / 2) * 24}" text-anchor="middle" font-size="20" font-weight="600" fill="#c7c9d1">${esc(l)}</text>`).join('')
+          : captionText(mid(2), 80, data.providerLabel || '', data.providerAccent);
+      }
+      if (face === 'effort') {
+        // The level bars of the small screen, all on the last one: spread along the widget, the
+        // current level could fall into a gap.
+        const list = levelsOf(data);
+        const many = list.length > 5;
+        inner += `<g transform="translate(${cellX(span - 1)} 0)">${effortBars(list, data.level, data.pending, { baseline: span === 3 ? 92 : 128, w: many ? 14 : 16, gap: many ? 4 : 6 })}</g>`;
+      }
+    }
+  }
+  return Array.from({ length: span }, (_, i) => frame(i ? `<g transform="translate(${-cellX(i)} 0)">${inner}</g>` : inner));
+}
+
 function offlineFace(label) {
   return frame(`<rect x="10" y="10" width="${U - 20}" height="${U - 20}" rx="18" fill="none" stroke="${COLORS.error}" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="7 7"/>` +
     `<text x="72" y="68" text-anchor="middle" font-size="17" font-weight="700" fill="${COLORS.error}">OFFLINE</text>` +
@@ -441,6 +581,7 @@ function toDataUrl(svg) {
 }
 
 module.exports = {
+  pictureFace, behindFace, shrinkPicture, stripWidget,
   slotFace, commandFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
   toRgba, toPng, toJpeg, encodeJpeg, toDataUrl,
   setKeySize, keySize, icon, frame,
