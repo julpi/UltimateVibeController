@@ -8,6 +8,7 @@
 //   layout.js       what each control does and shows (default-layout.json + config.json)
 //   actions.js      everything the deck can do, by name
 //   gestures.js     single, double, triple and long press
+//   push-to-talk.js Voice held down: talk while it is down, send on release
 //   platform.js     OS paths and fonts (Windows and macOS)
 //   providers/      session readers, deep links, models, keystroke maps per app
 //   store.js        builds the session list from a provider's snapshot (sticky slots, projects)
@@ -28,6 +29,7 @@ const { Store, loadConfig, configError, DECK_DIR, STATE_DIR, CONFIG_FILE, readJs
 const { createLayoutWatch } = require('./layout-watch');
 const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
+const { createPushToTalk } = require('./push-to-talk');
 
 let protocol = null;
 try { protocol = require('./protocol'); } catch (e) { protocol = null; }
@@ -705,30 +707,48 @@ function cycleMode() {
 
 // ---------- the deck, as actions.js sees it ----------
 // Voice: press once to start talking. Press again to send, or hold to send with extra time for a
-// long prompt's text to finish landing. Held while not listening, it starts dictation like a tap.
+// long prompt's text to finish landing. Held while not listening, it is push-to-talk
+// (push-to-talk.js), which calls the start and stop below by itself.
 function voicePress(i, long) {
-  const st = active();
+  const pid = activeProviderId();
+  if (listeningByProvider[pid] && !opening.has(pid) && !appClosed(pid)) voiceStop({ pid, host: activeHost() }, { long });
+  else voiceStart();
+  showOk(i);
+  draw();
+}
+
+// Starts dictation in the app on screen. Returns which app and PC took it, so it is stopped there
+// even if another app has come to the front since; null if the app is still opening.
+function voiceStart() {
   const prov = activeProvider();
   const pid = prov.id;
   const host = activeHost();
-  if (opening.has(pid)) { log(`voice: ${pid} is still opening`); showOk(i); return; }
+  if (opening.has(pid) || launching.has(pid)) { log(`voice: ${pid} is still opening`); return null; }
   if (appClosed(pid, host)) {
     // Closed (it may have quit mid-dictation): one press opens it on a new session with the
     // stored model and effort, and starts dictation once it is ready.
     listeningByProvider[pid] = false;
-    startWithPicks(prov, st, true);
-    showOk(i);
-    draw();
-    return;
+    startWithPicks(prov, active(), true);
+    return { pid, host };
   }
-  if (!listeningByProvider[pid]) {
-    // Starting dictation may launch the app if it is closed.
-    runAction(prov.actions.voiceToggle().map(c => ({ ...c, launch: true })), pid, host);
-    listeningByProvider[pid] = true;
-    log(`voice listening (${pid})`);
-  } else {
-    runAction(prov.actions.voiceToggle(), pid, host);
-    listeningByProvider[pid] = false;
+  // Starting dictation may launch the app if it is closed.
+  runAction(prov.actions.voiceToggle().map(c => ({ ...c, launch: true })), pid, host);
+  listeningByProvider[pid] = true;
+  log(`voice listening (${pid})`);
+  return { pid, host };
+}
+
+// Stops dictation where voiceStart began it, and (unless send is false) presses Enter once the text
+// has had time to land. Let go while the app is still opening, dictation starts when it is ready
+// and stays on, as after a tap.
+function voiceStop({ pid, host }, { long = false, send = true } = {}) {
+  if (opening.has(pid)) { log(`voice: ${pid} is still opening; dictation will stay on`); return; }
+  if (!listeningByProvider[pid]) return;
+  const prov = getProvider(pid);
+  runAction(prov.actions.voiceToggle(), pid, host);
+  listeningByProvider[pid] = false;
+  if (!send) log(`voice stopped (${pid}), nothing sent`);
+  else {
     const cfg = loadConfig();
     const wait = long
       ? Number(cfg.voiceHoldSendMs ?? (Number(cfg.voiceSendMs ?? 1000) + 1500))
@@ -759,8 +779,6 @@ function voicePress(i, long) {
     }
     log(`voice sent (${pid}), Enter in ${wait}ms${long ? ' (held)' : ''}`);
   }
-  showOk(i);
-  draw();
 }
 
 // Model: next model, or (held) back to the default.
@@ -904,6 +922,17 @@ const G = createGestures({
   log,
   where: targetKey,
 });
+const talkDone = () => { draw(); setTimeout(refreshAndDraw, 50); };
+const talk = createPushToTalk({
+  gestures: G,
+  voice: {
+    listening: isListening,
+    start: k => { const s = voiceStart(); showOk(k.index); talkDone(); return s; },
+    finish: s => { voiceStop(s); talkDone(); },
+    cancel: s => { voiceStop(s, { send: false }); talkDone(); },
+  },
+  log,
+});
 const hasHold = G.hasHold;
 const holdCancelMs = G.holdCancelMs;
 
@@ -924,7 +953,11 @@ function wire(d) {
   d.on('down', (kind, index) => {
     const c = C.control(kind, index);
     downAt.set(`${kind}:${index}`, Date.now());
-    if (c) { downBinding.set(c.id, snapshot(c)); holdStart(c.id); }
+    if (!c) return;
+    const snap = snapshot(c);
+    downBinding.set(c.id, snap);
+    // The hold mark's light and cancel time do not apply to push-to-talk: its strip says LISTENING.
+    if (!talk.press(snap.k, snap.b)) holdStart(c.id);
   });
   d.on('up', (kind, index) => {
     const id = `${kind}:${index}`;
@@ -935,6 +968,8 @@ function wire(d) {
     holdEnd(c.id);
     const { b, k } = downBinding.get(c.id) || snapshot(c);
     downBinding.delete(c.id);
+    // Even across a layout change: dictation must not stay on after the button is let go.
+    if (talk.release(k, b, held)) return;
     if (outdated(c.id, b)) { log(`press on ${c.id} dropped: the layout changed while it was held`); return; }
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${c.row + 1}c${c.col + 1})`;
     log(`press ${where} -> ${b.single || b.face || 'nothing'}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > C.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
@@ -968,6 +1003,7 @@ function wire(d) {
   });
   d.on('disconnected', () => {
     log('pad disconnected; waiting for it to come back');
+    talk.drop();
     try { d.close(); } catch {}
     deck = null;
     lastSent.clear();

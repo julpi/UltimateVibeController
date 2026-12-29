@@ -63,7 +63,7 @@ The same, with each app's keystrokes (regenerate the picture with `node tools/ch
 | **Model** | Cycle models (Claude / Codex) or open model selector (Antigravity: `Ctrl+/`) | Back to default model |
 | **Plan** | Types `/plan` | `/code-review` (Claude), `/review` (Codex), `/boost` (Antigravity) |
 | **Page** | Slots 1-6 / 7-12 | Cycle auto → Claude → Codex → Antigravity → remote PCs (only apps that are running) |
-| **Voice** (round) | Press to start talking, press again to send (Claude: `Ctrl+D`, Codex: `Ctrl+Shift+D`, Antigravity: `Ctrl+M`) | Send, with extra time to finish |
+| **Voice** (round) | Tap to start talking, tap again to send (Claude: `Ctrl+D`, Codex: `Ctrl+Shift+D`, Antigravity: `Ctrl+M`) | Push-to-talk: talk while it is down, let go to send. While already listening: send, with extra time to finish |
 | **Stop** (round) | Halt the agent (Claude: `Esc`, Codex: double `Esc`, Antigravity: `Ctrl+D`) | |
 | **Knob** | Turn: reasoning low → max (Claude/Codex), applied once the knob rests (`effortApplyMs`) · Press: nothing for now | |
 
@@ -201,18 +201,31 @@ If you changed one of these shortcuts in Claude's settings (dictation, for examp
 
 ## Dictating prompts
 
-Press **Voice**, talk, press it again. That's it — the second press stops dictation and hits
-Enter for you. The strip screen above it turns red and says LISTENING while recording, so
+There are two ways to use **Voice**:
+
+- **Tap to start and stop**: tap it, talk, tap it again. The second tap stops dictation and hits
+  Enter for you.
+- **Push-to-talk**: hold it down, talk, let go. Letting go stops dictation and hits Enter. There is
+  no time limit on the hold.
+
+Dictation starts the moment the button goes down, so both begin the same way; a press shorter than
+0.7 s counts as a tap. The strip screen above it turns red and says LISTENING while recording, so
 you can see the state rather than guess.
 
-For a long prompt, **hold** the button to finish instead of tapping it. That waits an extra
-second and a half before pressing Enter, so a transcript that is still catching up has time
-to land.
+For a long prompt started with a tap, **hold** the button to finish instead of tapping it. That
+waits an extra second and a half before pressing Enter, so a transcript that is still catching up
+has time to land.
 
 Your words go into Claude's, Codex's, or Antigravity's composer through each app's built-in
 dictation, so you can say anything, slash commands included.
 
-Still sending too early? Raise `voiceSendMs` (tap) or `voiceHoldSendMs` (hold) in the config.
+Still sending too early? Raise `voiceSendMs` (second tap, or push-to-talk let go) or
+`voiceHoldSendMs` (second press held) in the config.
+
+Push-to-talk works on any key or round button whose `single` is `voice.toggle` and whose `long` is
+`voice.send-slow` or left out. Set `long` to `none` to turn it off. A `double` or `triple` on the
+same button does not delay the start: dictation starts on the first press, and is stopped without
+sending when the double or triple runs.
 
 ## Tuning
 
