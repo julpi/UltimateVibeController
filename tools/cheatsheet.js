@@ -14,7 +14,7 @@ const GREY = '#8b8f99';
 
 // [title, accent, press lines, hold lines]
 const TOP = [
-  ['Voice  (round ×)', AMBER, ['Start dictation;', 'press again to send'], ['Second press held: send,', 'with time to finish']],
+  ['Voice  (round ×)', AMBER, ['Start dictation;', 'press again to send'], ['Push-to-talk: talk while', 'held, let go to send']],
   ['Stop  (round ÷)', RED, ['Stop the agent'], null],
   ['Knob', GREY, ['Turn: reasoning low to max,', 'applied once the knob rests'], null],
 ];

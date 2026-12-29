@@ -88,7 +88,10 @@ function createGestures({ loadConfig, bindings, run, log = () => {}, where = () 
     tap(k, b);
   }
 
-  return { hasHold, fire, tap, release, holdCancelMs, tapWindow };
+  // Whether a control's run of taps is still open: one more tap now would join it.
+  const counting = id => taps.has(id);
+
+  return { hasHold, counting, fire, tap, release, holdCancelMs, tapWindow };
 }
 
 module.exports = { createGestures, tapGesture, TAP_NAMES };
