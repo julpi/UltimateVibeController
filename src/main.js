@@ -321,7 +321,7 @@ function effortView(prov = activeProvider()) {
   const level = cur !== -1
     ? efforts[Math.max(0, Math.min(efforts.length - 1, cur + effortDelta))]
     : effortDelta ? `${effortDelta > 0 ? '+' : '-'}${Math.abs(effortDelta)}` : '+/-';
-  return { level, known: cur !== -1, pending: effortDelta !== 0, efforts };
+  return { level, cur, known: cur !== -1, pending: effortDelta !== 0, efforts };
 }
 
 function sourceInfo() {
@@ -971,7 +971,13 @@ function effortStep(delta) {
   const prov = activeProvider();
   if (prov.modelPickerOnly) return;
   if (effortSteps(prov)) {
-    effortDelta = Math.max(-9, Math.min(9, effortDelta + Math.sign(delta)));
+    // The shortcuts are written for this computer: a Mac's do not exist on a Windows PC, where the
+    // arrow key in them could reach the message box.
+    if (process.platform === 'darwin' && activeHost() !== 'local') { log(`effort: no shortcut for ${targetKey()} from a Mac`); return; }
+    // Stop at the ends of a known range, so turning back from the end counts at once.
+    const { cur, efforts: range } = effortView(prov);
+    const [low, high] = cur === -1 ? [-9, 9] : [-cur, range.length - 1 - cur];
+    effortDelta = Math.max(low, Math.min(high, effortDelta + Math.sign(delta)));
     effortPickAt = Date.now();
     clearTimeout(effortTimer);
     const rest = Number(loadConfig().effortApplyMs ?? 700);
