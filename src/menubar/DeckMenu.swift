@@ -2,7 +2,10 @@
 // when the deck exits, stdin closes and the helper quits with it.
 //
 //   DeckMenu --config <config.json> [--example <sample.json>] [--label <launchd label>]
-//   DeckMenu --render-icon <out.png>                              draw the icon, for checking
+//   DeckMenu --render-icon <out.png> [--error]                    draw the icon, for checking
+//
+// The deck writes one line to stdin when its layout breaks or is fixed: "error <why>" turns the
+// icon red and shows why in the menu, "ok" puts both back.
 //
 // Menu: launch at login (launchctl enable/disable of the deck's LaunchAgent), open the config
 // file in its default app, and quit (prints "quit" so the deck shuts everything down).
@@ -17,10 +20,10 @@ func arg(_ name: String) -> String? {
 // The pad, stylized, as a template image: the rounded case, and the knob as a larger circle on
 // its top-right corner (flush with the case's top and right edges), where the case's outline
 // stops just short of it. Template images follow
-// the menu bar's light or dark look.
-func deckIcon() -> NSImage {
+// the menu bar's light or dark look; in the error look it is plain red instead.
+func deckIcon(error: Bool = false) -> NSImage {
   let image = NSImage(size: NSSize(width: 12, height: 18), flipped: true) { _ in
-    NSColor.black.set()
+    (error ? NSColor.systemRed : NSColor.black).set()
     let body = NSBezierPath(roundedRect: NSRect(x: 0.75, y: 0.75, width: 10.5, height: 16.5), xRadius: 2.6, yRadius: 2.6)
     body.lineWidth = 1.5
     body.stroke()
@@ -34,12 +37,12 @@ func deckIcon() -> NSImage {
     knob.stroke()
     return true
   }
-  image.isTemplate = true
+  image.isTemplate = !error
   return image
 }
 
 if let out = arg("--render-icon") {
-  let icon = deckIcon()
+  let icon = deckIcon(error: args.contains("--error"))
   let scale = 8.0
   let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(12 * scale), pixelsHigh: Int(18 * scale),
                              bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -73,6 +76,7 @@ final class Menu: NSObject, NSApplicationDelegate {
   let configPath = arg("--config") ?? ""
   let examplePath = arg("--example")
   let label = arg("--label")
+  let errorItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
   let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: "")
   var domain: String { "gui/\(getuid())" }
 
@@ -83,6 +87,9 @@ final class Menu: NSObject, NSApplicationDelegate {
     let title = NSMenuItem(title: "Vibe Controller is running", action: nil, keyEquivalent: "")
     title.isEnabled = false
     menu.addItem(title)
+    errorItem.isEnabled = false
+    errorItem.isHidden = true
+    menu.addItem(errorItem)
     menu.addItem(.separator())
     loginItem.target = self
     // Launch at login needs the LaunchAgent; run by hand, there is nothing to switch.
@@ -104,9 +111,21 @@ final class Menu: NSObject, NSApplicationDelegate {
 
     // The deck holds our stdin; when it goes away, so do we.
     DispatchQueue.global().async {
-      while readLine() != nil {}
+      while let line = readLine() {
+        DispatchQueue.main.async { self.show(status: line) }
+      }
       DispatchQueue.main.async { NSApp.terminate(nil) }
     }
+  }
+
+  func show(status line: String) {
+    let failed = line.hasPrefix("error ")
+    guard failed || line == "ok" else { return }
+    let why = failed ? String(line.dropFirst("error ".count)) : ""
+    item.button?.image = deckIcon(error: failed)
+    item.button?.toolTip = failed ? "Vibe Controller: \(why)" : "Vibe Controller"
+    errorItem.title = failed ? "Default layout in use: \(why.count > 90 ? String(why.prefix(89)) + "…" : why)" : ""
+    errorItem.isHidden = !failed
   }
 
   // A disabled service is not loaded at the next login; the running deck is left alone.

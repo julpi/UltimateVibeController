@@ -17,7 +17,8 @@ function check(s, v, at = '$') {
   if ('const' in s) return JSON.stringify(v) === JSON.stringify(s.const) ? [] : [at];
   if ('enum' in s) return s.enum.includes(v) ? [] : [at];
   if (s.type === 'null') return v === null ? [] : [at];
-  if (s.type === 'integer') return Number.isInteger(v) && v >= (s.minimum ?? -Infinity) ? [] : [at];
+  if (s.type === 'integer') return Number.isInteger(v) && v >= (s.minimum ?? -Infinity) && v <= (s.maximum ?? Infinity) ? [] : [at];
+  if (Array.isArray(s.type)) return s.type.includes(v === null ? 'null' : typeof v) ? [] : [at];
   if (s.type === 'object') {
     if (!v || typeof v !== 'object' || Array.isArray(v)) return [at];
     const bad = [];
@@ -70,6 +71,10 @@ test('the schema refuses what the deck reports as a mistake', () => {
     'slot zero': { key1: { slot: 0, single: 'slot.jump' } },
     'slot not a number': { key1: { slot: '1', single: 'slot.jump' } },
     'a control as a string': { key7: 'new' },
+    'a widget too wide': { strip2: { face: 'effort', span: 3 } },
+    'a span on a key': { key7: { single: 'new', span: 2 } },
+    'a picture on a round button': { round1: { single: 'new', image: 'a.png' } },
+    'a picture that is no path': { key7: { single: 'new', image: 3 } },
   };
   for (const [what, controls] of Object.entries(bad)) {
     const layout = { version: 1, controls };
@@ -77,7 +82,8 @@ test('the schema refuses what the deck reports as a mistake', () => {
     assert.notDeepEqual(resolve({ layout }).problems, [], `deck accepts ${what}`);
   }
   assert.notDeepEqual(valid({ version: 2, controls: {} }), []);
-  assert.notDeepEqual(valid({ version: 1, pages: [] }), []);
+  for (const pages of [[], 0, 11]) assert.notDeepEqual(valid({ version: 1, pages }), []);
+  assert.deepEqual(valid({ version: 1, pages: 10, controls: { strip1: { face: 'sessions', span: 3 }, key7: { single: 'new', icon: 'a.svg', label: '' } } }), []);
 });
 
 test('the schema accepts null for a control and for a gesture, as the deck does', () => {
@@ -96,9 +102,15 @@ test('actions.json lists every action with a label and description, and every co
   }
   assert.deepEqual(doc.controls.map(c => c.id), C.ALL.map(c => c.id));
   assert.deepEqual(doc.controls.find(c => c.id === 'knob').fields, [...C.GESTURES, ...C.TURNS]);
-  assert.deepEqual(doc.controls.find(c => c.id === 'strip3'), { id: 'strip3', kind: 'strip', fields: [], faces: STRIP_FACES, below: 'knob', slot: false });
-  assert.deepEqual(doc.controls.find(c => c.id === 'key4'), { id: 'key4', kind: 'key', fields: C.GESTURES, faces: KEY_FACES, row: 2, col: 1, slot: true });
+  assert.deepEqual(doc.controls.find(c => c.id === 'strip3'), { id: 'strip3', kind: 'strip', fields: [], faces: STRIP_FACES, below: 'knob', spans: [1], slot: false, pictures: false });
+  assert.deepEqual(doc.controls.find(c => c.id === 'key4'), { id: 'key4', kind: 'key', fields: C.GESTURES, faces: KEY_FACES, row: 2, col: 1, slot: true, pictures: true });
+  assert.deepEqual(doc.defaultLayout, DEFAULT);
   assert.equal(JSON.stringify(doc).includes('"run"'), false, 'no code in the catalogue');
+});
+
+test('the README lists every action', () => {
+  const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+  for (const name of Object.keys(ACTIONS)) assert.ok(readme.includes(`| \`${name}\` |`), name);
 });
 
 test('the files are written once, rewritten only when they change, and a failure is only logged', () => {

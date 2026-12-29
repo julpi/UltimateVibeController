@@ -3,7 +3,8 @@
 // every start, and only rewritten when the content changes:
 //
 //   actions.json        every action by name: label, description, the face it brings, what it
-//                       needs from the control; and every control, with the fields it takes
+//                       needs from the control; every control, with the fields it takes; and
+//                       the default layout
 //   layout.schema.json  JSON Schema (2020-12) of the "layout" section
 //
 // Both are built from the registry (actions.js, controls.js, layout.js), so they cannot drift
@@ -12,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const C = require('./controls');
 const { ACTIONS, catalogue } = require('./actions');
-const { VERSION, KEY_FACES, STRIP_FACES } = require('./layout');
+const { VERSION, MAX_PAGES, DEFAULT, KEY_FACES, STRIP_FACES, LIVE_FACES } = require('./layout');
 
 const ACTIONS_FILE = 'actions.json';
 const SCHEMA_FILE = 'layout.schema.json';
@@ -30,9 +31,11 @@ function controlsList() {
   return C.ALL.map(c => {
     const entry = { id: c.id, kind: c.kind, fields: C.fieldsFor(c.id), faces: facesFor(c) };
     if (c.kind === 'key') Object.assign(entry, { row: c.row + 1, col: c.col + 1 });
-    if (c.below) entry.below = c.below;
+    if (c.below) Object.assign(entry, { below: c.below, spans: C.spansFor(c) });
     // Whether the control takes a "slot": every pressable control does, for the slot actions.
     entry.slot = c.kind !== 'strip';
+    // Whether it takes a picture, a symbol and a name of its own.
+    entry.pictures = c.kind === 'key';
     return entry;
   });
 }
@@ -43,8 +46,12 @@ function actionsDoc() {
     holdMs: C.HOLD_MS,
     gestures: C.GESTURES,
     turns: C.TURNS,
+    maxPages: MAX_PAGES,
+    // Faces a picture sits behind; on every other face it fills the key.
+    liveFaces: LIVE_FACES,
     actions: catalogue(),
     controls: controlsList(),
+    defaultLayout: DEFAULT,
   };
 }
 
@@ -55,6 +62,13 @@ function controlSchema(c) {
   const faces = facesFor(c);
   if (faces.length) properties.face = { enum: faces, description: c.kind === 'strip' ? 'What the screen shows.' : "What the control shows; left out, the face of its single action." };
   if (c.kind !== 'strip') properties.slot = { type: 'integer', minimum: 1, description: c.kind === 'key' ? 'The session slot a slot face shows and slot actions act on.' : 'The session slot the slot actions act on.' };
+  if (c.kind === 'strip') properties.span = { enum: C.spansFor(c), description: 'How many screens the widget covers, itself included, to the right.' };
+  if (c.kind === 'key') {
+    const text = description => ({ type: ['string', 'null'], description });
+    properties.image = text('Picture (PNG, JPEG or SVG, up to 2 MB), relative to the deck folder. Fills the key, or sits dimmed behind a live face.');
+    properties.icon = text("Symbol in place of the face's own, on the standard cap. Not on live faces.");
+    properties.label = text('Name shown on the key; "" shows none. Not on live faces.');
+  }
   for (const g of C.fieldsFor(c.id)) properties[g] = { ...binding, description: `Action for ${C.TURNS.includes(g) ? `a turn ${g}` : `a ${g} press`}.` };
   const where = c.kind === 'key' ? ` (row ${c.row + 1}, column ${c.col + 1})` : c.below ? ` (above ${c.below})` : '';
   return {
@@ -72,6 +86,7 @@ function schema() {
     type: 'object',
     properties: {
       version: { const: VERSION },
+      pages: { type: 'integer', minimum: 1, maximum: MAX_PAGES, description: 'How many pages of sessions, each as large as the number of session keys.' },
       controls: {
         type: 'object',
         properties: Object.fromEntries(C.ALL.map(c => [c.id, controlSchema(c)])),

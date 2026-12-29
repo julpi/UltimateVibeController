@@ -11,7 +11,7 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), 'deck-layout-'));
 process.env.HOME = home;
 process.env.LOCALAPPDATA = path.join(home, 'Local');
 process.env.APPDATA = path.join(home, 'Roaming');
-const { loadConfig, configError, CONFIG_FILE } = require('../src/store');
+const { loadConfig, configError, configStamp, CONFIG_FILE } = require('../src/store');
 const { resolve } = require('../src/layout');
 const { createLayoutWatch } = require('../src/layout-watch');
 
@@ -38,13 +38,14 @@ async function until(fn, ms = 3000) {
   return false;
 }
 
-test('a saved change is picked up, a broken save keeps the last good layout, problems are logged', async () => {
+test('a saved change is picked up, a broken save brings the default and an error, problems are logged', async () => {
   save('{}');
   const lines = [];
+  const errors = [];
   let repaints = 0;
   const w = createLayoutWatch({
-    file: CONFIG_FILE, loadConfig, configError, resolve,
-    log: m => lines.push(m), repaint: () => { repaints++; }, debounceMs: 30,
+    file: CONFIG_FILE, loadConfig, configError, resolve, stamp: configStamp,
+    log: m => lines.push(m), repaint: () => { repaints++; }, onError: e => errors.push(e), debounceMs: 30,
   });
   try {
     w.start();
@@ -57,31 +58,34 @@ test('a saved change is picked up, a broken save keeps the last good layout, pro
     assert.equal(w.current().controls.key7.face, 'approve');
     assert.match(lines.at(-1), /^layout reloaded \(config\.json changed\)$/);
 
-    // A half-saved file: the swap stays.
+    // A broken file: the default layout, and the reason for the menu bar.
     save('{ "layout": { "controls": { "key7": ');
-    assert.ok(await until(() => lines.some(l => l.startsWith('config.json cannot be read'))), lines.join(' | '));
-    assert.equal(w.current().controls.key7.face, 'approve');
-    assert.equal(repaints, 1);
+    assert.ok(await until(() => repaints === 2), lines.join(' | '));
+    assert.ok(lines.some(l => l.startsWith('config.json cannot be read')));
+    assert.equal(w.current().controls.key7.face, 'new');
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /^config\.json cannot be read/);
+    assert.equal(w.error(), errors[0]);
 
     // Fixed, with one typo: the rest applies, the typo is named.
     save(JSON.stringify({ layout: { controls: { key14: { single: 'plan', double: 'shipp' } } } }));
-    assert.ok(await until(() => repaints === 2), lines.join(' | '));
-    assert.equal(w.current().controls.key7.face, 'new', 'key7 is back to default');
-    assert.equal(w.current().controls.key14.double, undefined);
+    assert.ok(await until(() => repaints === 3), lines.join(' | '));
+    assert.deepEqual(errors.slice(1), [null], 'the error is taken back');
+    assert.deepEqual(w.current().controls.key14, { face: 'blank' });
     assert.ok(lines.some(l => /^layout reloaded .*1 problem/.test(l)), lines.join(' | '));
     assert.ok(lines.some(l => /^layout: layout\.controls\.key14\.double: unknown action "shipp"/.test(l)), lines.join(' | '));
 
     // Saving the same layout again is not a change.
     save(JSON.stringify({ layout: { controls: { key14: { single: 'plan', double: 'shipp' } } }, brightness: 50 }));
     await sleep(300);
-    assert.equal(repaints, 2);
+    assert.equal(repaints, 3);
 
     // A mistake that changes no control is still reported, once.
     const n = lines.length;
     save(JSON.stringify({ layout: { controls: { key14: { single: 'plan', double: 'shipp' }, key16: { single: 'ship' } } } }));
     assert.ok(await until(() => lines.some(l => /^layout unchanged .*2 problem/.test(l))), lines.join(' | '));
     assert.ok(lines.slice(n).some(l => /key16: no such control/.test(l)));
-    assert.equal(repaints, 2);
+    assert.equal(repaints, 3);
 
     // A file renamed over config.json with the very same modification time is still a new file.
     const tmp = `${CONFIG_FILE}.other`;
@@ -89,16 +93,40 @@ test('a saved change is picked up, a broken save keeps the last good layout, pro
     const before = fs.statSync(CONFIG_FILE);
     fs.utimesSync(tmp, before.atime, before.mtime);
     fs.renameSync(tmp, CONFIG_FILE);
-    assert.ok(await until(() => repaints === 3), lines.join(' | '));
+    assert.ok(await until(() => repaints === 4), lines.join(' | '));
     assert.equal(w.current().controls.key10.face, 'next');
 
     // Other files in the folder do not count.
     fs.writeFileSync(path.join(path.dirname(CONFIG_FILE), 'deck.log'), 'x');
     await sleep(200);
-    assert.equal(repaints, 3);
+    assert.equal(repaints, 4);
   } finally {
     w.stop();
   }
+});
+
+test('a save no event reported is picked up by the next poke', async () => {
+  save('{}');
+  let repaints = 0;
+  const w = createLayoutWatch({ file: CONFIG_FILE, loadConfig, configError, resolve, stamp: configStamp, repaint: () => { repaints++; }, debounceMs: 10 });
+  w.check(); // not started: no watch, so no event can come
+  w.poke();
+  save(JSON.stringify({ layout: { controls: { key7: { single: 'ship' } } } }));
+  await sleep(50);
+  assert.equal(repaints, 0);
+  w.poke();
+  assert.ok(await until(() => repaints === 1));
+  assert.equal(w.current().controls.key7.face, 'ship');
+  w.stop();
+});
+
+test('a layout of the wrong type is an error too', () => {
+  save('{ "layout": [] }');
+  const errors = [];
+  const w = createLayoutWatch({ file: CONFIG_FILE, loadConfig, configError, resolve, onError: e => errors.push(e) });
+  w.check();
+  assert.equal(w.current().controls.key7.single, 'new');
+  assert.deepEqual(errors, ['layout: not an object']);
 });
 
 test('a config that never could be read gives the default layout', () => {

@@ -8,17 +8,26 @@
 //      listed there replaces that control's default as a whole; every other control stays default.
 //
 // A resolved binding, per control id (controls.js):
-//   { face, slot, single, double, triple, long, left, right }
+//   { face, slot, image, icon, label, span, single, double, triple, long, left, right }
 // face: what the key draws (render.js), by default the face of its single action; slot: 1-based
-// session slot, for a slot face or a slot action; the rest: action names (actions.js), each
-// optional. A problem never stops the deck: it is reported, and only the faulty part is dropped.
+// session position on a page, for a slot face or a slot action; image, icon, label: a key's own
+// picture, symbol and name (pictures.js); span: how many screens a strip widget covers (left out:
+// one), and covered: the widget lying over this screen; the rest: action names (actions.js).
+//
+// A problem never stops the deck. A control that cannot be mapped (an unknown action or face, a
+// slot missing) is turned off and reported. A layout that is no layout at all (not an object)
+// leaves the default in force and comes back as `error`, which the menu bar shows.
 const C = require('./controls');
 const { ACTIONS, actionName } = require('./actions');
 const DEFAULT = require('./default-layout.json');
 
 const VERSION = 1;
 const KEY_FACES = ['slot', 'new', 'approve', 'reject', 'ship', 'plan', 'voice', 'stop', 'model', 'effort', 'next', 'page', 'project', 'blank'];
-const STRIP_FACES = ['voice', 'stop', 'effort', 'blank'];
+const STRIP_FACES = ['voice', 'stop', 'effort', 'model', 'next', 'project', 'page', 'sessions', 'blank'];
+// Faces that show something live. A picture sits dimmed behind them and never replaces them.
+const LIVE_FACES = ['slot', 'model', 'effort', 'next', 'page', 'project'];
+const MAX_PAGES = 10;
+const OFF = { face: 'blank' };
 
 const clone = o => JSON.parse(JSON.stringify(o));
 const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -48,63 +57,121 @@ function foldGestures(controls, gestures, skip, problems) {
   }
 }
 
-// One control's entry from the layout section, checked. Returns the binding, or null to keep the
-// default (the entry is unusable as a whole).
+// One control's entry from the layout section, checked. An entry that cannot be mapped turns the
+// whole control off: half a control would do something other than what was written.
 function control(id, entry, problems) {
   const where = `layout.controls.${id}`;
   const c = C.BY_ID[id];
+  // The knob has no face; off, it is a control with nothing bound.
+  const off = () => (c.kind === 'knob' ? {} : { ...OFF });
   // null: nothing on this control (a dark key, presses do nothing).
-  if (entry === null) return { face: 'blank' };
-  if (!isObject(entry)) { problems.push(`${where}: not an object; default kept`); return null; }
+  if (entry === null) return off();
+  const bad = [];
+  const fail = msg => bad.push(msg);
+  const ignored = msg => problems.push(`${msg}; ignored`);
+  if (!isObject(entry)) { problems.push(`${where}: not an object; turned off`); return off(); }
   const fields = C.fieldsFor(id);
   const b = {};
+  const extras = { strip: ['face', 'span'], key: ['face', 'slot', 'image', 'icon', 'label'], round: ['face', 'slot'], knob: ['slot'] }[c.kind];
   for (const [field, value] of Object.entries(entry)) {
-    if (field === 'face' || field === 'slot') continue;
+    if (extras.includes(field)) continue;
     if (!fields.includes(field)) {
-      problems.push(`${where}.${field}: ${c.kind === 'strip' ? 'a strip screen only takes a face' : `not a ${c.kind === 'knob' ? 'knob' : c.kind} gesture`}; ignored`);
+      ignored(`${where}.${field}: ${c.kind === 'strip' ? 'a strip screen only takes a face and a span' : `not something a ${c.kind} takes`}`);
       continue;
     }
     // null or "": nothing on this gesture.
     if (value === null || value === '') continue;
     const name = actionName(value);
-    if (!name) { problems.push(`${where}.${field}: unknown action ${JSON.stringify(value)}; does nothing`); continue; }
+    if (!name) { fail(`${where}.${field}: unknown action ${JSON.stringify(value)}`); continue; }
     b[field] = name;
   }
-  if ('slot' in entry && c.kind === 'strip') problems.push(`${where}.slot: a strip screen only takes a face; ignored`);
-  else if ('slot' in entry) {
+  if ('slot' in entry && extras.includes('slot')) {
     if (Number.isInteger(entry.slot) && entry.slot >= 1) b.slot = entry.slot;
-    else problems.push(`${where}.slot: ${JSON.stringify(entry.slot)} is not a slot number (1, 2, ...); ignored`);
+    else fail(`${where}.slot: ${JSON.stringify(entry.slot)} is not a slot number (1, 2, ...)`);
   }
-  const faces = c.kind === 'strip' ? STRIP_FACES : KEY_FACES;
-  if ('face' in entry) {
-    if (faces.includes(entry.face)) b.face = entry.face;
-    else problems.push(`${where}.face: unknown face ${JSON.stringify(entry.face)}; ${c.kind === 'strip' ? 'blank' : "the single action's face is used"}`);
+  if ('span' in entry && extras.includes('span')) {
+    if (!C.spansFor(c).includes(entry.span)) fail(`${where}.span: ${JSON.stringify(entry.span)} does not fit; ${id} can cover ${C.spansFor(c).join(' or ')}`);
+    else if (entry.span > 1) b.span = entry.span;
   }
-  if (!b.face) {
-    if (c.kind === 'strip') b.face = 'face' in entry ? 'blank' : DEFAULT.controls[id].face;
-    else if (c.kind !== 'knob') b.face = (b.single && ACTIONS[b.single].face) || 'blank';
+  if ('face' in entry && extras.includes('face')) {
+    if ((c.kind === 'strip' ? STRIP_FACES : KEY_FACES).includes(entry.face)) b.face = entry.face;
+    else fail(`${where}.face: unknown face ${JSON.stringify(entry.face)}`);
   }
+  if (!b.face && c.kind !== 'knob') b.face = c.kind === 'strip' ? DEFAULT.controls[id].face : (b.single && ACTIONS[b.single].face) || 'blank';
   if (b.face === 'slot' && c.kind !== 'key') {
-    problems.push(`${where}.face: only keys show a slot; the single action's face is used`);
-    b.face = (b.single && ACTIONS[b.single].face) || 'blank';
+    if (entry.face === 'slot') fail(`${where}.face: only keys show a slot`);
+    else b.face = 'blank'; // a round button jumping to a session: nothing to draw
   }
-  if (b.face === 'slot' && !b.slot) {
-    problems.push(`${where}: a slot face needs "slot"; blank`);
-    b.face = 'blank';
+  const usesSlot = b.face === 'slot' || fields.some(g => (ACTIONS[b[g]]?.needs || []).includes('slot'));
+  if (usesSlot && !('slot' in entry)) fail(`${where}: a slot face or action needs "slot"`);
+  if (bad.length) {
+    problems.push(...bad.map(m => `${m}; ${id} turned off`));
+    return off();
   }
-  for (const g of fields) {
-    const a = ACTIONS[b[g]];
-    if (a && (a.needs || []).includes('slot') && !b.slot) {
-      problems.push(`${where}.${g}: ${b[g]} needs "slot"; does nothing`);
-      delete b[g];
-    }
-  }
-  // A slot nothing uses (no slot face, no slot action) is dropped, so it cannot move the pages.
-  if (b.slot && b.face !== 'slot' && !fields.some(g => (ACTIONS[b[g]]?.needs || []).includes('slot'))) {
-    problems.push(`${where}.slot: nothing on this control uses a slot; ignored`);
+  // A slot nothing uses is dropped, so it does not count as a session key.
+  if (b.slot && !usesSlot) {
+    ignored(`${where}.slot: nothing on this control uses a slot`);
     delete b.slot;
   }
+  if (c.kind === 'key') picture(where, entry, b, ignored);
   return b;
+}
+
+// A key's own picture ("image"), symbol ("icon") and name ("label"). Whether the file can be read
+// is found out when it is drawn (pictures.js); until then only the kind of value is checked. A
+// mistake here costs the picture, never the key.
+function picture(where, entry, b, ignored) {
+  const live = LIVE_FACES.includes(b.face);
+  for (const f of ['image', 'icon']) {
+    if (!(f in entry) || entry[f] === null || entry[f] === '') continue;
+    if (typeof entry[f] !== 'string') ignored(`${where}.${f}: not a file path`);
+    else if (f === 'icon' && b.image) ignored(`${where}.icon: the key already has an image`);
+    else if (f === 'icon' && live) ignored(`${where}.icon: a ${b.face} face keeps its own drawing (an image can sit behind it)`);
+    else b[f] = entry[f];
+  }
+  if (!('label' in entry) || entry.label === null) return;
+  if (typeof entry.label !== 'string') ignored(`${where}.label: not a text`);
+  else if (live) ignored(`${where}.label: a ${b.face} face shows its own text`);
+  else b.label = entry.label;
+}
+
+// Two keys showing the same session: the first in key order keeps it, the later one is off.
+function dropDuplicates(controls, problems) {
+  const owner = new Map();
+  for (const { id } of C.KEYS) {
+    const b = controls[id];
+    if (b.face !== 'slot') continue;
+    if (!owner.has(b.slot)) { owner.set(b.slot, id); continue; }
+    problems.push(`layout.controls.${id}: slot ${b.slot} is already on ${owner.get(b.slot)}; ${id} turned off`);
+    controls[id] = { ...OFF };
+  }
+}
+
+// Numbers the sessions of a page without gaps, in the order of the slot numbers: with slots 1, 2
+// and 4 in use, 4 becomes the third. So a page holds exactly as many sessions as the layout has
+// keys for, and every page after it starts where the last one ended. Returns how many.
+function numberSlots(controls) {
+  const used = Object.values(controls).filter(b => b.slot);
+  const order = [...new Set(used.map(b => b.slot))].sort((a, b) => a - b);
+  for (const b of used) b.slot = order.indexOf(b.slot) + 1;
+  return order.length;
+}
+
+// Lays the strip widgets out, left to right: a wide one covers the screens to its right. `own`:
+// the strips the layout section sets; one of those under a wider neighbour is a mistake, while a
+// default one just makes room.
+function placeStrips(controls, own, problems) {
+  let over = null;
+  let until = 0;
+  for (const s of C.STRIPS) {
+    if (s.index < until) {
+      if (own.has(s.id) && controls[s.id].face !== 'blank') problems.push(`layout.controls.${s.id}: under ${over}, which covers ${controls[over].span} screens; ${s.id} turned off`);
+      controls[s.id] = { ...OFF, covered: over };
+      continue;
+    }
+    over = s.id;
+    until = s.index + (controls[s.id].span || 1);
+  }
 }
 
 function build(cfg = {}) {
@@ -112,31 +179,35 @@ function build(cfg = {}) {
   const controls = clone(DEFAULT.controls);
   const own = new Set();
   const layout = cfg.layout;
+  let error = null;
+  let maxPages = DEFAULT.pages;
   if (layout !== undefined && layout !== null) {
-    if (!isObject(layout)) problems.push('layout: not an object; default layout used');
+    if (!isObject(layout)) error = 'layout: not an object';
+    else if (layout.controls !== undefined && !isObject(layout.controls)) error = 'layout.controls: not an object';
     else {
       if ('version' in layout && layout.version !== VERSION) problems.push(`layout.version: ${JSON.stringify(layout.version)}, this deck reads version ${VERSION}; read as ${VERSION}`);
-      for (const k of Object.keys(layout)) if (k !== 'version' && k !== 'controls') problems.push(`layout.${k}: unknown; ignored`);
-      if (layout.controls !== undefined && !isObject(layout.controls)) problems.push('layout.controls: not an object; ignored');
-      else {
-        for (const [id, entry] of Object.entries(layout.controls || {})) {
-          if (!Object.hasOwn(C.BY_ID, id)) { problems.push(`layout.controls.${id}: no such control; ignored`); continue; }
-          const b = control(id, entry, problems);
-          if (b) { controls[id] = b; own.add(id); }
-        }
+      for (const k of Object.keys(layout)) if (!['version', 'pages', 'controls'].includes(k)) problems.push(`layout.${k}: unknown; ignored`);
+      if ('pages' in layout) {
+        if (Number.isInteger(layout.pages) && layout.pages >= 1 && layout.pages <= MAX_PAGES) maxPages = layout.pages;
+        else problems.push(`layout.pages: ${JSON.stringify(layout.pages)} is not a number from 1 to ${MAX_PAGES}; ${maxPages} used`);
+      }
+      for (const [id, entry] of Object.entries(layout.controls || {})) {
+        if (!Object.hasOwn(C.BY_ID, id)) { problems.push(`layout.controls.${id}: no such control; ignored`); continue; }
+        controls[id] = control(id, entry, problems);
+        own.add(id);
       }
     }
   }
   foldGestures(controls, cfg.gestures, own, problems);
-  // Page 2 adds the highest slot number any control reaches on page 1 (6 by default), so moving
-  // or removing a slot key never shifts the others or reaches a slot twice.
-  const slots = [...new Set(Object.values(controls).map(b => b.slot).filter(Number.isInteger))];
-  const slotsPerPage = Math.max(0, ...slots) || 6;
-  // The slots the two pages reach (0-based), so sessions are only placed where a key shows them.
-  // Page 2 exists only while some control switches to it.
-  const pages = Object.values(controls).some(b => Object.values(b).includes('page.toggle')) ? 2 : 1;
-  const reach = [0, 1].slice(0, pages).flatMap(p => slots.map(s => s - 1 + p * slotsPerPage)).sort((a, b) => a - b);
-  return { controls, slotsPerPage, pages, reach, problems };
+  dropDuplicates(controls, problems);
+  placeStrips(controls, own, problems);
+  const slotsPerPage = numberSlots(controls);
+  // Later pages exist only while there are sessions to show and some control turns the page.
+  const turns = Object.values(controls).some(b => Object.values(b).some(v => v === 'page.toggle' || v === 'page.prev'));
+  const pages = slotsPerPage && turns ? maxPages : 1;
+  // The session positions the pages reach (0-based): sessions are only placed where a key shows them.
+  const reach = Array.from({ length: pages * slotsPerPage }, (_, i) => i);
+  return { controls, slotsPerPage, pages, reach, problems, error };
 }
 
 // Resolved once per config object: loadConfig() hands back the same object until the file changes.
@@ -147,4 +218,4 @@ function resolve(config = {}) {
   return r;
 }
 
-module.exports = { resolve, DEFAULT, VERSION, KEY_FACES, STRIP_FACES };
+module.exports = { resolve, DEFAULT, VERSION, MAX_PAGES, KEY_FACES, STRIP_FACES, LIVE_FACES };

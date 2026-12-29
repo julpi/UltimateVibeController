@@ -2,18 +2,20 @@
 //
 // The folder is watched, not the file: editors save by writing a new file and renaming it over
 // the old one, which a watch on the file itself would miss. A change is read, checked and drawn
-// at once, and each problem in it is logged by name. Nothing polls: between changes,
-// loadConfig() answers from its cache. While config.json cannot be read (a half-saved edit, a
-// stray comma), the last layout that could be stays in force.
+// at once, and each problem in it is logged by name. While config.json cannot be read (a stray
+// comma), or its layout is no layout at all, the default layout is in force and onError gets the
+// reason, for the menu bar; it gets null once the file is good again.
 const fs = require('node:fs');
 const path = require('node:path');
 
-function createLayoutWatch({ file, loadConfig, configError, resolve, log = () => {}, repaint = () => {}, debounceMs = 150, retryMs = 10000 }) {
+function createLayoutWatch({ file, loadConfig, configError, resolve, stamp = null, log = () => {}, repaint = () => {}, onError = () => {}, debounceMs = 150, retryMs = 10000 }) {
   // The layout in force: input and drawing both read it, and it changes only in check(), right
   // before the repaint, so a key never acts on a binding its face does not show yet.
   let last = null;
   let shown = null;  // JSON of the controls last announced, to repaint only on real changes
   let reported = '[]'; // JSON of the problems last logged, to log each new set once
+  let failed = null;  // why the default layout stands in for the file's, while it does
+  let seen = null;    // stamp() of the config.json last checked
   let timer = null;
   let watcher = null;
 
@@ -23,10 +25,16 @@ function createLayoutWatch({ file, loadConfig, configError, resolve, log = () =>
 
   // Reads config.json again and, if the layout changed, logs it with its problems and repaints.
   function check(why) {
+    if (stamp) seen = stamp();
     const cfg = loadConfig();
-    const err = configError();
-    if (err) { log(`config.json cannot be read (${err}); the last good layout stays`); return false; }
-    const r = resolve(cfg);
+    const unreadable = configError();
+    const r = resolve(unreadable ? {} : cfg);
+    const err = unreadable ? `config.json cannot be read (${unreadable})` : r.error || null;
+    if (err !== failed) {
+      if (err) log(`${err}; the default layout is used until it is fixed`);
+      failed = err;
+      onError(err);
+    }
     const prev = last;
     last = r;
     const json = JSON.stringify(r.controls);
@@ -41,10 +49,22 @@ function createLayoutWatch({ file, loadConfig, configError, resolve, log = () =>
     reported = problems;
     const parts = [first ? 'layout loaded' : changed ? 'layout reloaded' : 'layout unchanged'];
     if (why) parts.push(`(${why})`);
-    log(`${parts.join(' ')}${cfg.layout ? '' : ', default'}${r.problems.length ? `, ${r.problems.length} problem(s)` : ''}`);
+    log(`${parts.join(' ')}${cfg.layout && !err ? '' : ', default'}${r.problems.length ? `, ${r.problems.length} problem(s)` : ''}`);
     for (const p of r.problems) log(`layout: ${p}`);
     if (changed && !first) repaint();
     return changed && !first;
+  }
+
+  // Checks config.json soon if it is not the one last checked. Called for every event in the
+  // folder whatever file it names, since macOS can report a rename under the temporary name only,
+  // and by the deck's own refresh, in case an event never comes.
+  function poke() {
+    if (!stamp || seen === null || stamp() === seen) return;
+    schedule();
+  }
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(() => check(`${path.basename(file)} changed`), debounceMs);
   }
 
   // A watch that fails to start or breaks later is tried again after retryMs, and the config is
@@ -62,9 +82,8 @@ function createLayoutWatch({ file, loadConfig, configError, resolve, log = () =>
     };
     try {
       watcher = fs.watch(dir, (event, changed) => {
-        if (changed && changed !== name) return;
-        clearTimeout(timer);
-        timer = setTimeout(() => check(`${name} changed`), debounceMs);
+        if (!changed || changed === name) schedule();
+        else poke();
       });
       watcher.on('error', again);
       return true;
@@ -85,7 +104,7 @@ function createLayoutWatch({ file, loadConfig, configError, resolve, log = () =>
     watcher = null;
   }
 
-  return { current, check, start, stop };
+  return { current, check, poke, error: () => failed, start, stop };
 }
 
 module.exports = { createLayoutWatch };

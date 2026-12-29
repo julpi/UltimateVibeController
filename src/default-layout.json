@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "pages": 2,
   "controls": {
     "key1":  { "face": "slot", "slot": 1, "single": "slot.jump", "long": "slot.hide" },
     "key2":  { "face": "slot", "slot": 2, "single": "slot.jump", "long": "slot.hide" },
