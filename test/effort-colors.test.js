@@ -36,3 +36,7 @@ test('a pending pick is hollow but keeps its level colour; the app accent does n
   assert.ok(!face(false).includes('stroke='));
   assert.equal(face(false).split('#123456').length - 1, 1, 'only the bar at the top edge');
 });
+
+test('a pending pick does not ask for a knob press: it applies itself once the knob rests', () => {
+  assert.doesNotMatch(R.effortFace('high', true, 1, CLAUDE), /PRESS/);
+});

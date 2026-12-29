@@ -236,7 +236,7 @@ function effortFace(level, pending, tick, efforts = EFFORTS) {
   inner += `<text x="72" y="76" text-anchor="middle" font-size="${String(level || '').length > 5 ? 30 : 34}" font-weight="700" fill="${effortColor(level, list)}">${esc(level || '?')}</text>`;
   inner += effortBars(list, level, pending, { baseline: 112, w: list.length > 5 ? 12 : 14, gap: 6 });
   if (pending) {
-    inner += `<text x="72" y="134" text-anchor="middle" font-size="14" font-weight="600" fill="${COLORS.input}" opacity="${tick % 2 ? 1 : 0.45}">PRESS KNOB</text>`;
+    inner += `<text x="72" y="134" text-anchor="middle" font-size="14" font-weight="600" fill="${COLORS.input}" opacity="${tick % 2 ? 1 : 0.45}">NOT SET YET</text>`;
   } else {
     inner += `<text x="72" y="134" text-anchor="middle" font-size="14" font-weight="600" fill="#5d6068">TURN KNOB</text>`;
   }
