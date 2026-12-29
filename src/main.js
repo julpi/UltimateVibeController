@@ -782,12 +782,15 @@ function voiceStop({ pid, host }, { long = false, send = true } = {}) {
 }
 
 // Voice call: the app's spoken conversation, started or ended by pressing its own button on this
-// Mac. Only where the app has one, and never over a dictation still running or being sent.
+// Mac. Only where the app has one, and never over a dictation still running or being sent. When it is
+// the control's single press, that press also sends a dictation that is on, and is plain Voice in an
+// app without calls, so the button is never dead.
 const canCall = (prov = activeProvider(), host = activeHost()) => host === 'local' && !!prov.actions.voiceCall;
-function voiceCall(i) {
+function voiceCall(i, id) {
   const prov = activeProvider();
   const pid = prov.id;
   if (busyOpening(pid, i)) return;
+  if (id && bind(id).single === 'voice.call' && (isListening() || !canCall(prov))) { voicePress(i, false); return; }
   const no = !canCall(prov) ? 'not available here' : appClosed(pid) ? 'the app is closed' : dictating(pid) ? 'dictation is on' : '';
   if (no) { log(`voice call on ${targetKey()}: ${no}`); showAlert(i); return; }
   const cmds = prov.actions.voiceCall();
@@ -852,7 +855,7 @@ const D = {
   repaintAll: () => repaintAll(),
   cycleMode: () => cycleMode(),
   voice: (i, long) => voicePress(i, long),
-  voiceCall: i => voiceCall(i),
+  voiceCall: (i, id) => voiceCall(i, id),
   model: (i, long) => modelPress(i, long),
   effortStep: delta => effortStep(delta),
   effortPress: i => effortPress(i),
@@ -950,10 +953,12 @@ const talk = createPushToTalk({
   gestures: G,
   voice: {
     listening: isListening,
+    current: () => ({ pid: activeProviderId(), host: activeHost() }),
     start: k => { const s = voiceStart(); showOk(k.index); talkDone(); return s; },
     finish: s => { voiceStop(s); talkDone(); },
     cancel: s => { voiceStop(s, { send: false }); talkDone(); },
   },
+  startMs: () => Number(loadConfig().voiceHoldStartMs ?? 250),
   log,
 });
 const hasHold = G.hasHold;
