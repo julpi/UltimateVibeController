@@ -14,6 +14,7 @@ ObjC.import('ApplicationServices');
 const BUNDLE = 'com.anthropic.claudefordesktop';
 const END = ['end call', 'end voice call', 'stop voice mode', 'end voice mode'];
 const START = ['talk to claude', 'use voice mode'];
+const RELATED = /\b(voice|call|talk|dictat\w*|record|microphone)\b/i;
 const MAX_NODES = 6000;
 
 function attr(el, name) {
@@ -40,19 +41,21 @@ function search(root) {
   const queue = [root];
   let start = null;
   let count = 0;
+  const related = new Set(); // short names of voice-like controls, for the log when none match
   while (queue.length && count < MAX_NODES) {
     const el = queue.shift();
     count++;
     if (/^AX(Button|CheckBox|PopUpButton|MenuButton)$/.test(text(el, 'AXRole'))) {
       for (const n of names(el)) {
         const l = n.toLowerCase();
-        if (END.includes(l)) return { end: { el, name: n }, start, count };
+        if (END.includes(l)) return { end: { el, name: n }, start, count, related };
+        if (n.length <= 40 && RELATED.test(n)) related.add(n);
         if (!start && START.includes(l)) start = { el, name: n };
       }
     }
     queue.push(...children(el));
   }
-  return { end: null, start, count };
+  return { end: null, start, count, related };
 }
 
 function run(argv) {
@@ -64,12 +67,14 @@ function run(argv) {
   $.AXUIElementSetAttributeValue(app, $('AXManualAccessibility'), $.kCFBooleanTrue);
 
   let count = 0;
+  let related = new Set();
   for (let attempt = 0; attempt < 8; attempt++) {
     if (attempt) delay(0.25);
     const win = attr(app, 'AXFocusedWindow') || attr(app, 'AXMainWindow');
     if (!win || win.isNil()) continue;
     const found = search(win);
     count = found.count;
+    related = found.related;
     const hit = found.end || found.start;
     if (!hit) continue;
     const what = found.end ? 'end' : 'start';
@@ -77,5 +82,5 @@ function run(argv) {
     const e = $.AXUIElementPerformAction(hit.el, $('AXPress'));
     return e === 0 ? `ok ${what} ${hit.name}` : `err the ${hit.name} button did not take the press (${e})`;
   }
-  return `err no call button in the front Claude window (${count} elements)`;
+  return `err no call button in the front Claude window (${count} elements; voice-like buttons: ${[...related].join(', ') || 'none'})`;
 }
