@@ -89,7 +89,7 @@ function sender() {
       if (line.startsWith('fg ')) {
         try { fgInfo = JSON.parse(line.slice(3)); } catch {}
         checkActiveTarget();
-      } else if (line && !line.startsWith('ok ')) {
+      } else if (line && (!line.startsWith('ok ') || line.startsWith('ok call '))) {
         log(`helper: ${line}`);
       }
     }
@@ -781,6 +781,24 @@ function voiceStop({ pid, host }, { long = false, send = true } = {}) {
   }
 }
 
+// Voice call: the app's spoken conversation, started or ended by pressing its own button on this
+// Mac. Only where the app has one, and never over a dictation still running or being sent.
+const canCall = (prov = activeProvider(), host = activeHost()) => host === 'local' && !!prov.actions.voiceCall;
+function voiceCall(i) {
+  const prov = activeProvider();
+  const pid = prov.id;
+  if (busyOpening(pid, i)) return;
+  const no = !canCall(prov) ? 'not available here' : appClosed(pid) ? 'the app is closed' : dictating(pid) ? 'dictation is on' : '';
+  if (no) { log(`voice call on ${targetKey()}: ${no}`); showAlert(i); return; }
+  const cmds = prov.actions.voiceCall();
+  const last = cmds.length - 1;
+  cmds[last] = { ...cmds[last], id: onDone(ok => {
+    log(`voice call button on ${pid}: ${ok ? 'pressed' : 'failed'}`);
+    if (ok) showOk(i); else showAlert(i);
+  }, 30000) };
+  runAction(cmds, pid, 'local');
+}
+
 // Model: next model, or (held) back to the default.
 function modelPress(i, long) {
   const prov = activeProvider();
@@ -834,6 +852,7 @@ const D = {
   repaintAll: () => repaintAll(),
   cycleMode: () => cycleMode(),
   voice: (i, long) => voicePress(i, long),
+  voiceCall: i => voiceCall(i),
   model: (i, long) => modelPress(i, long),
   effortStep: delta => effortStep(delta),
   effortPress: i => effortPress(i),
@@ -921,6 +940,10 @@ const G = createGestures({
   run: perform,
   log,
   where: targetKey,
+  // A tap that stops a dictation does not wait for a second tap, which could start a call; nor
+  // does any tap in an app without calls. Push-to-talk's own runs carry no single: they count.
+  instant: (k, b) => b.single === 'voice.toggle' && b.double === 'voice.call' && !b.triple
+    && (isListening() || !canCall()),
 });
 const talkDone = () => { draw(); setTimeout(refreshAndDraw, 50); };
 const talk = createPushToTalk({

@@ -63,7 +63,7 @@ The same, with each app's keystrokes (regenerate the picture with `node tools/ch
 | **Model** | Cycle models (Claude / Codex) or open model selector (Antigravity: `Ctrl+/`) | Back to default model |
 | **Plan** | Types `/plan` | `/code-review` (Claude), `/review` (Codex), `/boost` (Antigravity) |
 | **Page** | Slots 1-6 / 7-12 | Cycle auto → Claude → Codex → Antigravity → remote PCs (only apps that are running) |
-| **Voice** (round) | Tap to start talking, tap again to send (Claude: `Ctrl+D`, Codex: `Ctrl+Shift+D`, Antigravity: `Ctrl+M`) | Push-to-talk: talk while it is down, let go to send. While already listening: send, with extra time to finish |
+| **Voice** (round) | Tap to start talking, tap again to send (Claude: `Ctrl+D`, Codex: `Ctrl+Shift+D`, Antigravity: `Ctrl+M`). Tap twice for a [voice call](#voice-calls) (Claude on macOS) | Push-to-talk: talk while it is down, let go to send. While already listening: send, with extra time to finish |
 | **Stop** (round) | Halt the agent (Claude: `Esc`, Codex: double `Esc`, Antigravity: `Ctrl+D`) | |
 | **Knob** | Turn: reasoning low → max (Claude/Codex), applied once the knob rests (`effortApplyMs`). Same colours in every app: grey, green, amber, red, and purple for the model's top level; hollow bars mean not applied yet · Press: nothing for now | |
 
@@ -226,6 +226,19 @@ Push-to-talk works on any key or round button whose `single` is `voice.toggle` a
 `voice.send-slow` or left out. Set `long` to `none` to turn it off. A `double` or `triple` on the
 same button does not delay the start: dictation starts on the first press, and is stopped without
 sending when the double or triple runs.
+
+## Voice calls
+
+Tap **Voice** twice quickly to start a spoken conversation with the Claude session on screen
+(the app's **Talk to Claude** button), and twice again to end it. macOS only.
+
+The first tap starts dictation as usual; the second one stops it, sends nothing and starts the
+call. While you are dictating, a tap still stops and sends at once.
+
+The app has no shortcut for this, so the deck finds the button by its accessibility name and
+presses it. If Anthropic renames it, change the names at the top of
+[`src/call-button-mac.jxa`](src/call-button-mac.jxa); the deck's log lists the voice-like buttons
+it saw when none matched.
 
 ## Tuning
 
