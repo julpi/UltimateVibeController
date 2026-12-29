@@ -240,6 +240,37 @@ presses it. If Anthropic renames it, change the names at the top of
 [`src/call-button-mac.jxa`](src/call-button-mac.jxa); the deck's log lists the voice-like buttons
 it saw when none matched.
 
+## Choosing what Voice does
+
+Every part of the Voice button can be changed in `config.json`, without a restart. The button is
+`round1` in the [`layout`](#layout) section; the same lines work on any key. Pick one:
+
+| Setup | `round1` |
+|---|---|
+| Tap or hold to dictate, double press for a call (default) | `{ "face": "voice", "single": "voice.toggle", "double": "voice.call", "long": "voice.send-slow" }` |
+| Click for a call, hold to dictate | `{ "face": "voice", "single": "voice.call", "long": "voice.hold" }` |
+| The same, with a double press for hands-free dictation | `{ "face": "voice", "single": "voice.call", "double": "voice.toggle", "long": "voice.hold" }` |
+| Click to dictate, hold for a call | `{ "face": "voice", "single": "voice.toggle", "long": "voice.call" }` |
+| Dictation only | `{ "face": "voice", "single": "voice.toggle", "long": "voice.send-slow" }` |
+
+For example:
+
+```json
+{ "layout": { "version": 1, "controls": {
+  "round1": { "face": "voice", "single": "voice.call", "long": "voice.hold" }
+} } }
+```
+
+With a click for a call, a click also sends a dictation that is on, and in an app without calls it
+is plain Voice. A double press on such a button makes the click wait `tapWindowMs` first.
+
+The timings, in milliseconds:
+
+- `tapWindowMs` (350): how close together the presses of a double are, on every control.
+- `voiceHoldStartMs` (250): with `voice.hold` under a call, how long the button is down before
+  dictation starts. Let go before 0.7 s, it is a click: that dictation is dropped, not sent.
+- `voiceSendMs` (1000) and `voiceHoldSendMs` (2500): the wait before Enter, for the text to land.
+
 ## Tuning
 
 Everything lives in `%LOCALAPPDATA%\ClaudeDeck\config.json` (on macOS,
@@ -258,7 +289,8 @@ changing a setting.
   "projectCount": 5,
   "effortApplyMs": 700,
   "voiceSendMs": 1000,
-  "voiceHoldSendMs": 2500
+  "voiceHoldSendMs": 2500,
+  "voiceHoldStartMs": 250
 }
 ```
 
@@ -387,6 +419,7 @@ The old names from the `gestures` setting, such as `model` or `page`, still work
 | `voice.toggle` | Tap to start dictation and tap again to send it, or hold to talk and let go to send. | voice |
 | `voice.send-slow` | Like Voice, but waits longer before sending, for a long prompt's text to land. | voice |
 | `voice.call` | Start the Claude app's spoken conversation (Talk to Claude) in the session on screen; again to end it. macOS only. | voice |
+| `voice.hold` | As a long press on a key or round button: dictate while it is down, let go to send. On any other gesture, or on the knob, it is the same as Voice. | voice |
 | `model.next` | Next model. | model |
 | `model.default` | Back to the app's default model. | model |
 | `next` | Jump to the session that has waited longest on you, then scroll to the bottom. | next |

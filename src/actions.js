@@ -97,7 +97,11 @@ const ACTIONS = {
   },
   'voice.call': {
     label: 'Voice call', description: "Start the Claude app's spoken conversation (Talk to Claude) in the session on screen; again to end it. macOS only.", face: 'voice',
-    run: (d, k) => d.voiceCall(k.index),
+    run: (d, k) => d.voiceCall(k.index, k.id),
+  },
+  'voice.hold': {
+    label: 'Hold to talk', description: 'As a long press on a key or round button: dictate while it is down, let go to send. On any other gesture, or on the knob, it is the same as Voice.', face: 'voice',
+    run: (d, k) => d.voice(k.index, false),
   },
   'model.next': {
     label: 'Model', description: 'Next model.', face: 'model',
