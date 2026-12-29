@@ -17,7 +17,8 @@ const KEYS = Array.from({ length: COLS * ROWS }, (_, index) => ({
 }));
 const ROUNDS = [0, 1].map(index => ({ id: `round${index + 1}`, kind: 'round', index }));
 const KNOB = { id: 'knob', kind: 'knob', index: 0 };
-// `below`: the control under each strip screen, whose hold mark and greying the screen shows.
+// `below`: the control under each strip screen. A widget that names what that control does also
+// shows its hold mark and greying.
 const STRIPS = [
   { id: 'strip1', kind: 'strip', index: 0, below: 'round1' },
   { id: 'strip2', kind: 'strip', index: 1, below: 'round2' },
@@ -48,4 +49,7 @@ function fieldsFor(id) {
   return c.kind === 'knob' ? [...GESTURES, ...TURNS] : GESTURES;
 }
 
-module.exports = { COLS, ROWS, HOLD_MS, KEYS, ROUNDS, KNOB, STRIPS, PRESSABLE, ALL, BY_ID, GESTURES, TURNS, control, fieldsFor };
+// How many screens a strip widget may cover: from its own screen to the right end of the strip.
+const spansFor = c => (c.kind === 'strip' ? STRIPS.slice(c.index).map((_, i) => i + 1) : []);
+
+module.exports = { spansFor, COLS, ROWS, HOLD_MS, KEYS, ROUNDS, KNOB, STRIPS, PRESSABLE, ALL, BY_ID, GESTURES, TURNS, control, fieldsFor };

@@ -42,11 +42,12 @@ test('a key with nothing bound is dark', () => {
   assert.deepEqual(r.problems, []);
 });
 
-test('unknown action: that gesture does nothing, reported', () => {
-  const r = withLayout({ key14: { face: 'plan', single: 'plan', double: 'teleport', triple: 'constructor' } });
-  assert.deepEqual(r.controls.key14, { face: 'plan', single: 'plan' });
-  assert.equal(r.problems.length, 2);
-  assert.match(r.problems[0], /key14\.double.*teleport/);
+test('unknown action: the control is turned off, reported (D5)', () => {
+  const r = withLayout({ key14: { face: 'plan', single: 'plan', double: 'teleport', triple: 'constructor' }, knob: { left: 'teleport' } });
+  assert.deepEqual(r.controls.key14, { face: 'blank' });
+  assert.deepEqual(r.controls.knob, {});
+  assert.equal(r.problems.length, 3);
+  assert.match(r.problems[0], /key14\.double.*teleport.*key14 turned off/);
 });
 
 test('null or "" on a gesture: nothing there, no problem', () => {
@@ -85,20 +86,46 @@ test('knob turns can be rebound', () => {
   assert.equal(r.controls.strip3.face, 'effort', 'strip 3 keeps its own face');
 });
 
-test('slot keys: slot number required, positive integer', () => {
+test('slot keys: slot number required, positive integer; else off', () => {
   const r = withLayout({
     key1: { face: 'slot', single: 'slot.jump' },
     key2: { face: 'slot', slot: 0, single: 'slot.jump' },
     key3: { face: 'slot', slot: 2.5, single: 'slot.jump' },
-    key4: { face: 'slot', slot: 40, single: 'slot.jump', long: 'slot.hide' },
+    key7: { single: 'new', long: 'slot.hide' },
   });
-  assert.equal(r.controls.key1.face, 'blank');
-  assert.equal(r.controls.key1.single, undefined, 'a slot action without a slot is dropped');
-  assert.equal(r.controls.key2.face, 'blank');
-  assert.equal(r.controls.key3.face, 'blank');
-  assert.deepEqual(r.controls.key4, { face: 'slot', slot: 40, single: 'slot.jump', long: 'slot.hide' });
-  // key1: no slot, and its slot action; key2 and key3: a bad number, no slot, and the action.
-  assert.equal(r.problems.length, 8);
+  for (const id of ['key1', 'key2', 'key3', 'key7']) assert.deepEqual(r.controls[id], { face: 'blank' }, id);
+  assert.equal(r.problems.length, 4, r.problems.join(' | '));
+});
+
+test('sessions on a page are numbered without gaps, in slot order (D3)', () => {
+  const r = withLayout({ key3: null, key4: { face: 'slot', slot: 40, single: 'slot.jump' } });
+  assert.deepEqual(['key1', 'key2', 'key5', 'key6', 'key4'].map(id => r.controls[id].slot), [1, 2, 3, 4, 5]);
+  assert.equal(r.slotsPerPage, 5);
+  assert.deepEqual(r.reach, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual(r.problems, []);
+});
+
+test('the same slot on two keys: the first in key order keeps it, the later is off (D1)', () => {
+  const r = withLayout({ key7: { face: 'slot', slot: 3, single: 'slot.jump' } });
+  assert.equal(r.controls.key3.slot, 3);
+  assert.deepEqual(r.controls.key7, { face: 'blank' });
+  assert.match(r.problems[0], /key7: slot 3 is already on key3; key7 turned off/);
+  // Even when the first one is the one the file sets and the later one a default.
+  const early = withLayout({ key1: { face: 'slot', slot: 3, single: 'slot.jump' } });
+  assert.deepEqual(early.controls.key3, { face: 'blank' });
+  assert.equal(early.slotsPerPage, 5);
+});
+
+test('pages: 1 to 10, two by default (D3)', () => {
+  const pages = (p, controls = {}) => resolve({ layout: { pages: p, controls } });
+  assert.equal(pages(10).pages, 10);
+  assert.equal(pages(10, { key6: null }).reach.length, 50, '5 session keys, 10 pages');
+  assert.equal(pages(1).pages, 1);
+  for (const bad of [0, 11, 2.5, '3', null]) {
+    assert.equal(pages(bad).pages, 2, String(bad));
+    assert.equal(pages(bad).problems.length, 1, String(bad));
+  }
+  assert.equal(pages(4, { key15: { single: 'app.cycle' }, knob: { left: 'page.prev', right: 'page.toggle' } }).pages, 4);
 });
 
 test('a slot action on a non-slot face takes the control\'s slot', () => {
@@ -107,19 +134,19 @@ test('a slot action on a non-slot face takes the control\'s slot', () => {
   assert.deepEqual(r.problems, []);
 });
 
-test('page 2 adds the highest slot number on page 1', () => {
-  assert.equal(withLayout({ key3: { single: 'new' } }).slotsPerPage, 6, 'removing a slot key shifts nothing');
+test('a page is as large as the number of session keys', () => {
+  assert.equal(withLayout({ key3: { single: 'new' } }).slotsPerPage, 5);
   assert.equal(withLayout({ key7: { face: 'slot', slot: 7, single: 'slot.jump' } }).slotsPerPage, 7);
   const none = {};
   for (let i = 1; i <= 6; i++) none[`key${i}`] = null;
-  assert.equal(withLayout(none).slotsPerPage, 6);
+  const r = withLayout(none);
+  assert.deepEqual([r.slotsPerPage, r.pages, r.reach.length], [0, 1, 0]);
 });
 
-test("unknown face: the single action's face (a strip: blank), reported", () => {
-  const r = withLayout({ key7: { face: 'rocket', single: 'new' }, strip2: { face: 'model' } });
-  assert.equal(r.controls.key7.face, 'new');
-  assert.equal(r.controls.key7.single, 'new');
-  assert.equal(r.controls.strip2.face, 'blank');
+test('unknown face: the control is turned off, reported (D5)', () => {
+  const r = withLayout({ key7: { face: 'rocket', single: 'new' }, strip2: { face: 'rocket' } });
+  assert.deepEqual(r.controls.key7, { face: 'blank' });
+  assert.deepEqual(r.controls.strip2, { face: 'blank' });
   assert.equal(r.problems.length, 2);
 });
 
@@ -127,24 +154,25 @@ test('a strip entry without a face keeps the default face', () => {
   assert.equal(withLayout({ strip2: {} }).controls.strip2.face, 'stop');
 });
 
-test('a control entry that is not an object keeps its default, reported', () => {
+test('a control entry that is not an object is turned off, reported (D5)', () => {
   const r = withLayout({ key7: 'approve', key8: [1] });
-  assert.deepEqual(r.controls.key7, D.key7);
-  assert.deepEqual(r.controls.key8, D.key8);
+  assert.deepEqual(r.controls.key7, { face: 'blank' });
+  assert.deepEqual(r.controls.key8, { face: 'blank' });
   assert.equal(r.problems.length, 2);
 });
 
-test('a layout that is not an object, or controls that are not: default, reported', () => {
+test('a layout that is not an object, or controls that are not: default, as an error (D5)', () => {
   for (const layout of ['x', 3, [], { controls: 'x' }, { controls: [] }]) {
     const r = resolve({ layout });
     assert.deepEqual(r.controls, D, JSON.stringify(layout));
-    assert.equal(r.problems.length, 1, JSON.stringify(layout));
+    assert.match(r.error, /not an object/, JSON.stringify(layout));
   }
-  assert.deepEqual(resolve({ layout: null }).problems, []);
+  assert.equal(resolve({ layout: null }).error, null);
+  assert.equal(resolve({}).error, null);
 });
 
 test('another version is read as version 1, reported; unknown top-level keys too', () => {
-  const r = resolve({ layout: { version: 2, pages: [], controls: { key7: { single: 'ship' } } } });
+  const r = resolve({ layout: { version: 2, sheets: [], controls: { key7: { single: 'ship' } } } });
   assert.equal(r.controls.key7.single, 'ship');
   assert.equal(r.problems.length, 2);
 });
@@ -184,9 +212,13 @@ test('inherited names are not controls', () => {
   assert.ok(!Object.hasOwn(r.controls, 'constructor'));
 });
 
-test('the page offset counts slots on any control, not only slot faces', () => {
+test('a page counts sessions reached by any control, not only slot faces', () => {
   assert.equal(resolve({ layout: { controls: { round1: { single: 'slot.jump', slot: 7 } } } }).slotsPerPage, 7);
-  assert.equal(resolve({ layout: { controls: { key7: { face: 'slot', slot: 9 } } } }).slotsPerPage, 9);
+  // The same session from a second place is no second session.
+  const r = resolve({ layout: { controls: { round1: { single: 'slot.jump', slot: 2 } } } });
+  assert.equal(r.slotsPerPage, 6);
+  assert.equal(r.controls.round1.slot, 2);
+  assert.deepEqual(r.problems, []);
 });
 
 test('a slot only counts where something uses it', () => {
@@ -214,4 +246,55 @@ test('only keys show a slot face', () => {
   assert.equal(r.controls.round1.slot, undefined);
   // A round button may still act on a slot.
   assert.equal(resolve({ layout: { controls: { round1: { single: 'slot.jump', slot: 7 } } } }).slotsPerPage, 7);
+});
+
+test('strip widgets: three single ones, one full, or a wide one and a single (D2)', () => {
+  const strips = controls => { const r = withLayout(controls); return { s: [1, 2, 3].map(i => r.controls[`strip${i}`]), problems: r.problems }; };
+  const under = id => ({ face: 'blank', covered: id });
+  assert.deepEqual(strips({ strip1: { face: 'sessions', span: 3 } }), { s: [{ face: 'sessions', span: 3 }, under('strip1'), under('strip1')], problems: [] });
+  assert.deepEqual(strips({ strip1: { face: 'effort', span: 2 } }), { s: [{ face: 'effort', span: 2 }, under('strip1'), D.strip3], problems: [] });
+  assert.deepEqual(strips({ strip2: { face: 'model', span: 2 } }), { s: [D.strip1, { face: 'model', span: 2 }, under('strip2')], problems: [] });
+  assert.deepEqual(strips({ strip1: { face: 'page', span: 1 } }).s[0], { face: 'page' });
+});
+
+test('strip widgets that overlap or do not fit are turned off, reported', () => {
+  const both = withLayout({ strip1: { face: 'effort', span: 2 }, strip2: { face: 'model', span: 2 } });
+  assert.deepEqual(both.controls.strip2, { face: 'blank', covered: 'strip1' });
+  assert.deepEqual(both.controls.strip3, D.strip3);
+  assert.match(both.problems[0], /strip2: under strip1/);
+  // Making room explicitly is no mistake.
+  assert.deepEqual(withLayout({ strip1: { face: 'effort', span: 2 }, strip2: null }).problems, []);
+  for (const [id, span] of [['strip3', 2], ['strip2', 3], ['strip1', 4], ['strip1', 0], ['strip1', '2']]) {
+    const r = withLayout({ [id]: { face: 'effort', span } });
+    assert.deepEqual(r.controls[id], { face: 'blank' }, `${id} ${span}`);
+    assert.equal(r.problems.length, 1);
+  }
+});
+
+test('pictures: an image on any key, a symbol and a name only where nothing is live (D6)', () => {
+  const r = withLayout({
+    key1: { face: 'slot', slot: 1, single: 'slot.jump', image: 'a.png' },
+    key7: { single: 'new', icon: 'b.svg', label: 'Start' },
+    key10: { single: 'ship', image: 'c.jpg', label: '' },
+    key11: { image: 'd.png' },
+  });
+  assert.equal(r.controls.key1.image, 'a.png');
+  assert.deepEqual(r.controls.key7, { face: 'new', single: 'new', icon: 'b.svg', label: 'Start' });
+  assert.equal(r.controls.key10.label, '');
+  assert.deepEqual(r.controls.key11, { face: 'blank', image: 'd.png' });
+  assert.deepEqual(r.problems, []);
+});
+
+test('a picture mistake costs the picture, not the key', () => {
+  const r = withLayout({
+    key1: { face: 'slot', slot: 1, single: 'slot.jump', icon: 'a.png', label: 'x' },
+    key7: { single: 'new', image: 7 },
+    key10: { single: 'ship', image: 'c.jpg', icon: 'd.svg' },
+    round1: { single: 'ship', image: 'c.jpg' },
+  });
+  assert.deepEqual(r.controls.key1, { face: 'slot', slot: 1, single: 'slot.jump' });
+  assert.deepEqual(r.controls.key7, { face: 'new', single: 'new' });
+  assert.deepEqual(r.controls.key10, { face: 'ship', single: 'ship', image: 'c.jpg' });
+  assert.deepEqual(r.controls.round1, { face: 'ship', single: 'ship' });
+  assert.equal(r.problems.length, 5, r.problems.join(' | '));
 });
