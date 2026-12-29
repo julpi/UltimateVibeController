@@ -1,0 +1,81 @@
+// Finds the Claude app's voice call button by its accessibility name and presses it.
+//
+//   osascript -l JavaScript src/call-button-mac.jxa press    start the call, or end the running one
+//   osascript -l JavaScript src/call-button-mac.jxa probe    only report what is there; presses nothing
+//
+// The app has no shortcut or link for this (anthropics/claude-code#117655), so the button is the
+// only way in. Chromium shows its page to accessibility clients only once AXManualAccessibility is
+// set on the app, and then takes a moment to build the tree, hence the retries.
+//
+// Prints one line: "ok start <name>", "ok end <name>", or "err <reason>".
+ObjC.import('AppKit');
+ObjC.import('ApplicationServices');
+
+const BUNDLE = 'com.anthropic.claudefordesktop';
+const END = ['end call', 'end voice call', 'stop voice mode', 'end voice mode'];
+const START = ['talk to claude', 'use voice mode'];
+const MAX_NODES = 6000;
+
+function attr(el, name) {
+  const ref = Ref();
+  if ($.AXUIElementCopyAttributeValue(el, $(name), ref) !== 0) return null;
+  return ObjC.castRefToObject(ref[0]);
+}
+const text = (el, name) => {
+  const v = attr(el, name);
+  const s = v && !v.isNil() ? ObjC.unwrap(v) : '';
+  return typeof s === 'string' ? s : '';
+};
+const names = el => ['AXDescription', 'AXTitle', 'AXHelp'].map(a => text(el, a).trim()).filter(Boolean);
+function children(el) {
+  const v = attr(el, 'AXChildren');
+  if (!v || v.isNil()) return [];
+  const out = [];
+  for (let i = 0; i < Number(v.count); i++) out.push(v.objectAtIndex(i));
+  return out;
+}
+
+// Breadth first over one window. Returns { end, start, count }; stops at an End button.
+function search(root) {
+  const queue = [root];
+  let start = null;
+  let count = 0;
+  while (queue.length && count < MAX_NODES) {
+    const el = queue.shift();
+    count++;
+    if (/^AX(Button|CheckBox|PopUpButton|MenuButton)$/.test(text(el, 'AXRole'))) {
+      for (const n of names(el)) {
+        const l = n.toLowerCase();
+        if (END.includes(l)) return { end: { el, name: n }, start, count };
+        if (!start && START.includes(l)) start = { el, name: n };
+      }
+    }
+    queue.push(...children(el));
+  }
+  return { end: null, start, count };
+}
+
+function run(argv) {
+  const probe = argv[0] !== 'press';
+  if (!$.AXIsProcessTrusted()) return 'err no Accessibility permission';
+  const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(BUNDLE);
+  if (!Number(apps.count)) return 'err claude is not running';
+  const app = $.AXUIElementCreateApplication(apps.objectAtIndex(0).processIdentifier);
+  $.AXUIElementSetAttributeValue(app, $('AXManualAccessibility'), $.kCFBooleanTrue);
+
+  let count = 0;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    if (attempt) delay(0.25);
+    const win = attr(app, 'AXFocusedWindow') || attr(app, 'AXMainWindow');
+    if (!win || win.isNil()) continue;
+    const found = search(win);
+    count = found.count;
+    const hit = found.end || found.start;
+    if (!hit) continue;
+    const what = found.end ? 'end' : 'start';
+    if (probe) return `ok ${what} ${hit.name} (${count} elements, attempt ${attempt + 1}; not pressed)`;
+    const e = $.AXUIElementPerformAction(hit.el, $('AXPress'));
+    return e === 0 ? `ok ${what} ${hit.name}` : `err the ${hit.name} button did not take the press (${e})`;
+  }
+  return `err no call button in the front Claude window (${count} elements)`;
+}
