@@ -61,7 +61,9 @@
     "focus": "",
     "clear": "#a{BACKSPACE}",
     "dictate": "#+d",
-    "recentModels": "^#m"
+    "recentModels": "^#m",
+    "effortUp": "^%#{UP}",
+    "effortDown": "^%#{DOWN}"
   },
   "codexModels": [],
 

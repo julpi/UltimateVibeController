@@ -260,7 +260,11 @@ changing a setting.
   last; the Voice strip shows OPENING until then.
 - **`codexShortcuts`**: override the keys sent to the Codex app, as SendKeys strings (`^` Ctrl,
   `+` Shift, `%` Alt/Option, `#` Cmd on macOS): `focus` (put the cursor in the message box; none
-  on macOS), `clear`, `dictate`, `recentModels`. `""` turns a step off.
+  on macOS), `clear`, `dictate`, `recentModels`, `effortUp`, `effortDown`. `""` turns a step off.
+  Codex has no default key for the last two, so assign them once in its **Settings > Keyboard
+  Shortcuts**: "Increase reasoning effort" to Ctrl+Option+Cmd+Up and "Decrease reasoning effort" to
+  Ctrl+Option+Cmd+Down (Ctrl+Alt+Shift+Up and Down on Windows). Until then the knob does nothing in
+  Codex. In a chat the deck cannot identify, the strip shows the steps (`+1`) instead of the level.
 - **`layout`**: what every key, round button and knob gesture does, and what each key shows.
   See [Layout](#layout) below.
 - **`gestures`** (older, still read): per action, e.g. `{ "gestures": { "plan": { "double": "ship" } } }`

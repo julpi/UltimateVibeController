@@ -2,6 +2,7 @@
 const fs = require('fs');
 const os = require('node:os');
 const path = require('path');
+const zlib = require('node:zlib');
 const { HOME, LOCAL, IS_MAC } = require('../platform');
 const {
   STATE_DIR, DAY, loadConfig, readJson, cleanPath, projectRoot,
@@ -15,15 +16,13 @@ const MODELS_CACHE = path.join(CODEX_DIR, 'models_cache.json');
 const GLOBAL_STATE_DB = path.join(CODEX_DIR, '.codex-global-state.sqlite');
 const HOOKS_FILE = path.join(CODEX_DIR, 'hooks.json');
 const DESKTOP_ORIGINATORS = ['Codex Desktop', 'codex_work_desktop'];
+// Threads you started yourself, handed over from a ChatGPT chat, or that a cloud chat opened here.
+// The other sources are subagents and automatic reviews.
+const USER_SOURCES = ['user', 'chatgpt_handoff', 'cloud_threads.create'];
 
 const DEFAULT_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
 const DEFAULT_MODELS = [];
 const MODEL_PALETTE = ['#f59e0b', '#a78bfa', '#34d399', '#38bdf8', '#f472b6'];
-
-// Display labels used in Codex Desktop's /reasoning slash submenu.
-// Most levels are simple Title Case; only `low` ("Light") and `xhigh` ("Extra High") differ.
-const EFFORT_LABELS = { low: 'Light', xhigh: 'Extra High' };
-const effortLabel = level => EFFORT_LABELS[level] || (level ? level[0].toUpperCase() + level.slice(1) : '');
 
 // Locate the active state_*.sqlite DB (currently state_5.sqlite; picks highest version if bumped).
 function findStateDb() {
@@ -105,9 +104,10 @@ function modelLabel(id) {
 // app's own key map. On Windows, Alt+L focuses the message box; macOS has no shortcut for that
 // (Option+L types "¬"), so there the focus step is skipped and keys go to the box, which has focus
 // once the app is in front. config.json "codexShortcuts" overrides any of these; "" turns a step off.
+// effortUp and effortDown have no default key in Codex: they must be assigned there once (README).
 const SHORTCUTS = IS_MAC
-  ? { focus: '', clear: '#a{BACKSPACE}', dictate: '#+d', recentModels: '^#m' }
-  : { focus: '%l', clear: '^a{BACKSPACE}', dictate: '^+d', recentModels: '%m' };
+  ? { focus: '', clear: '#a{BACKSPACE}', dictate: '#+d', recentModels: '^#m', effortUp: '^%#{UP}', effortDown: '^%#{DOWN}' }
+  : { focus: '%l', clear: '^a{BACKSPACE}', dictate: '^+d', recentModels: '%m', effortUp: '^%+{UP}', effortDown: '^%+{DOWN}' };
 function key(name) {
   const own = loadConfig().codexShortcuts || {};
   return Object.prototype.hasOwnProperty.call(own, name) ? String(own[name]) : SHORTCUTS[name];
@@ -204,12 +204,19 @@ function readGlobalState() {
 }
 
 // ---------- rollout tail reader (fallback working/done when no hook has fired) ----------
+const TAIL_BYTES = 32768;
+const MAX_PACKED = 32 * 1024 * 1024; // a compressed rollout has to be unpacked whole to read its end
 const rolloutCache = new Map(); // file -> { mtimeMs, size, state, at, model, effort }
 function readRolloutTail(filePath) {
-  const file = cleanPath(filePath);
-  if (!file) return { tm: 0, state: null, at: 0, model: '', effort: '' };
+  const none = { tm: 0, state: null, at: 0, model: '', effort: '' };
+  let file = cleanPath(filePath);
+  if (!file) return none;
   let st;
-  try { st = fs.statSync(file); } catch { return { tm: 0, state: null, at: 0, model: '', effort: '' }; }
+  // Codex later compresses a rollout to <name>.jsonl.zst, while its database keeps the .jsonl path.
+  try { st = fs.statSync(file); } catch {
+    try { st = fs.statSync(file += '.zst'); } catch { return none; }
+  }
+  const packed = file.endsWith('.zst');
   const hit = rolloutCache.get(file);
   if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit;
 
@@ -219,10 +226,16 @@ function readRolloutTail(filePath) {
   let effort = '';
   let fd = null;
   try {
-    fd = fs.openSync(file, 'r');
-    const len = Math.min(st.size, 32768);
-    const buf = Buffer.alloc(len);
-    fs.readSync(fd, buf, 0, len, st.size - len);
+    let buf;
+    if (packed) {
+      // Node older than 22.15 has no zstd: this throws and the thread shows without a state.
+      buf = st.size <= MAX_PACKED ? zlib.zstdDecompressSync(fs.readFileSync(file)).subarray(-TAIL_BYTES) : Buffer.alloc(0);
+    } else {
+      fd = fs.openSync(file, 'r');
+      const len = Math.min(st.size, TAIL_BYTES);
+      buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, st.size - len);
+    }
     const lines = buf.toString('utf8').split('\n');
     for (let i = lines.length - 1; i >= 0; i--) {
       const ln = lines[i].trim();
@@ -251,7 +264,7 @@ function readRolloutTail(filePath) {
     try { if (fd !== null) fs.closeSync(fd); } catch {}
   }
 
-  const out = { mtimeMs: st.mtimeMs, size: st.size, tm: st.mtimeMs, state, at, model, effort };
+  const out = { mtimeMs: st.mtimeMs, size: st.size, tm: packed ? at : st.mtimeMs, state, at, model, effort };
   if (rolloutCache.size > 400) rolloutCache.clear();
   rolloutCache.set(file, out);
   return out;
@@ -322,12 +335,12 @@ function snapshot(cfg = loadConfig()) {
                r.first_unread_turn, r.last_published_turn
         FROM threads t
         LEFT JOIN thread_read_receipts r ON r.thread_id = t.id
-        WHERE t.thread_source = 'user'
+        WHERE t.thread_source IN (${USER_SOURCES.map(() => '?').join(',')})
           AND t.archived = 0
           AND t.originator IN (${placeholders})
           AND t.updated_at_ms >= ?
         ORDER BY t.updated_at_ms DESC
-      `).all(...DESKTOP_ORIGINATORS, since);
+      `).all(...USER_SOURCES, ...DESKTOP_ORIGINATORS, since);
       const seenIds = new Set();
       for (const row of rows) {
         seenIds.add(row.id);
@@ -445,18 +458,14 @@ module.exports = {
         { keys: '{ENTER}' },
       ],
     }],
-    applyEffort: level => [{
-      op: 'seq',
-      steps: [
-        ...focusSteps(80),
-        { type: '/reasoning', enter: false },
-        { wait: 180 },
-        { keys: '{ENTER}' },
-        { wait: 160 },
-        { type: effortLabel(level), enter: false },
-        { wait: 160 },
-        { keys: '{ENTER}' },
-      ],
-    }],
+    // Codex's own "Increase/Decrease reasoning effort" commands, one press per level. Nothing is
+    // typed, so nothing can end up in a message, and Codex stops at the ends of the model's range.
+    stepEffort: n => {
+      const keys = key(n > 0 ? 'effortUp' : 'effortDown');
+      if (!n || !keys) return null;
+      const steps = [];
+      for (let k = 0; k < Math.abs(n); k++) steps.push(...(k ? [{ wait: 80 }] : []), { keys });
+      return [{ op: 'seq', steps }];
+    },
   },
 };

@@ -195,7 +195,7 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 function effortFace(level, pending, tick, efforts = EFFORTS, accent = '#a78bfa') {
   const list = Array.isArray(efforts) && efforts.length ? efforts : EFFORTS;
-  const idx = Math.max(0, list.indexOf(level));
+  const idx = list.indexOf(level); // no bar lit when the level is not known
   const c = pending ? COLORS.input : accent;
   let inner = `<text x="72" y="30" text-anchor="middle" font-size="15" font-weight="600" fill="#8a8e99" letter-spacing="2">REASONING</text>`;
   inner += `<text x="72" y="76" text-anchor="middle" font-size="${String(level || '').length > 5 ? 30 : 34}" font-weight="700" fill="#fff">${esc(level || '?')}</text>`;
@@ -328,7 +328,7 @@ function stripFace(action, data = {}) {
   if (action === 'effort') {
     const list = Array.isArray(data.efforts) && data.efforts.length ? data.efforts : EFFORTS;
     const level = data.level || 'high';
-    const idx = Math.max(0, list.indexOf(level));
+    const idx = list.indexOf(level); // no bar lit when the level is not known
     const c = data.pending ? COLORS.input : (data.providerAccent || '#a78bfa');
     let inner = bar;
     inner += `<text x="72" y="38" text-anchor="middle" font-size="19" font-weight="600" fill="#8a8e99" letter-spacing="1">EFFORT</text>`;
