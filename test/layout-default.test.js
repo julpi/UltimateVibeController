@@ -39,12 +39,14 @@ function expected() {
     } else controls[`key${i + 1}`] = b;
   });
   ROUND.forEach((old, i) => { controls[`round${i + 1}`] = binding(old); });
+  // Added since (2026-12-29): Voice pressed twice starts a call.
+  controls.round1.double = 'voice.call';
   controls.knob = { ...DEFAULT_GESTURES.knob, left: 'effort.down', right: 'effort.up' };
   STRIP.forEach((face, i) => { controls[`strip${i + 1}`] = { face }; });
   return controls;
 }
 
-test('the default layout is the old keymap', () => {
+test('the default layout is the old keymap, plus the Voice double press', () => {
   assert.deepEqual(resolve({}).controls, expected());
 });
 

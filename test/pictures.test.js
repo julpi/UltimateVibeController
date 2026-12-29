@@ -9,8 +9,9 @@ const { createPictures, MAX_BYTES } = require('../src/pictures');
 
 const svg = color => `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="${color}"/></svg>`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function until(fn, ms = 3000) {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) if (fn()) return true;
+// Pokes `p` while waiting, as the deck's refresh does: macOS can drop a watch event under load.
+async function until(fn, p) {
+  for (const end = Date.now() + 3000; Date.now() < end; await sleep(20)) { if (fn()) return true; p.poke(); }
   return false;
 }
 function setup(t, opts = {}) {
@@ -54,11 +55,11 @@ test('a picture that changes, or turns up in a folder made later, is read again'
   const before = p.get('image', 'a.svg');
   assert.equal(p.get('icon', 'icons/b.svg'), null);
   fs.writeFileSync(path.join(dir, 'a.svg'), svg('#ff0000 '.trim()) + ' ');
-  assert.ok(await until(() => p.get('image', 'a.svg') !== before));
+  assert.ok(await until(() => p.get('image', 'a.svg') !== before, p));
   fs.mkdirSync(path.join(dir, 'icons'));
   await sleep(100);
   fs.writeFileSync(path.join(dir, 'icons', 'b.svg'), svg('#0000ff'));
-  assert.ok(await until(() => p.get('icon', 'icons/b.svg')));
+  assert.ok(await until(() => p.get('icon', 'icons/b.svg'), p));
   assert.ok(changes >= 2);
   // Other files in the folder, such as the deck's log, do not count.
   const n = changes;

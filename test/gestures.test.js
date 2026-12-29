@@ -261,3 +261,30 @@ test('reset drops a run that has not acted, and keeps absorbing extra taps of on
   clock.tick(WINDOW * 3);
   assert.deepEqual(ran, ['approve']);
 });
+
+// Voice: single starts dictation, double starts a call, and a press that must not wait does not.
+const voice = { id: 'round1', index: -1, slot: null };
+
+test('voice: one tap is dictation once the window ends, two taps are a call', () => {
+  taps(voice, 1);
+  assert.deepEqual(ran, []);
+  clock.tick(WINDOW);
+  assert.deepEqual(ran, ['voice.toggle']);
+  ran.length = 0;
+  taps(voice, 2);
+  assert.deepEqual(ran, ['voice.call']);
+});
+
+test('instant: the first tap acts at once and a quick second one is absorbed', () => {
+  let now = true;
+  g = createGestures({
+    loadConfig: () => cfg,
+    bindings: id => resolve(cfg).controls[id],
+    run: name => { ran.push(name); now = false; },
+    instant: () => now,
+    timers: clock,
+  });
+  taps(voice, 2);
+  clock.tick(WINDOW);
+  assert.deepEqual(ran, ['voice.toggle']);
+});

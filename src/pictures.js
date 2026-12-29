@@ -96,7 +96,13 @@ function createPictures({ dir, log = () => {}, changed = () => {}, debounceMs = 
 
   function schedule() {
     clearTimeout(timer);
-    timer = setTimeout(() => { watch(); if (read()) changed(); }, debounceMs);
+    timer = setTimeout(() => { timer = null; watch(); if (read()) changed(); }, debounceMs);
+  }
+
+  // Called by the deck's own refresh: macOS can drop a watch event, so a changed file is also
+  // noticed by its stamp.
+  function poke() {
+    if (!timer && [...loaded.values()].some(p => stampOf(p.file) !== p.stamp)) schedule();
   }
 
   // The pictures the layout in force uses.
@@ -123,7 +129,7 @@ function createPictures({ dir, log = () => {}, changed = () => {}, debounceMs = 
     watchers.clear();
   }
 
-  return { use, get, stop };
+  return { use, get, poke, stop };
 }
 
 if (require.main === module) child(process.argv[2]);

@@ -88,12 +88,20 @@ const ACTIONS = {
   plan: typed('Plan', 'Type /plan and send it.', 'plan', p => p.actions.plan(false)),
   'code-review': typed('Review', 'Type /code-review and send it.', 'plan', p => p.actions.plan(true)),
   'voice.toggle': {
-    label: 'Voice', description: 'Start dictation; press again to send it.', face: 'voice',
+    label: 'Voice', description: 'Tap to start dictation and tap again to send it, or hold to talk and let go to send.', face: 'voice',
     run: (d, k) => d.voice(k.index, false),
   },
   'voice.send-slow': {
     label: 'Voice (slow send)', description: "Like Voice, but waits longer before sending, for a long prompt's text to land.", face: 'voice',
     run: (d, k) => d.voice(k.index, true),
+  },
+  'voice.call': {
+    label: 'Voice call', description: "Start the Claude app's spoken conversation (Talk to Claude) in the session on screen; again to end it. macOS only.", face: 'voice',
+    run: (d, k) => d.voiceCall(k.index, k.id),
+  },
+  'voice.hold': {
+    label: 'Hold to talk', description: 'As a long press on a key or round button: dictate while it is down, let go to send. On any other gesture, or on the knob, it is the same as Voice.', face: 'voice',
+    run: (d, k) => d.voice(k.index, false),
   },
   'model.next': {
     label: 'Model', description: 'Next model.', face: 'model',

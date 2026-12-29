@@ -32,7 +32,7 @@ function arrange(threads) {
 
 // What buttons without a screen may still do while the page is open: things that act on the chat in
 // front, or on the deck. Anything else (a new action too) could act on what the page hides.
-const LIVE = new Set(['voice.toggle', 'voice.send-slow', 'stop', 'model.next', 'model.default', 'effort.down', 'effort.up', 'effort.apply', 'app.cycle', 'fireworks', 'none']);
+const LIVE = new Set(['voice.toggle', 'voice.send-slow', 'voice.call', 'voice.hold', 'stop', 'model.next', 'model.default', 'effort.down', 'effort.up', 'effort.apply', 'app.cycle', 'fireworks', 'none']);
 const REMAP = { 'page.toggle': 'assistant.next', 'page.prev': 'assistant.prev', [OPEN]: 'assistant.back' };
 
 // `changed()`: called when the page opens or closes.

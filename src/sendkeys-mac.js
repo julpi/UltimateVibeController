@@ -1,7 +1,9 @@
 // macOS counterpart of sendkeys.ps1. Same protocol: one JSON command per line on stdin,
-// one reply line on stdout. Ops: open (url), focus, keys (SendKeys string), type (text + optional Enter), seq (steps), fg.
+// one reply line on stdout. Ops: open (url), focus, keys (SendKeys string), type (text + optional Enter), seq (steps), call
+// (the voice call button), fg.
 // Keystrokes go through System Events, so the process running this needs Accessibility permission.
 const { execFile } = require('node:child_process');
+const path = require('node:path');
 const readline = require('node:readline');
 
 const APP_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
@@ -180,6 +182,16 @@ async function handle(cmd) {
     case 'keys': {
       const out = await osascript([...focusLines(cmd.target), ...systemEvents(sendKeysToScript(cmd.keys))]);
       return out.startsWith('err') ? out : 'ok keys true';
+    }
+    case 'call': {
+      const focused = await osascript(focusLines(cmd.target));
+      if (focused.startsWith('err')) return focused;
+      const out = await new Promise(resolve => {
+        execFile('osascript', ['-l', 'JavaScript', path.join(__dirname, 'call-button-mac.jxa'), 'press'], { timeout: 15000 },
+          (err, stdout, stderr) => resolve(err ? `err ${(stderr || err.message).trim()}` : stdout.trim()));
+      });
+      // "ok call start ..." or "ok call end ...", which the deck logs.
+      return out.startsWith('ok ') ? `ok call ${out.slice(3)}` : out || 'err the call button script said nothing';
     }
     case 'type': {
       const body = [`keystroke "${esc(cmd.text)}"`];

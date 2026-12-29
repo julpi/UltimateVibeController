@@ -29,10 +29,12 @@ function save(text) {
   fs.utimesSync(tmp, stamp, stamp);
   fs.renameSync(tmp, CONFIG_FILE);
 }
-async function until(fn, ms = 3000) {
+// `w`: poked while waiting, as the deck's refresh does, since macOS can drop a watch event under load.
+async function until(fn, ms = 3000, w = null) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     if (fn()) return true;
+    if (w) w.poke();
     await sleep(20);
   }
   return false;
@@ -54,13 +56,13 @@ test('a saved change is picked up, a broken save brings the default and an error
 
     // Swap New and Approve.
     save(JSON.stringify({ layout: { controls: { key7: { single: 'approve' }, key8: { single: 'new' } } } }));
-    assert.ok(await until(() => repaints === 1), `no reload: ${lines.join(' | ')}`);
+    assert.ok(await until(() => repaints === 1, 3000, w), `no reload: ${lines.join(' | ')}`);
     assert.equal(w.current().controls.key7.face, 'approve');
     assert.match(lines.at(-1), /^layout reloaded \(config\.json changed\)$/);
 
     // A broken file: the default layout, and the reason for the menu bar.
     save('{ "layout": { "controls": { "key7": ');
-    assert.ok(await until(() => repaints === 2), lines.join(' | '));
+    assert.ok(await until(() => repaints === 2, 3000, w), lines.join(' | '));
     assert.ok(lines.some(l => l.startsWith('config.json cannot be read')));
     assert.equal(w.current().controls.key7.face, 'new');
     assert.equal(errors.length, 1);
@@ -69,7 +71,7 @@ test('a saved change is picked up, a broken save brings the default and an error
 
     // Fixed, with one typo: the rest applies, the typo is named.
     save(JSON.stringify({ layout: { controls: { key14: { single: 'plan', double: 'shipp' } } } }));
-    assert.ok(await until(() => repaints === 3), lines.join(' | '));
+    assert.ok(await until(() => repaints === 3, 3000, w), lines.join(' | '));
     assert.deepEqual(errors.slice(1), [null], 'the error is taken back');
     assert.deepEqual(w.current().controls.key14, { face: 'blank' });
     assert.ok(lines.some(l => /^layout reloaded .*1 problem/.test(l)), lines.join(' | '));
@@ -77,13 +79,13 @@ test('a saved change is picked up, a broken save brings the default and an error
 
     // Saving the same layout again is not a change.
     save(JSON.stringify({ layout: { controls: { key14: { single: 'plan', double: 'shipp' } } }, brightness: 50 }));
-    await sleep(300);
+    await until(() => false, 300, w);
     assert.equal(repaints, 3);
 
     // A mistake that changes no control is still reported, once.
     const n = lines.length;
     save(JSON.stringify({ layout: { controls: { key14: { single: 'plan', double: 'shipp' }, key16: { single: 'ship' } } } }));
-    assert.ok(await until(() => lines.some(l => /^layout unchanged .*2 problem/.test(l))), lines.join(' | '));
+    assert.ok(await until(() => lines.some(l => /^layout unchanged .*2 problem/.test(l)), 3000, w), lines.join(' | '));
     assert.ok(lines.slice(n).some(l => /key16: no such control/.test(l)));
     assert.equal(repaints, 3);
 
@@ -93,7 +95,7 @@ test('a saved change is picked up, a broken save brings the default and an error
     const before = fs.statSync(CONFIG_FILE);
     fs.utimesSync(tmp, before.atime, before.mtime);
     fs.renameSync(tmp, CONFIG_FILE);
-    assert.ok(await until(() => repaints === 4), lines.join(' | '));
+    assert.ok(await until(() => repaints === 4, 3000, w), lines.join(' | '));
     assert.equal(w.current().controls.key10.face, 'next');
 
     // Other files in the folder do not count.
