@@ -398,14 +398,26 @@ The deck picks up a saved change at once; no restart.
   `image` sits dimmed behind it, and `icon` and `label` are ignored. A saved change to a picture
   shows at once; one that is missing, too large or unreadable is logged, and the key shows its
   normal face.
-- **`assistant.open`** on a key (say `"key1": { "single": "assistant.open" }`) shows how your
+- **`apps`**: what differs in one app. The deck uses it while it is on that app (`claude`, `codex`
+  or `antigravity`), over the layout above; each control listed replaces that control as a whole,
+  and `pages` can differ too. Here `key1` is your Dot in Codex and stays a session key elsewhere:
+
+  ```json
+  "layout": {
+    "version": 1,
+    "apps": { "codex": { "controls": { "key1": { "single": "assistant.open" } } } }
+  }
+  ```
+
+  An app that is misspelled or cannot be read is ignored and named in `deck.log`; that app keeps
+  the common layout.
+- **`assistant.open`** on a key shows how your
   assistant's subthreads are doing: in Codex, your Dot's. Pressing it turns the whole grid into
   their page: `key1` is Back, every other key one subthread, those that need you first, and
   `key15` turns the page when there are more than 14. It closes by itself when the deck changes app.
   **There is no real data behind it yet**: set `"assistantSample": true` next to `layout` to try it
   in Codex with made-up subthreads, marked SAMPLE. Without that, and in the other apps, the key
-  is dim and does nothing. The layout is the same for every app, so the key costs you one session
-  slot in all of them.
+  is dim and does nothing. Put it under `apps`, `codex`, so it takes a session key only there.
 - **`null`** for a control leaves it dark and doing nothing.
 - **Mistakes never stop the deck**: a control with an unknown action or face, or a missing slot
   number, is turned off and named in `deck.log`; the rest of the layout applies. When `config.json`

@@ -164,7 +164,7 @@ function getStore(pid, host) {
       return r ? request(r, 'GET', urlPath) : Promise.reject(new Error('remote removed'));
     }, pid);
   }
-  st.reach = () => layout().reach;
+  st.reach = () => Layout.forApp(layoutWatch.current(), pid).reach;
   stores.set(key, st);
   return st;
 }
@@ -346,7 +346,7 @@ const layoutWatch = createLayoutWatch({
   file: CONFIG_FILE, loadConfig, configError, resolve: Layout.resolve, stamp: configStamp, log,
   repaint: () => {
     if (page >= layout().pages) page = 0;
-    pictures.use(layout().controls);
+    usePictures();
     updateAssistant();
     repaintAll();
   },
@@ -355,7 +355,12 @@ const layoutWatch = createLayoutWatch({
 let menubar = null;     // the menu bar helper's process (startMenubar)
 let layoutError = null; // why the default layout stands in for the one in config.json
 const pictures = createPictures({ dir: DECK_DIR, log, changed: () => repaintAll() });
-const layout = () => layoutWatch.current();
+const layout = () => Layout.forApp(layoutWatch.current(), activeProviderId());
+// The pictures of every app's layout, so switching apps never waits for a file.
+function usePictures() {
+  const all = layoutWatch.current();
+  pictures.use([all, ...Object.values(all.apps)].flatMap(l => Object.values(l.controls)));
+}
 // The page of the assistant's subthreads lies over the layout while it is open (assistant-page.js).
 const assistantPage = createAssistantPage({ changed: () => G.reset() });
 const bind = id => assistantPage.bind(id, layout().controls[id] || {});
@@ -1239,7 +1244,7 @@ setInterval(refreshAndDraw, 1500);
 
 // ---------- layout reload ----------
 layoutWatch.start();
-pictures.use(layout().controls);
+usePictures();
 
 // ---------- menu bar (macOS) ----------
 // A small Swift helper shows the deck's icon in the menu bar, with launch at login, the config
