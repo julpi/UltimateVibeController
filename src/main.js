@@ -377,7 +377,7 @@ function liveFace(b) {
       return R.slotFace(slotFor(b), tick);
     }
     case 'model': return R.modelFace(shownModel(), picksHeld(prov) ? heldLabel(prov) : !!modelPick, prov);
-    case 'effort': return R.effortFace(effortPick || currentEffort(), !!effortPick, tick, prov.effortsFor(picksHeld(prov) ? shownModel() : sessionModel()), prov.accent);
+    case 'effort': return R.effortFace(effortPick || currentEffort(), !!effortPick, tick, prov.effortsFor(picksHeld(prov) ? shownModel() : sessionModel()));
     case 'next': {
       const list = st.needsMe();
       const err = list.some(s => s.state === 'error');

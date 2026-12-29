@@ -83,7 +83,7 @@ function liveFace(b) {
   switch (b.face) {
     case 'slot': return R.slotFace(st.slot(b.slot - 1), tick);
     case 'model': return R.modelFace(model, false, prov);
-    case 'effort': return R.effortFace(effort, false, tick, efforts, prov.accent);
+    case 'effort': return R.effortFace(effort, false, tick, efforts);
     case 'next': {
       const list = st.needsMe();
       const err = list.some(s => s && s.state === 'error');
