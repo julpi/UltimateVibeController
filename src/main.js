@@ -291,11 +291,12 @@ function shownModel() {
 // two). Without it the knob would step from the stale recorded value: medium sent, record still
 // high, one step up lands on xhigh.
 let effortSent = null; // { target, level, at }
+const effortTarget = () => `${targetKey()}/${(active().focused && active().focused.id) || ''}`;
 function currentEffort() {
   const prov = activeProvider();
   if (picksHeld(prov) && (picks[prov.id] || {}).effort) return picks[prov.id].effort;
   const recorded = active().focused && active().focused.effort;
-  if (effortSent && effortSent.target === targetKey()) {
+  if (effortSent && effortSent.target === effortTarget()) {
     if (recorded === effortSent.level || Date.now() - effortSent.at > 10000) effortSent = null;
     else return effortSent.level;
   }
@@ -636,7 +637,7 @@ function applyEffort(i) {
   }
   if (!prov.actions.applyEffort) return draw(); // picked while the app was closed, and it has opened since
   runAction(prov.actions.applyEffort(level));
-  effortSent = { target: targetKey(), level, at: Date.now() };
+  effortSent = { target: effortTarget(), level, at: Date.now() };
   log(`effort -> ${level} on ${targetKey()}`);
   if (i !== undefined) showOk(i);
   setTimeout(refreshAndDraw, 1500);
@@ -652,7 +653,7 @@ function sendEffortSteps(i) {
   const cmds = effortSteps(prov) ? prov.actions.stepEffort(n) : null;
   if (cmds) {
     runAction(cmds);
-    if (known) effortSent = { target: targetKey(), level, at: Date.now() };
+    if (known) effortSent = { target: effortTarget(), level, at: Date.now() };
     log(`effort ${n > 0 ? '+' : ''}${n}${known ? ` (${level})` : ''} on ${targetKey()}`);
     if (i !== undefined) showOk(i);
   }
