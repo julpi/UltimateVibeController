@@ -231,5 +231,5 @@ test('the catalogue lists every action without code', () => {
 test('voice.call hands over to the deck', () => {
   const { d, calls } = fakeDeck();
   perform(d, 'voice.call', { id: 'round1', index: -1, slot: null });
-  assert.deepEqual(calls, [['voiceCall', -1]]);
+  assert.deepEqual(calls, [['voiceCall', -1, 'round1']]);
 });
