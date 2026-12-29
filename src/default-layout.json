@@ -17,7 +17,7 @@
     "key13": { "face": "model", "single": "model.next", "long": "model.default" },
     "key14": { "face": "plan", "single": "plan", "long": "code-review" },
     "key15": { "face": "page", "single": "page.toggle", "long": "app.cycle" },
-    "round1": { "face": "voice", "single": "voice.toggle", "long": "voice.send-slow" },
+    "round1": { "face": "voice", "single": "voice.toggle", "double": "voice.call", "long": "voice.send-slow" },
     "round2": { "face": "stop", "single": "stop" },
     "knob":   { "triple": "fireworks", "left": "effort.down", "right": "effort.up" },
     "strip1": { "face": "voice" },

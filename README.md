@@ -63,7 +63,7 @@ The same, with each app's keystrokes (regenerate the picture with `node tools/ch
 | **Model** | Cycle models (Claude / Codex) or open model selector (Antigravity: `Ctrl+/`) | Back to default model |
 | **Plan** | Types `/plan` | `/code-review` (Claude), `/review` (Codex), `/boost` (Antigravity) |
 | **Page** | Next page of sessions (1-6, 7-12) | Cycle auto → Claude → Codex → Antigravity → remote PCs (only apps that are running) |
-| **Voice** (round) | Press to start talking, press again to send (Claude: `Ctrl+D`, Codex: `Ctrl+Shift+D`, Antigravity: `Ctrl+M`) | Send, with extra time to finish |
+| **Voice** (round) | Tap to start talking, tap again to send (Claude: `Ctrl+D`, Codex: `Ctrl+Shift+D`, Antigravity: `Ctrl+M`). Tap twice for a [voice call](#voice-calls) (Claude on macOS) | Push-to-talk: talk while it is down, let go to send. While already listening: send, with extra time to finish |
 | **Stop** (round) | Halt the agent (Claude: `Esc`, Codex: double `Esc`, Antigravity: `Ctrl+D`) | |
 | **Knob** | Turn: reasoning low → max (Claude/Codex), applied once the knob rests (`effortApplyMs`). Same colours in every app: grey, green, amber, red, and purple for the model's top level; hollow bars mean not applied yet · Press: nothing for now | |
 
@@ -201,18 +201,44 @@ If you changed one of these shortcuts in Claude's settings (dictation, for examp
 
 ## Dictating prompts
 
-Press **Voice**, talk, press it again. That's it — the second press stops dictation and hits
-Enter for you. The strip screen above it turns red and says LISTENING while recording, so
+There are two ways to use **Voice**:
+
+- **Tap to start and stop**: tap it, talk, tap it again. The second tap stops dictation and hits
+  Enter for you.
+- **Push-to-talk**: hold it down, talk, let go. Letting go stops dictation and hits Enter. There is
+  no time limit on the hold.
+
+Dictation starts the moment the button goes down, so both begin the same way; a press shorter than
+0.7 s counts as a tap. The strip screen above it turns red and says LISTENING while recording, so
 you can see the state rather than guess.
 
-For a long prompt, **hold** the button to finish instead of tapping it. That waits an extra
-second and a half before pressing Enter, so a transcript that is still catching up has time
-to land.
+For a long prompt started with a tap, **hold** the button to finish instead of tapping it. That
+waits an extra second and a half before pressing Enter, so a transcript that is still catching up
+has time to land.
 
 Your words go into Claude's, Codex's, or Antigravity's composer through each app's built-in
 dictation, so you can say anything, slash commands included.
 
-Still sending too early? Raise `voiceSendMs` (tap) or `voiceHoldSendMs` (hold) in the config.
+Still sending too early? Raise `voiceSendMs` (second tap, or push-to-talk let go) or
+`voiceHoldSendMs` (second press held) in the config.
+
+Push-to-talk works on any key or round button whose `single` is `voice.toggle` and whose `long` is
+`voice.send-slow` or left out. Set `long` to `none` to turn it off. A `double` or `triple` on the
+same button does not delay the start: dictation starts on the first press, and is stopped without
+sending when the double or triple runs.
+
+## Voice calls
+
+Tap **Voice** twice quickly to start a spoken conversation with the Claude session on screen
+(the app's **Talk to Claude** button), and twice again to end it. macOS only.
+
+The first tap starts dictation as usual; the second one stops it, sends nothing and starts the
+call. While you are dictating, a tap still stops and sends at once.
+
+The app has no shortcut for this, so the deck finds the button by its accessibility name and
+presses it. If Anthropic renames it, change the names at the top of
+[`src/call-button-mac.jxa`](src/call-button-mac.jxa); the deck's log lists the voice-like buttons
+it saw when none matched.
 
 ## Tuning
 
@@ -358,8 +384,9 @@ The old names from the `gestures` setting, such as `model` or `page`, still work
 | `ship` | Type "push" and send it. | ship |
 | `plan` | Type /plan and send it. | plan |
 | `code-review` | Type /code-review and send it. | plan |
-| `voice.toggle` | Start dictation; press again to send it. | voice |
+| `voice.toggle` | Tap to start dictation and tap again to send it, or hold to talk and let go to send. | voice |
 | `voice.send-slow` | Like Voice, but waits longer before sending, for a long prompt's text to land. | voice |
+| `voice.call` | Start the Claude app's spoken conversation (Talk to Claude) in the session on screen; again to end it. macOS only. | voice |
 | `model.next` | Next model. | model |
 | `model.default` | Back to the app's default model. | model |
 | `next` | Jump to the session that has waited longest on you, then scroll to the bottom. | next |

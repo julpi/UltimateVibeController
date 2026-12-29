@@ -57,6 +57,7 @@ function fakeDeck(opts = {}) {
     repaintAll: rec('repaintAll'),
     cycleMode: rec('cycleMode'),
     voice: rec('voice'),
+    voiceCall: rec('voiceCall'),
     model: rec('model'),
     effortStep: rec('effortStep'),
     effortPress: rec('effortPress'),
@@ -239,4 +240,10 @@ test('the catalogue lists every action without code', () => {
   const c = catalogue();
   assert.equal(c.length, Object.keys(ACTIONS).length);
   for (const a of c) assert.equal(JSON.stringify(a).includes('function'), false);
+});
+
+test('voice.call hands over to the deck', () => {
+  const { d, calls } = fakeDeck();
+  perform(d, 'voice.call', { id: 'round1', index: -1, slot: null });
+  assert.deepEqual(calls, [['voiceCall', -1]]);
 });
