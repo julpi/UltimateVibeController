@@ -69,7 +69,8 @@ test('buttons without a screen turn this page and cannot touch the hidden sessio
   const { v } = setup(make(20));
   v.perform({ repaintAll() {}, ok() {}, log() {} }, OPEN, { index: 0 });
   assert.deepEqual(v.bind('round1', { face: 'page', single: 'page.toggle', double: 'page.prev', long: 'slot.hide' }),
-    { face: 'page', single: 'assistant.next', double: 'assistant.prev', long: 'none' });
+    { single: 'assistant.next', double: 'assistant.prev', long: 'none' });
+  for (const a of ['next', 'project.next', 'project.all', 'ship', 'slot.jump', 'some.new-action']) assert.equal(v.bind('knob', { single: a }).single, 'none', a);
   assert.equal(v.bind('round2', { single: 'stop' }).single, 'stop');
   assert.equal(v.bind('knob', { left: 'effort.down' }).left, 'effort.down');
 });
@@ -127,4 +128,16 @@ test('Codex offers made-up subthreads only when asked, marked as such; other app
   assert.equal(getProvider('claude').assistant, undefined);
   const { v } = setup(sampleThreads());
   assert.match(R.assistantFace(v.summary()), /SAMPLE/);
+});
+
+test('it says when it opens and closes, once each', () => {
+  let n = 0;
+  const v = createAssistantPage({ changed: () => n++ });
+  v.update({ name: 'Dot', threads: () => make(2) }, {}, true);
+  v.close();
+  assert.equal(n, 0);
+  v.perform({ repaintAll() {} }, OPEN, {});
+  assert.equal(n, 1);
+  v.close(); v.close();
+  assert.equal(n, 2);
 });

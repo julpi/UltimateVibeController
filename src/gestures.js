@@ -88,7 +88,13 @@ function createGestures({ loadConfig, bindings, run, log = () => {}, where = () 
     tap(k, b);
   }
 
-  return { hasHold, fire, tap, release, holdCancelMs, tapWindow };
+  // Forgets the runs of taps that have not acted yet: what the controls do has just changed. A run
+  // that has acted stays, so its extra taps are still absorbed.
+  function reset() {
+    for (const [id, t] of taps) if (!t.fired) { clearTimeout(t.timer); taps.delete(id); }
+  }
+
+  return { reset, hasHold, fire, tap, release, holdCancelMs, tapWindow };
 }
 
 module.exports = { createGestures, tapGesture, TAP_NAMES };

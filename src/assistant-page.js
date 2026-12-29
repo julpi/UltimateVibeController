@@ -30,7 +30,13 @@ function arrange(threads) {
     .sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.since - a.since);
 }
 
-function createAssistantPage() {
+// What buttons without a screen may still do while the page is open: things that act on the chat in
+// front, or on the deck. Anything else (a new action too) could act on what the page hides.
+const LIVE = new Set(['voice.toggle', 'voice.send-slow', 'stop', 'model.next', 'model.default', 'effort.down', 'effort.up', 'effort.apply', 'app.cycle', 'fireworks', 'none']);
+const REMAP = { 'page.toggle': 'assistant.next', 'page.prev': 'assistant.prev', [OPEN]: 'assistant.back' };
+
+// `changed()`: called when the page opens or closes.
+function createAssistantPage({ changed = () => {} } = {}) {
   let open = false;
   let page = 0;
   let name = '';
@@ -38,7 +44,8 @@ function createAssistantPage() {
 
   const perPage = () => (list && list.length > REST.length ? REST.length - 1 : REST.length);
   const pages = () => Math.max(1, Math.ceil((list ? list.length : 0) / perPage()));
-  const close = () => { open = false; page = 0; };
+  const set = v => { page = 0; if (open !== v) { open = v; changed(); } };
+  const close = () => set(false);
 
   // The active app's subthreads, as of now. `reachable`: some control can still open the page.
   function update(assistant, config, reachable) {
@@ -61,11 +68,8 @@ function createAssistantPage() {
     const kind = C.BY_ID[id].kind;
     if (kind === 'strip') return b;
     if (kind !== 'key') {
-      // Buttons without a screen keep working, but turn this page and leave the hidden sessions be.
       const over = {};
-      for (const [g, a] of Object.entries(b)) {
-        over[g] = { 'page.toggle': 'assistant.next', 'page.prev': 'assistant.prev', [OPEN]: 'assistant.back', 'slot.jump': 'none', 'slot.hide': 'none' }[a] || a;
-      }
+      for (const g of C.fieldsFor(id)) if (b[g]) over[g] = REMAP[b[g]] || (LIVE.has(b[g]) ? b[g] : 'none');
       return over;
     }
     if (id === BACK) return { face: 'assistant.back', single: 'assistant.back' };
@@ -81,8 +85,7 @@ function createAssistantPage() {
     switch (action) {
       case OPEN:
         if (!list) { d.log('assistant: nothing to show in this app'); d.alert(k.index); return true; }
-        open = true;
-        page = 0;
+        set(true);
         d.repaintAll();
         return true;
       case 'assistant.back': close(); d.repaintAll(); return true;

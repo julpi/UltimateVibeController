@@ -338,7 +338,7 @@ let layoutError = null; // why the default layout stands in for the one in confi
 const pictures = createPictures({ dir: DECK_DIR, log, changed: () => repaintAll() });
 const layout = () => layoutWatch.current();
 // The page of the assistant's subthreads lies over the layout while it is open (assistant-page.js).
-const assistantPage = createAssistantPage();
+const assistantPage = createAssistantPage({ changed: () => G.reset() });
 const bind = id => assistantPage.bind(id, layout().controls[id] || {});
 function updateAssistant() {
   const reachable = Object.values(layout().controls).some(b => Object.values(b).includes(OPEN_ASSISTANT));

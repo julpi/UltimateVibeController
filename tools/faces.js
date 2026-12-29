@@ -28,9 +28,9 @@ const providerId = provIdx !== -1 && process.argv[provIdx + 1]
   : (process.argv.includes('--codex') ? 'codex'
     : (process.argv.includes('--antigravity') || process.argv.includes('--agy') ? 'antigravity' : 'claude'));
 const prov = getProvider(providerId);
-// --assistant: the page of the assistant's subthreads, open, with made-up ones.
+// --assistant: the page of the assistant's subthreads, open (made-up ones with --demo).
 const assistantPage = createAssistantPage();
-if (demo && prov.assistant) assistantPage.update({ ...prov.assistant, threads: () => sampleThreads() }, {}, true);
+assistantPage.update(demo && prov.assistant ? { ...prov.assistant, threads: () => sampleThreads() } : prov.assistant, loadConfig(), true);
 if (process.argv.includes('--assistant')) assistantPage.perform({ log: console.log, alert() {}, repaintAll() {} }, 'assistant.open', {});
 
 const KEY_PX = 112;

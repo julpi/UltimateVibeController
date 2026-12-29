@@ -248,3 +248,16 @@ test('a gesture with nothing bound does nothing', () => {
   g.fire(key('approve'), 'triple');
   assert.deepEqual(ran, []);
 });
+
+test('reset drops a run that has not acted, and keeps absorbing extra taps of one that has', () => {
+  cfg.layout = { version: 1, controls: { key7: { single: 'new', double: 'ship' } } };
+  const waiting = { id: 'key7', index: 6 };
+  const acted = { id: 'key8', index: 7 };
+  g.tap(waiting);
+  g.tap(acted);
+  assert.deepEqual(ran, ['approve']);
+  g.reset();
+  g.tap(acted);
+  clock.tick(WINDOW * 3);
+  assert.deepEqual(ran, ['approve']);
+});
