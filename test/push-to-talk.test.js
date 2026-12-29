@@ -36,6 +36,7 @@ beforeEach(() => {
     gestures: G,
     voice: {
       listening: () => listening,
+      current: () => ({ pid: 'current' }),
       start: () => { if (opening) return null; did.push('start'); listening = true; return { pid: 'claude' }; },
       finish: s => { did.push(`send ${s.pid}`); listening = false; },
       cancel: s => { did.push(`cancel ${s.pid}`); listening = false; },
@@ -233,4 +234,95 @@ test('the pad going away mid-double leaves no open run behind', () => {
   assert.equal(T.G.counting('round1'), false);
   press(100);
   assert.deepEqual(did, ['start', 'cancel claude', 'start']);
+});
+
+// Click for a call, hold to dictate: { single: 'voice.call', long: 'voice.hold' }.
+const CLICK_CALL = { face: 'voice', single: 'voice.call', long: 'voice.hold' };
+
+test('click for a call: a click calls at once and never touches dictation', () => {
+  b = { ...CLICK_CALL };
+  press(150);
+  assert.deepEqual(did, ['voice.call']);
+  wait(1000);
+  assert.deepEqual(did, ['voice.call']);
+});
+
+test('click for a call: a hold starts dictation after 250 ms and sends on release, with no call', () => {
+  b = { ...CLICK_CALL };
+  down();
+  assert.equal(mine, true);
+  wait(249);
+  assert.deepEqual(did, []);
+  wait(1);
+  assert.deepEqual(did, ['start']);
+  wait(60000);
+  up(60250);
+  wait(1000);
+  assert.deepEqual(did, ['start', 'send claude']);
+});
+
+test('click for a call: a slow click stops dictation unsent, then calls', () => {
+  b = { ...CLICK_CALL };
+  press(500);
+  assert.deepEqual(did, ['start', 'cancel claude', 'voice.call']);
+});
+
+test('click for a call: a hold while dictation is on sends it instead of starting another', () => {
+  b = { ...CLICK_CALL };
+  listening = true;
+  press(1500);
+  assert.deepEqual(did, ['send current']);
+});
+
+test('click for a call: a double for hands-free dictation makes the click wait', () => {
+  b = { ...CLICK_CALL, double: 'voice.toggle' };
+  press(100);
+  assert.deepEqual(did, []);
+  wait(350);
+  assert.deepEqual(did, ['voice.call']);
+  did.length = 0;
+  press(100);
+  wait(100);
+  press(100);
+  wait(1000);
+  assert.deepEqual(did, ['voice.toggle']);
+});
+
+test('click for a call: pad unplugged while held, before and after dictation starts', () => {
+  b = { ...CLICK_CALL };
+  down();
+  T.drop();
+  wait(1000);
+  assert.deepEqual(did, []);
+  down();
+  wait(300);
+  T.drop();
+  assert.deepEqual(did, ['start', 'cancel claude']);
+});
+
+test('click to dictate, hold for a call: both act on release', () => {
+  b = { face: 'voice', single: 'voice.toggle', long: 'voice.call' };
+  press(100);
+  assert.deepEqual(did, ['voice.toggle']);
+  wait(1000);
+  press(1000);
+  assert.deepEqual(did, ['voice.toggle', 'voice.call']);
+});
+
+test('voice.toggle with voice.hold is the usual push-to-talk', () => {
+  b = { face: 'voice', single: 'voice.toggle', long: 'voice.hold' };
+  press(2000);
+  assert.deepEqual(did, ['start', 'send claude']);
+});
+
+test('the setups in the README resolve without problems', () => {
+  for (const round1 of [
+    { face: 'voice', single: 'voice.call', long: 'voice.hold' },
+    { face: 'voice', single: 'voice.toggle', long: 'voice.call' },
+    { face: 'voice', single: 'voice.call', double: 'voice.toggle', long: 'voice.hold' },
+  ]) {
+    const r = resolve({ layout: { version: 1, controls: { round1 } } });
+    assert.deepEqual(r.controls.round1, round1);
+    assert.deepEqual(r.problems || [], []);
+  }
 });

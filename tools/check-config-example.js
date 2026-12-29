@@ -56,6 +56,7 @@ const inline = {
   holdCancelMs: [/holdCancelMs\) \|\| (\d+)/, 'gestures.js'],
   tapWindowMs: [/tapWindowMs \?\? (\d+)/, 'gestures.js'],
   effortApplyMs: [/effortApplyMs \?\? (\d+)/, 'main.js'],
+  voiceHoldStartMs: [/voiceHoldStartMs \?\? (\d+)/, 'main.js'],
   voiceSendMs: [/voiceSendMs \?\? (\d+)/, 'main.js'],
 };
 for (const [k, [re, file]] of Object.entries(inline)) {
