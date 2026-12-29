@@ -311,7 +311,7 @@ The deck picks up a saved change at once; no restart.
   press never becomes a tap. A key acts as soon as it reaches its highest bound count (single-only
   keys at once); taps count while they come within `tapWindowMs` (350 ms) of each other.
 - **`face`**: what the key shows: `slot`, `new`, `approve`, `reject`, `ship`, `plan`, `voice`,
-  `stop`, `model`, `effort`, `next`, `page`, `project` or `blank`. Left out, it is the face of the
+  `stop`, `model`, `effort`, `next`, `page`, `project`, `assistant` or `blank`. Left out, it is the face of the
   key's single action. The hold mark appears when `long` is bound; greying out follows the single
   action.
 - **`slot`**: which session of the page a `slot` face shows and the slot actions act on (1, 2, ...).
@@ -332,10 +332,18 @@ The deck picks up a saved change at once; no restart.
   folder `config.json` is in; PNG, JPEG or SVG, up to 2 MB. On a key with a fixed face (New,
   Ship, a `blank` key, ...) an `image` fills the key, with the key's name on a dark band; `label`
   changes the name, and `"label": ""` leaves the picture alone. An `icon` replaces only the symbol
-  on the standard cap. On a live face (`slot`, `model`, `effort`, `next`, `page`, `project`) an
+  on the standard cap. On a live face (`slot`, `model`, `effort`, `next`, `page`, `project`, `assistant`) an
   `image` sits dimmed behind it, and `icon` and `label` are ignored. A saved change to a picture
   shows at once; one that is missing, too large or unreadable is logged, and the key shows its
   normal face.
+- **`assistant.open`** on a key (say `"key1": { "single": "assistant.open" }`) shows how your
+  assistant's subthreads are doing: in Codex, your Dot's. Pressing it turns the whole grid into
+  their page: `key1` is Back, every other key one subthread, those that need you first, and
+  `key15` turns the page when there are more than 14. It closes by itself when the deck changes app.
+  **There is no real data behind it yet**: set `"assistantSample": true` next to `layout` to try it
+  in Codex with made-up subthreads, marked SAMPLE. Without that, and in the other apps, the key
+  is dim and does nothing. The layout is the same for every app, so the key costs you one session
+  slot in all of them.
 - **`null`** for a control leaves it dark and doing nothing.
 - **Mistakes never stop the deck**: a control with an unknown action or face, or a missing slot
   number, is turned off and named in `deck.log`; the rest of the layout applies. When `config.json`
@@ -367,6 +375,7 @@ The old names from the `gestures` setting, such as `model` or `page`, still work
 | `project.all` | Back to every project. | project |
 | `page.toggle` | Next page of sessions; after the last one, back to the first. | page |
 | `page.prev` | Previous page of sessions; before the first one, the last. | page |
+| `assistant.open` | Open the page of your assistant's subthreads (Codex: your Dot); key1 is then Back. | assistant |
 | `app.cycle` | Which app and PC the deck drives: auto (the app in front), each app, each remote PC. | page |
 | `effort.down` | One reasoning level down; applied once the knob rests. | effort |
 | `effort.up` | One reasoning level up; applied once the knob rests. | effort |

@@ -20,6 +20,7 @@
   "voiceSendMs": 1000,
   "voiceHoldSendMs": 2500,
   "menubar": true,
+  "assistantSample": false,
 
   "layout": {
     "version": 1,

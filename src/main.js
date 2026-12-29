@@ -31,6 +31,7 @@ const { createPictures } = require('./pictures');
 const { writeEditorFiles } = require('./editor-files');
 const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
+const { createAssistantPage, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
 
 let protocol = null;
 try { protocol = require('./protocol'); } catch (e) { protocol = null; }
@@ -327,6 +328,7 @@ const layoutWatch = createLayoutWatch({
   repaint: () => {
     if (page >= layout().pages) page = 0;
     pictures.use(layout().controls);
+    updateAssistant();
     repaintAll();
   },
   onError: e => { layoutError = e; tellMenubar(); },
@@ -335,7 +337,13 @@ let menubar = null;     // the menu bar helper's process (startMenubar)
 let layoutError = null; // why the default layout stands in for the one in config.json
 const pictures = createPictures({ dir: DECK_DIR, log, changed: () => repaintAll() });
 const layout = () => layoutWatch.current();
-const bind = id => layout().controls[id] || {};
+// The page of the assistant's subthreads lies over the layout while it is open (assistant-page.js).
+const assistantPage = createAssistantPage();
+const bind = id => assistantPage.bind(id, layout().controls[id] || {});
+function updateAssistant() {
+  const reachable = Object.values(layout().controls).some(b => Object.values(b).includes(OPEN_ASSISTANT));
+  assistantPage.update(activeHost() === 'local' ? activeProvider().assistant : null, loadConfig(), reachable);
+}
 const slotsPerPage = () => layout().slotsPerPage;
 // The pages worth turning to: up to the last one holding a session, and always the second when the
 // layout has one, so the Page key is never dead. Empty pages after that are skipped.
@@ -353,6 +361,8 @@ const FACE_NAMES = { new: 'New', approve: 'Approve', reject: 'Reject', ship: 'Sh
 // A key's face with its own picture, symbol or name on it, where the layout gives it one. A
 // picture that cannot be read leaves the face as it was.
 function faceFor(b) {
+  const over = R.assistantPageFace(b, assistantPage, tick);
+  if (over) return over;
   const image = pictures.get('image', b.image);
   if (Layout.LIVE_FACES.includes(b.face)) {
     const svg = liveFace(b);
@@ -384,6 +394,7 @@ function liveFace(b) {
       return R.commandFace('next', list.length ? 'Needs you' : 'All clear',
         list.length ? { accent: err ? R.COLORS.error : R.COLORS.input, badge: String(list.length) } : {});
     }
+    case 'assistant': return R.assistantFace(assistantPage.summary());
     case 'page': return R.pageFace(page, pagesShown(), st.overflow, sourceInfo(), slotsPerPage());
     case 'project': {
       const name = st.projectName();
@@ -442,8 +453,8 @@ function stripData() {
     waitingError: waiting.some(s => s.state === 'error'),
     waitingTitle: waiting.length ? waiting[0].title : '',
     project: st.projectName(),
-    page,
-    pages: pagesShown(),
+    page: assistantPage.isOpen() ? assistantPage.page() : page,
+    pages: assistantPage.isOpen() ? assistantPage.pages() : pagesShown(),
     overflow: st.overflow,
     // The sessions on the keys, in key order over all pages, up to the last one.
     sessions: st.slots.slice(0, Math.max(slotsPerPage(), pagesInUse() * slotsPerPage())).map((_, i) => (st.slot(i) || {}).state || null),
@@ -492,7 +503,7 @@ function holdEnd(id) {
 // Which gesture of a control does what a strip widget names, or null: then the widget has nothing
 // to do with that control. It is what the widget's greying follows.
 function namedBy(b, face) {
-  return [...C.GESTURES, ...C.TURNS].find(g => b[g] && A.action(b[g]).face === face) || null;
+  return [...C.GESTURES, ...C.TURNS].find(g => b[g] && A.action(b[g])?.face === face) || null;
 }
 
 function drawStrip() {
@@ -567,6 +578,7 @@ async function refreshAndDraw() {
   try {
     syncRemotes();
     layoutWatch.poke();
+    updateAssistant();
     await active().refresh();
     rememberLastUsed();
   } catch (e) { log(`refresh: ${e.stack || e}`); }
@@ -879,11 +891,15 @@ const D = {
   effortStep: delta => effortStep(delta),
   effortPress: i => effortPress(i),
   fireworks: () => startFireworks(),
+  assistantReady: () => assistantPage.summary().ready,
+  assistantOpen: k => assistantPage.perform(D, OPEN_ASSISTANT, k),
+  openUrl: url => openUrl(url),
 };
 
 // Runs one action for a pressed control k ({ id, index, slot }), then refreshes the session
 // state soon after, so the keys catch up with what the press did.
 function perform(name, k) {
+  if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
   if (A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
 }
 
@@ -916,6 +932,8 @@ function checkActiveTarget() {
     log(`deck target -> ${now} (${fgInfo.proc}: ${fgInfo.title})`);
     lastTarget = now;
     page = 0;
+    assistantPage.close();
+    updateAssistant();
     effortPick = null;
     effortDeferred = null;
     clearTimeout(effortTimer);
@@ -971,7 +989,7 @@ const holdCancelMs = G.holdCancelMs;
 // `stride`: the page offset of the layout the press began under.
 function pressed(c, b = bind(c.id), stride = slotsPerPage()) {
   const index = c.kind === 'round' ? -1 - c.index : c.kind === 'knob' ? 'knob' : c.index;
-  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride };
+  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride, thread: b.thread };
 }
 
 function wire(d) {

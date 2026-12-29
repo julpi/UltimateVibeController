@@ -22,10 +22,10 @@ const { ACTIONS, actionName } = require('./actions');
 const DEFAULT = require('./default-layout.json');
 
 const VERSION = 1;
-const KEY_FACES = ['slot', 'new', 'approve', 'reject', 'ship', 'plan', 'voice', 'stop', 'model', 'effort', 'next', 'page', 'project', 'blank'];
+const KEY_FACES = ['slot', 'new', 'approve', 'reject', 'ship', 'plan', 'voice', 'stop', 'model', 'effort', 'next', 'page', 'project', 'assistant', 'blank'];
 const STRIP_FACES = ['voice', 'stop', 'effort', 'model', 'next', 'project', 'page', 'sessions', 'blank'];
 // Faces that show something live. A picture sits dimmed behind them and never replaces them.
-const LIVE_FACES = ['slot', 'model', 'effort', 'next', 'page', 'project'];
+const LIVE_FACES = ['slot', 'model', 'effort', 'next', 'page', 'project', 'assistant'];
 const MAX_PAGES = 10;
 const OFF = { face: 'blank' };
 

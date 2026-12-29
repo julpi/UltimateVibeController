@@ -137,6 +137,11 @@ const ACTIONS = {
     label: 'Previous page', description: 'Previous page of sessions; before the first one, the last.', face: 'page',
     run: (d, k) => turnPage(d, k, -1),
   },
+  'assistant.open': {
+    label: 'Assistant', description: "Open the page of your assistant's subthreads (Codex: your Dot); key1 is then Back.", face: 'assistant',
+    available: d => d.assistantReady(),
+    run: (d, k) => d.assistantOpen(k),
+  },
   'app.cycle': {
     label: 'App', description: 'Which app and PC the deck drives: auto (the app in front), each app, each remote PC.', face: 'page',
     run(d, k) {
