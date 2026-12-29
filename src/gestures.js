@@ -23,8 +23,10 @@ function tapGesture(b, count) {
 //   run(name, k)      runs an action for the pressed control k ({ id, index, slot })
 //   log(msg)
 //   where()           the current target, for the log
+//   instant(k, b)     true when this press cannot wait to see whether another follows: the first tap
+//                     then acts at once, as on a single-only key
 //   timers            { setTimeout, clearTimeout }, for tests
-function createGestures({ loadConfig, bindings, run, log = () => {}, where = () => '', timers = globalThis }) {
+function createGestures({ loadConfig, bindings, run, log = () => {}, where = () => '', instant = () => false, timers = globalThis }) {
   const { setTimeout, clearTimeout } = timers;
   const tapWindow = () => Number(loadConfig().tapWindowMs ?? 350);
   const holdCancelMs = () => Math.max(HOLD_MS + 500, Number(loadConfig().holdCancelMs) || 5000);
@@ -46,10 +48,10 @@ function createGestures({ loadConfig, bindings, run, log = () => {}, where = () 
   // A run of taps keeps the binding (and the control as pressed) it started with, so a layout
   // change in the middle of a double press cannot mix two layouts.
   const taps = new Map(); // control id -> { count, timer, fired, b, k }
+  const newRun = (k, b) => ({ count: 0, timer: null, fired: false, b, k, most: instant(k, b) ? 1 : b.triple ? 3 : b.double ? 2 : 1 });
   function tap(k, binding) {
-    const t = taps.get(k.id) || { count: 0, timer: null, fired: false, b: binding || bound(k.id), k };
-    const { b } = t;
-    const most = b.triple ? 3 : b.double ? 2 : 1;
+    const t = taps.get(k.id) || newRun(k, binding || bound(k.id));
+    const { b, most } = t;
     clearTimeout(t.timer);
     t.count++;
     if (!t.fired && t.count >= most) {

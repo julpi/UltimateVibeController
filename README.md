@@ -63,7 +63,7 @@ The same, with each app's keystrokes (regenerate the picture with `node tools/ch
 | **Model** | Cycle models (Claude / Codex) or open model selector (Antigravity: `Ctrl+/`) | Back to default model |
 | **Plan** | Types `/plan` | `/code-review` (Claude), `/review` (Codex), `/boost` (Antigravity) |
 | **Page** | Slots 1-6 / 7-12 | Cycle auto → Claude → Codex → Antigravity → remote PCs (only apps that are running) |
-| **Voice** (round) | Press to start talking, press again to send (Claude: `Ctrl+D`, Codex: `Ctrl+Shift+D`, Antigravity: `Ctrl+M`) | Send, with extra time to finish |
+| **Voice** (round) | Press to start talking, press again to send (Claude: `Ctrl+D`, Codex: `Ctrl+Shift+D`, Antigravity: `Ctrl+M`). Press twice for a [voice call](#voice-calls) (Claude on macOS) | Send, with extra time to finish |
 | **Stop** (round) | Halt the agent (Claude: `Esc`, Codex: double `Esc`, Antigravity: `Ctrl+D`) | |
 | **Knob** | Turn: reasoning low → max (Claude/Codex), applied once the knob rests (`effortApplyMs`) · Press: nothing for now | |
 
@@ -213,6 +213,20 @@ Your words go into Claude's, Codex's, or Antigravity's composer through each app
 dictation, so you can say anything, slash commands included.
 
 Still sending too early? Raise `voiceSendMs` (tap) or `voiceHoldSendMs` (hold) in the config.
+
+## Voice calls
+
+Press **Voice** twice quickly to start a spoken conversation with the Claude session on screen
+(the app's **Talk to Claude** button), and twice again to end it. macOS only.
+
+The app has no shortcut for this, so the deck finds the button by its accessibility name and
+presses it. If Anthropic renames it, change the names at the top of
+[`src/call-button-mac.jxa`](src/call-button-mac.jxa); `osascript -l JavaScript
+src/call-button-mac.jxa probe` reports what it finds without pressing anything.
+
+Because a second press may follow, a single press starts dictation `tapWindowMs` (350 ms) after
+you let go. Stopping and sending has no such wait. To get the instant start back, set `round1`
+in the `layout` section without a `double`.
 
 ## Tuning
 

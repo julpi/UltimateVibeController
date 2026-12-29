@@ -184,6 +184,9 @@ module.exports = {
     stop: () => [{ op: 'keys', keys: key('stop') }],
     voiceToggle: () => [{ op: 'keys', keys: key('dictate') }],
     voiceSend: () => [{ op: 'keys', keys: '{ENTER}' }],
+    // The spoken conversation. The app has no shortcut or link for it, so the macOS helper presses
+    // its button (call-button-mac.jxa).
+    voiceCall: IS_MAC ? () => [{ op: 'call' }] : undefined,
     // Needs you: scroll the chat to its latest message. Off unless claudeShortcuts.bottom is set,
     // since no reliable key is known (End does nothing while the message box has focus).
     scrollBottom: () => (key('bottom') ? [{ op: 'keys', keys: key('bottom') }] : null),
