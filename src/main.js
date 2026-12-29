@@ -363,7 +363,7 @@ function faceFor(b) {
     case 'voice': return R.commandFace('voice', 'Voice');
     case 'stop': return R.commandFace('stop', 'Stop');
     case 'model': return R.modelFace(shownModel(), picksHeld(prov) ? heldLabel(prov) : !!modelPick, prov);
-    case 'effort': { const e = effortView(prov); return R.effortFace(e.level, e.pending, tick, e.efforts, prov.accent); }
+    case 'effort': { const e = effortView(prov); return R.effortFace(e.level, e.pending, tick, e.efforts); }
     case 'next': {
       const list = st.needsMe();
       const err = list.some(s => s.state === 'error');
