@@ -362,7 +362,7 @@ function usePictures() {
   pictures.use([all, ...Object.values(all.apps)].flatMap(l => Object.values(l.controls)));
 }
 // The page of the assistant's subthreads lies over the layout while it is open (assistant-page.js).
-const assistantPage = createAssistantPage({ changed: () => G.reset() });
+const assistantPage = createAssistantPage({ changed: () => dropTaps() });
 const bind = id => assistantPage.bind(id, layout().controls[id] || {});
 function updateAssistant() {
   const reachable = Object.values(layout().controls).some(b => Object.values(b).includes(OPEN_ASSISTANT));
@@ -1031,6 +1031,7 @@ function checkActiveTarget() {
     log(`deck target -> ${now} (${fgInfo.proc}: ${fgInfo.title})`);
     lastTarget = now;
     page = 0;
+    dropTaps();
     assistantPage.close();
     updateAssistant();
     effortPick = null;
@@ -1098,6 +1099,12 @@ const talk = createPushToTalk({
   startMs: () => Number(loadConfig().voiceHoldStartMs ?? 250),
   log,
 });
+// Taps still being counted belong to what the controls did until now: they must not act in the app
+// or on the page that has just come up.
+function dropTaps() {
+  talk.reset();
+  G.reset();
+}
 const hasHold = G.hasHold;
 const holdCancelMs = G.holdCancelMs;
 
@@ -1134,8 +1141,9 @@ function wire(d) {
     const { b, k } = downBinding.get(c.id) || snapshot(c);
     downBinding.delete(c.id);
     // Even across a layout change: dictation must not stay on after the button is let go.
-    if (talk.release(k, b, held)) return;
-    if (outdated(c.id, b)) { log(`press on ${c.id} dropped: the layout changed while it was held`); return; }
+    const stale = outdated(c.id, b);
+    if (talk.release(k, b, held, stale)) return;
+    if (stale) { log(`press on ${c.id} dropped: the layout changed while it was held`); return; }
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${c.row + 1}c${c.col + 1})`;
     log(`press ${where} -> ${b.single || b.face || 'nothing'}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > C.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
     G.release(k, held, { binding: b });
