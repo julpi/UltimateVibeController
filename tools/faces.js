@@ -75,7 +75,7 @@ function faceFor(b) {
     case 'voice': return R.commandFace('voice', 'Voice');
     case 'stop': return R.commandFace('stop', 'Stop');
     case 'model': return R.modelFace(model, false, prov);
-    case 'effort': return R.effortFace(effort, false, tick, efforts, prov.accent);
+    case 'effort': return R.effortFace(effort, false, tick, efforts);
     case 'next': {
       const list = st.needsMe();
       const err = list.some(s => s && s.state === 'error');

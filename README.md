@@ -65,7 +65,7 @@ The same, with each app's keystrokes (regenerate the picture with `node tools/ch
 | **Page** | Slots 1-6 / 7-12 | Cycle auto → Claude → Codex → Antigravity → remote PCs (only apps that are running) |
 | **Voice** (round) | Tap to start talking, tap again to send (Claude: `Ctrl+D`, Codex: `Ctrl+Shift+D`, Antigravity: `Ctrl+M`). Tap twice for a [voice call](#voice-calls) (Claude on macOS) | Push-to-talk: talk while it is down, let go to send. While already listening: send, with extra time to finish |
 | **Stop** (round) | Halt the agent (Claude: `Esc`, Codex: double `Esc`, Antigravity: `Ctrl+D`) | |
-| **Knob** | Turn: reasoning low → max (Claude/Codex), applied once the knob rests (`effortApplyMs`) · Press: nothing for now | |
+| **Knob** | Turn: reasoning low → max (Claude/Codex), applied once the knob rests (`effortApplyMs`). Same colours in every app: grey, green, amber, red, and purple for the model's top level; hollow bars mean not applied yet · Press: nothing for now | |
 
 ## Setup
 
