@@ -1,6 +1,6 @@
 # Plan: every control remappable from a config file
 
-Status: draft for Jules, 2026-12-21. Nothing built yet.
+Status: steps 1 to 3 merged. Open questions decided, see Decisions.
 
 ## Goal
 
@@ -82,8 +82,8 @@ The layout file can give a key its own picture instead:
   the key; or `"icon"` for the symbol only, drawn on the standard rounded cap with the key's own
   label, so custom keys still match the rest of the pad.
 - The deck still draws its states on top: hold mark, armed amber, click flash, greyed out, glow,
-  fireworks. A live face (a session slot, the model, Needs you) keeps its own drawing unless the
-  file says otherwise.
+  fireworks. A live face (a session slot, the model, Needs you) is drawn over the picture, which
+  is dimmed behind it (D6).
 - Pictures are loaded once and reloaded when the file or the picture changes (watched, not
   polled). A missing or unreadable picture falls back to the action's normal face and is logged.
 
@@ -132,24 +132,57 @@ last good binding.
 - An editor only rewrites the `layout` key of `config.json`, keeping every other key as it is;
   the deck reacts by itself.
 
-## Limit cases (to agree before building)
+## Decisions (Jules, 2026-12-21 and 2026-12-29)
+
+- **D1. Same session number on two keys:** rejected. The first key in key order keeps the
+  session; the later key is turned off and the log names it. Duplicates would otherwise leave a
+  session unreachable once pages are sized by the number of session keys (D3).
+- **D2. Strip widgets:** the strip screens are their own configurable widgets, not tied to the
+  knob or to a key. A widget can show what a key's action does or something unrelated. Placement
+  on the strip is one of:
+  - three slot-sized widgets, one under each column of keys;
+  - one full-width widget;
+  - a hybrid: one wide widget spanning slots 1-2 or 2-3 (including the gap between them) plus
+    one slot-sized widget in the remaining slot.
+
+  Three slot-sized widgets exist today (the three current strip features) and are the default.
+- **D3. Pages:** configurable, up to 10. Sessions per page equal the number of session keys in
+  the layout: 6 keys give 6 per page, 5 keys give 5. At 10 pages that is up to 10 x keys
+  reachable sessions (50 with 5 session keys).
+- **D4. Per-app layouts:** later. One layout for all apps now; the format leaves room for it.
+- **D5. Errors:** a control that cannot be mapped is turned off and logged. If the layout cannot
+  be loaded at all (invalid JSON, wrong types), the deck uses the default layout and the menu bar
+  shows the error: a red overlay on the menu bar icon, with the problem in its menu.
+- **D6. Custom pictures:**
+  - On live keys (session, model, effort, page) the picture sits dimmed behind the live face;
+    state, title, glow and hold mark stay readable. A picture never replaces a live face.
+  - On keys with no live state (commands, app or project launchers, decorative keys) the picture
+    may fill the whole key. When the key has a name (a project, an app, the action's label), it
+    shows on a semi-transparent dark band at the bottom of the picture.
+  - Alternatively such a key can use `"icon"`: the symbol only, on the standard cap.
+  - Pictures over 2 MB, missing or unreadable fall back to the normal face and are logged.
+  - The options compared (O1 replace, O2 behind, O3 symbol on cap, O4 full picture on static
+    keys only) are on [the comparison sheet](img/custom-pictures-options.png); D6 is O2 for live keys plus O4
+    with a name band, or O3, for the rest.
+
+## Limit cases
 
 | Case | Proposed behaviour | Open question |
 |---|---|---|
 | No `layout` section | today's layout | none |
-| Empty or invalid JSON | defaults, error in the log | show an alert face too? |
-| Unknown action name | that gesture does nothing; logged | none |
+| Empty or invalid JSON | default layout, error in the log, red overlay on the menu bar icon | decided (D5) |
+| Unknown action name | that control is turned off; logged | decided (D5) |
 | Unknown control name (`key16`) | ignored; logged | none |
-| Same slot number on two keys | both show that session | allow, or reject the second? |
+| Same slot number on two keys | the first key keeps it, the later one is turned off; logged | decided (D1) |
 | Slot number beyond the sessions | empty slot face | none |
 | A key with nothing bound | dark key, presses do nothing | none |
 | `long` bound to an action with no hold meaning | runs it on hold | none |
-| Knob `left`/`right` rebound off effort | the effort readout on the strip still shows | should the strip follow? |
+| Knob `left`/`right` rebound off effort | the strip shows whatever strip widgets the layout places | decided (D2) |
 | File changes while a hold is armed | the press finishes with the old binding | none |
-| Page 2 (slots 7-12) | `page.toggle` adds 6 to every slot key | keep two fixed pages, or define pages in the file? |
-| Per-app layouts (Claude vs Codex) | one layout for all | wanted later? |
-| Custom picture missing, unreadable or huge | normal face, logged; scaled to the key | size limit? |
-| Custom picture on a live key (slot, model) | picture replaces the live face | or only as a background behind it? |
+| Pages | up to 10 pages, each as large as the number of session keys | decided (D3) |
+| Per-app layouts (Claude vs Codex) | one layout for all | later (D4) |
+| Custom picture missing, unreadable or over 2 MB | normal face, logged; scaled to the key | decided (D6) |
+| Custom picture on a live key (slot, model) | dimmed behind the live face | decided (D6) |
 
 ## Tests (there are none today)
 
