@@ -30,10 +30,14 @@ case "${1:-}" in
     [ -d "$ROOT/node_modules" ] || { echo "run npm install in $ROOT first" >&2; exit 1; }
     cp "$AGENT" "$PLIST"
     plutil -replace Label -string "$TRIAL" "$PLIST"
-    plutil -replace ProgramArguments.1 -string "$ROOT/src/main.js" "$PLIST"
+    # -replace on an array item inserts beside it, so take the old one out.
+    plutil -remove ProgramArguments.1 "$PLIST"
+    plutil -insert ProgramArguments.1 -string "$ROOT/src/main.js" "$PLIST"
     plutil -replace WorkingDirectory -string "$ROOT" "$PLIST"
     # Restart it after a crash, not after Quit in the menu bar.
     plutil -replace KeepAlive -json '{"SuccessfulExit":false}' "$PLIST"
+    # Keep the menu bar icon already built: a fresh checkout's source looks newer than it.
+    if [ -x "$DIR/menubar/DeckMenu" ]; then touch -r "$DIR/menubar/DeckMenu" "$ROOT/src/menubar/DeckMenu.swift"; fi
     unload "$TRIAL"
     unload "$NORMAL"
     trap 'echo "the trial did not start; bringing the normal deck back" >&2; unload "$TRIAL"; normal' ERR
