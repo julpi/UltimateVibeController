@@ -123,12 +123,24 @@ function hookStates() {
   return [...byKey.values()];
 }
 
+// `claude rc` sessions (state files written by the deck-link plugin): Claude Code keeps a small
+// file per running process with the session's name. A session whose process is gone has ended.
+const SESSIONS_DIR = path.join(CLAUDE_HOME, 'sessions');
+function linkedState(h) {
+  if (!h.linked || h.state === 'ended' || !h.pid) return h;
+  try { process.kill(h.pid, 0); } catch (e) { if (e.code === 'ESRCH') return { ...h, state: 'ended' }; }
+  const live = readJson(path.join(SESSIONS_DIR, `${h.pid}.json`));
+  if (!live || live.sessionId !== h.cliSessionId) return h;
+  // "[m4-max] Fix the login page": the host says nothing on a deck that shows only this Mac.
+  return { ...h, title: String(live.name || '').replace(/^\[[^\]]*\]\s*/, ''), busy: live.status === 'busy' };
+}
+
 function snapshot(cfg = loadConfig()) {
   const now = Date.now();
   const since = now - Math.max(cfg.windowHours * 3600 * 1000, cfg.projectDays * DAY);
   const records = desktopRecords(since).map(r => (now - r.lastActivityAt < cfg.windowHours * 3600 * 1000 + DAY
     ? { ...r, tm: transcriptMtime(r.cwd, r.cliSessionId) } : r));
-  return { now, host: process.env.COMPUTERNAME || os.hostname(), provider: 'claude', records, hooks: hookStates() };
+  return { now, host: process.env.COMPUTERNAME || os.hostname(), provider: 'claude', records, hooks: hookStates().map(linkedState) };
 }
 
 // Where this PC keeps things, for troubleshooting a remote PC without file access. Paths and counts only.

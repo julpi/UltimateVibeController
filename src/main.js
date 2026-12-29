@@ -10,6 +10,8 @@
 //   gestures.js     single, double, triple and long press
 //   platform.js     OS paths and fonts (Windows and macOS)
 //   providers/      session readers, deep links, models, keystroke maps per app
+//   link.js         the line to `claude rc` sessions (the deck-link plugin, plugin/)
+//   aim.js          which rc session the action keys drive
 //   store.js        builds the session list from a provider's snapshot (sticky slots, projects)
 //   render.js       draws each key face and rasterises it
 //   sendkeys.ps1    detects front app, focuses the target app, and sends keystrokes (sendkeys-mac.js on macOS)
@@ -28,6 +30,8 @@ const { Store, loadConfig, configError, DECK_DIR, STATE_DIR, CONFIG_FILE, readJs
 const { createLayoutWatch } = require('./layout-watch');
 const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
+const { createLink } = require('./link');
+const { createAim } = require('./aim');
 
 let protocol = null;
 try { protocol = require('./protocol'); } catch (e) { protocol = null; }
@@ -203,7 +207,7 @@ function refreshRunningAppsWindows() {
   });
 }
 const cycleRunningOnly = () => String(loadConfig().pageCycle || 'all').toLowerCase() === 'running';
-const cycleProviderIds = () => providerIds().filter(id => !cycleRunningOnly() || !runningApps || !(id in APP_NAMES) || runningApps.has(id));
+const cycleProviderIds = () => providerIds().filter(id => (id === 'claude' && link.ids().length) || !cycleRunningOnly() || !runningApps || !(id in APP_NAMES) || runningApps.has(id));
 if (process.platform !== 'darwin') {
   if (cycleRunningOnly()) refreshRunningAppsWindows();
   setInterval(() => { if (cycleRunningOnly()) refreshRunningAppsWindows(); }, 60 * 1000);
@@ -229,7 +233,40 @@ function activeHost() {
 
 const activeProvider = () => getProvider(activeProviderId());
 const active = () => getStore(activeProviderId(), activeHost());
-const targetKey = () => `${activeProviderId()}:${activeHost()}`;
+const appKey = () => `${activeProviderId()}:${activeHost()}`;
+const targetKey = () => { const s = aimed(); return appKey() + (s ? `#${s.key}` : ''); };
+
+// ---------- `claude rc` sessions ----------
+// They run with no window here, so nothing can be typed into them: the keys reach the one they
+// are aimed at (aim.js) over the link (link.js).
+const link = createLink({ dir: DECK_DIR, log, onChange: () => refreshAndDraw() });
+const aim = createAim({
+  ids: () => link.ids(),
+  visible: key => getStore('claude', 'local').all.has(key),
+  alone: () => appClosed('claude', 'local'),
+});
+// The rc session the action keys drive now, with what was set from here on top, or null.
+function aimed() {
+  if (activeProviderId() !== 'claude' || activeHost() !== 'local') return null;
+  const id = aim.current();
+  const s = id && getStore('claude', 'local').all.get(`rc_${id}`);
+  return s ? link.current(s) : null;
+}
+const aimedAsk = () => { const s = aimed(); return (s && link.asksOf(s.cliSessionId)[0]) || null; };
+function answerAsk(s, behavior, i) {
+  const why = link.answer(s.cliSessionId, behavior, aim.since());
+  log(`link: ${behavior} on ${s.key}${why ? `: not sent, ${why}` : ''}`);
+  if (why) showAlert(i); else showOk(i);
+}
+// `then(ok)`: once the session has carried the command out. The key flashes then, not before.
+function tellSession(s, cmd, i, then = () => {}) {
+  link.send(s.cliSessionId, cmd, (ok, message) => {
+    log(`link: ${cmd.op}${cmd.name ? ` /${cmd.name}` : ''} on ${s.key}: ${ok ? 'done' : `failed, ${message}`}`);
+    then(ok);
+    if (i !== undefined) { if (ok) showOk(i); else showAlert(i); }
+    refreshAndDraw();
+  });
+}
 
 function exec(cmd, pid = activeProviderId(), host = activeHost()) {
   const payload = { ...cmd, target: pid };
@@ -269,7 +306,8 @@ const dictating = (pid, host = activeHost()) => !!listeningByProvider[pid]
   || (sendsPending[`${pid}@${host}`] || 0) > 0 || Date.now() < (sendingUntil[`${pid}@${host}`] || 0);
 
 const isListening = () => !!listeningByProvider[activeProviderId()];
-const sessionModel = () => (active().focused && active().focused.model) || '';
+const focusedNow = () => aimed() || active().focused;
+const sessionModel = () => (focusedNow() && focusedNow().model) || '';
 
 function shownModel() {
   const prov = activeProvider();
@@ -294,7 +332,7 @@ let effortSent = null; // { target, level, at }
 function currentEffort() {
   const prov = activeProvider();
   if (picksHeld(prov) && (picks[prov.id] || {}).effort) return picks[prov.id].effort;
-  const recorded = active().focused && active().focused.effort;
+  const recorded = focusedNow() && focusedNow().effort;
   if (effortSent && effortSent.target === targetKey()) {
     if (recorded === effortSent.level || Date.now() - effortSent.at > 10000) effortSent = null;
     else return effortSent.level;
@@ -335,12 +373,22 @@ function faceFor(b) {
   switch (b.face) {
     case 'slot': {
       if (!st.online) return R.offlineFace(host);
-      return R.slotFace(slotFor(b), tick);
+      const s = slotFor(b);
+      const on = aimed();
+      return R.slotFace(s && on && s.key === on.key ? { ...s, aimed: true } : s, tick);
     }
     case 'new': return R.commandFace('new', 'New');
     // Approve and Reject glow while the key's own single press can act.
-    case 'approve': return R.commandFace('approve', 'Approve', { inactive: unavailable(b.single) });
-    case 'reject': return R.commandFace('reject', 'Reject', { inactive: unavailable(b.single) });
+    case 'approve':
+    case 'reject': {
+      const ask = aimedAsk();
+      if (ask) {
+        return R.askFace(b.face, {
+          title: aimed().title, tool: ask.tool, text: ask.summary, more: link.asksOf(ask.session).length - 1,
+        });
+      }
+      return R.commandFace(b.face, b.face === 'approve' ? 'Approve' : 'Reject', { inactive: unavailable(b.single) });
+    }
     case 'ship': return R.commandFace('ship', 'Ship');
     case 'plan': return R.commandFace('plan', 'Plan');
     case 'voice': return R.commandFace('voice', 'Voice');
@@ -592,6 +640,15 @@ function startWithPicks(prov, st, voice) {
 }
 
 function jump(s, i) {
+  // An rc session has no window to open: its key turns the action keys to it instead.
+  if (s && s.linked) {
+    if (!link.connected(s.cliSessionId)) { log(`${s.key} is not connected to the deck`); return showAlert(i); }
+    aim.set(s.cliSessionId);
+    log(`keys drive ${s.key}`);
+    checkActiveTarget();
+    return showOk(i);
+  }
+  if (s) { aim.clear(); checkActiveTarget(); }
   const prov = activeProvider();
   const cmds = prov.actions.jump
     ? prov.actions.jump(s)
@@ -604,7 +661,7 @@ function jump(s, i) {
 function applyEffort(i) {
   clearTimeout(effortTimer);
   const prov = activeProvider();
-  if (dictating(prov.id) && !picksHeld(prov) && effortPick) {
+  if (!aimed() && dictating(prov.id) && !picksHeld(prov) && effortPick) {
     // Typing /effort now would land in the message being dictated: wait until it has been sent.
     effortDeferred = targetKey();
     effortTimer = setTimeout(() => { if (effortPick) applyEffort(); }, 1000);
@@ -620,6 +677,16 @@ function applyEffort(i) {
     draw();
     return;
   }
+  const on = aimed();
+  if (on) {
+    tellSession(on, { op: 'command', name: 'effort', args: level }, i, ok => {
+      const s = getStore('claude', 'local').all.get(on.key);
+      if (ok && s) link.setEffort(on.cliSessionId, level, s.effort); else effortSent = null;
+    });
+    effortSent = { target: targetKey(), level, at: Date.now() };
+    log(`effort -> ${level} on ${targetKey()}`);
+    return;
+  }
   runAction(prov.actions.applyEffort(level));
   effortSent = { target: targetKey(), level, at: Date.now() };
   log(`effort -> ${level} on ${targetKey()}`);
@@ -629,6 +696,16 @@ function applyEffort(i) {
 
 function applyModel(next, i) {
   const prov = activeProvider();
+  const on = aimed();
+  if (on) {
+    modelPick = next;
+    modelPickAt = Date.now();
+    log(`model -> ${next} on ${targetKey()}`);
+    tellSession(on, { op: 'command', name: 'model', args: next }, i, ok => {
+      modelPick = null;
+    });
+    return;
+  }
   if (dictating(prov.id) && !picksHeld(prov)) {
     // Typing /model now would land in the message being dictated.
     log(`model: not changed while dictating on ${targetKey()}`);
@@ -673,7 +750,7 @@ function appClosed(pid = activeProviderId(), host = activeHost()) {
 }
 // Closed and able to keep a pick: apps whose model is set from a picker (Antigravity) are left out.
 function picksHeld(prov = activeProvider()) {
-  return !prov.modelPickerOnly && appClosed(prov.id);
+  return !prov.modelPickerOnly && appClosed(prov.id) && !aimed();
 }
 // What the Model key says under a held pick: applied to the next session, or only kept (the app's
 // own model and effort keys cannot be replayed into a new session yet).
@@ -712,6 +789,12 @@ function voicePress(i, long) {
   const pid = prov.id;
   const host = activeHost();
   if (opening.has(pid)) { log(`voice: ${pid} is still opening`); showOk(i); return; }
+  if (aimed() && !listeningByProvider[pid]) {
+    // Dictation types into the app in front, which is not the session the keys drive.
+    log(`voice: not available on ${targetKey()}`);
+    showAlert(i);
+    return;
+  }
   if (appClosed(pid, host)) {
     // Closed (it may have quit mid-dictation): one press opens it on a new session with the
     // stored model and effort, and starts dictation once it is ready.
@@ -800,6 +883,10 @@ const D = {
   provider: () => activeProvider(),
   host: () => activeHost(),
   target: () => targetKey(),
+  aimed: () => aimed(),
+  ask: () => aimedAsk(),
+  answer: (s, behavior, i) => answerAsk(s, behavior, i),
+  tell: (s, cmd, i) => tellSession(s, cmd, i),
   log: m => log(m),
   send: (cmds, pid, host) => runAction(cmds, pid, host),
   ok: i => showOk(i),
@@ -849,6 +936,7 @@ function effortStep(delta) {
 
 // ---------- foreground-driven switching ----------
 let lastTarget = targetKey();
+let lastApp = appKey();
 function checkActiveTarget() {
   const matched = matchProvider(fgInfo);
   if (matched) lastProvider = matched;
@@ -856,7 +944,8 @@ function checkActiveTarget() {
   if (now !== lastTarget) {
     log(`deck target -> ${now} (${fgInfo.proc}: ${fgInfo.title})`);
     lastTarget = now;
-    page = 0;
+    if (appKey() !== lastApp) page = 0; // another app or PC; turning to an rc session keeps the page
+    lastApp = appKey();
     effortPick = null;
     effortDeferred = null;
     clearTimeout(effortTimer);
@@ -1018,6 +1107,8 @@ function watchFrontmost() {
       if (!line.startsWith('fg ')) continue;
       try { fgInfo = JSON.parse(line.slice(3)); } catch { continue; }
       log(`front app: ${fgInfo.proc}`);
+      // Going to the Claude app hands the keys back to the session open there.
+      if (matchProvider(fgInfo) === 'claude') aim.clear();
       checkActiveTarget();
     }
   });
@@ -1100,6 +1191,7 @@ async function shutdown() {
   log('shutting down');
   shuttingDown = true;
   try { if (fgWatcher) fgWatcher.kill(); } catch {}
+  link.stop();
   try {
     if (deck) {
       await deck.shutdown();  // back to the pad's idle logo, then sleep the panel
@@ -1114,5 +1206,6 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 log(`starting, node ${process.version}`);
+link.start();
 connect();
 startMenubar();

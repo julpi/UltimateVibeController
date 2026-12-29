@@ -86,7 +86,7 @@ function resolve(rec, hook, cfg, now) {
   if (hook && (hook.state === 'working' || hook.state === 'input' || hook.state === 'error')) {
     state = hook.state; since = hook.at; detail = hook.detail || '';
     // Working with no hook event and no transcript write for 10 minutes is stale (interrupted, crashed, app closed).
-    if (state === 'working' && now - Math.max(hook.at, tm) > 10 * 60 * 1000) state = null;
+    if (state === 'working' && !hook.busy && now - Math.max(hook.at, tm) > 10 * 60 * 1000) state = null;
   }
   if (!state && rec) {
     const hookAt = hook ? hook.at : 0;
@@ -253,8 +253,8 @@ class Store {
         const res = resolve(null, h, this.cfg, now);
         const root = projectRoot(h.cwd);
         all.set(key, {
-          key, hostId: h.hostSessionId || '', title: h.firstPrompt || base(h.cwd) || 'CLI session',
-          project: base(root), root, effort: '', model: h.model || '', lastActivity: h.at, lastFocusedAt: 0, ...res,
+          key, linked: !!h.linked, cliSessionId: h.cliSessionId || '', hostId: h.hostSessionId || '', title: h.title || h.firstPrompt || base(h.cwd) || 'CLI session',
+          project: base(root), root, effort: h.effort || '', model: h.model || '', lastActivity: h.at, lastFocusedAt: 0, ...res,
         });
       }
     }

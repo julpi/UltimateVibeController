@@ -14,15 +14,23 @@
 // and, on a slot key, its 0-based slot. The stateful work (Voice, Model, the knob's effort pick)
 // stays in main.js behind `d`; these are the entry points.
 
-const typed = (label, description, face, cmd) => ({
+// `linked`: the same thing for a `claude rc` session the keys are aimed at (aim.js), sent over the
+// link to that one session instead of typed into the app in front.
+const typed = (label, description, face, cmd, linked) => ({
   label, description, face,
   run(d, k) {
+    const s = aimed(d);
+    if (s) return linked ? linked(d, k, s) : d.alert(k.index);
     const prov = d.provider();
     if (d.busyOpening(prov.id, k.index, d.host())) return;
     d.send(cmd(prov));
     d.ok(k.index);
   },
 });
+
+const aimed = d => (d.aimed ? d.aimed() : null);
+const answer = behavior => (d, k, s) => d.answer(s, behavior, k.index);
+const tell = cmd => (d, k, s) => d.tell(s, cmd, k.index);
 
 const anyState = (d, state) => [...d.store().all.values()].some(s => s.state === state);
 
@@ -72,21 +80,22 @@ const ACTIONS = {
     },
   },
   approve: {
-    ...typed('Approve', 'Approve the open card.', 'approve', p => p.actions.approve()),
-    available: d => anyState(d, 'input'),
+    ...typed('Approve', 'Approve the open card.', 'approve', p => p.actions.approve(), answer('allow')),
+    available: d => (aimed(d) ? !!d.ask() : anyState(d, 'input')),
   },
   reject: {
-    ...typed('Reject', 'Deny the open card.', 'reject', p => p.actions.reject(false)),
-    available: d => anyState(d, 'input'),
+    ...typed('Reject', 'Deny the open card.', 'reject', p => p.actions.reject(false), answer('deny')),
+    available: d => (aimed(d) ? !!d.ask() : anyState(d, 'input')),
   },
   'composer.clear': typed('Clear', 'Clear the message box.', 'reject', p => p.actions.reject(true)),
   stop: {
-    ...typed('Stop', 'Stop the agent.', 'stop', p => p.actions.stop()),
-    available: d => anyState(d, 'working'),
+    ...typed('Stop', 'Stop the agent.', 'stop', p => p.actions.stop(), tell({ op: 'stop' })),
+    available: d => (aimed(d) ? ['working', 'input'].includes(aimed(d).state) : anyState(d, 'working')),
   },
-  ship: typed('Ship', 'Type "push" and send it.', 'ship', p => p.actions.ship()),
-  plan: typed('Plan', 'Type /plan and send it.', 'plan', p => p.actions.plan(false)),
-  'code-review': typed('Review', 'Type /code-review and send it.', 'plan', p => p.actions.plan(true)),
+  ship: typed('Ship', 'Type "push" and send it.', 'ship', p => p.actions.ship(), tell({ op: 'prompt', text: 'push' })),
+  // A session with no terminal has no /plan command, so an rc session is asked in words.
+  plan: typed('Plan', 'Type /plan and send it.', 'plan', p => p.actions.plan(false), tell({ op: 'prompt', text: 'Enter plan mode.' })),
+  'code-review': typed('Review', 'Type /code-review and send it.', 'plan', p => p.actions.plan(true), tell({ op: 'command', name: 'code-review' })),
   'voice.toggle': {
     label: 'Voice', description: 'Start dictation; press again to send it.', face: 'voice',
     run: (d, k) => d.voice(k.index, false),
@@ -115,6 +124,7 @@ const ACTIONS = {
       // Jump to whoever waited longest, if anyone, then scroll the chat on screen to the bottom
       // (where the waiting message is), after the jump has had time to land.
       if (list.length) d.jump(list[0], k.index); else d.ok(k.index);
+      if (aimed(d)) return; // no window to scroll
       const cmds = prov.actions.scrollBottom && prov.actions.scrollBottom();
       if (cmds) d.after(() => d.send(cmds, pid, host), list.length ? 600 : 0);
     },
