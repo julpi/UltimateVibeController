@@ -88,7 +88,7 @@ const ACTIONS = {
   plan: typed('Plan', 'Type /plan and send it.', 'plan', p => p.actions.plan(false)),
   'code-review': typed('Review', 'Type /code-review and send it.', 'plan', p => p.actions.plan(true)),
   'voice.toggle': {
-    label: 'Voice', description: 'Start dictation; press again to send it.', face: 'voice',
+    label: 'Voice', description: 'Tap to start dictation and tap again to send it, or hold to talk and let go to send.', face: 'voice',
     run: (d, k) => d.voice(k.index, false),
   },
   'voice.send-slow': {
