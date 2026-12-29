@@ -310,7 +310,8 @@ function effortView(prov = activeProvider()) {
   const efforts = prov.effortsFor(picksHeld(prov) ? shownModel() : sessionModel());
   if (!effortSteps(prov)) return { level: effortPick || currentEffort(), pending: !!effortPick, efforts };
   const open = active().focused;
-  const cur = open && open.focused ? efforts.indexOf(currentEffort()) : -1;
+  // Without a recorded level currentEffort() is only a default, so it must not be shown as real.
+  const cur = open && open.focused && open.effort ? efforts.indexOf(currentEffort()) : -1;
   const level = cur !== -1
     ? efforts[Math.max(0, Math.min(efforts.length - 1, cur + effortDelta))]
     : effortDelta ? `${effortDelta > 0 ? '+' : '-'}${Math.abs(effortDelta)}` : '+/-';
@@ -869,9 +870,8 @@ function effortStep(delta) {
     effortDelta = Math.max(-9, Math.min(9, effortDelta + Math.sign(delta)));
     effortPickAt = Date.now();
     clearTimeout(effortTimer);
-    // Just long enough to gather one turn of the knob into one batch.
     const rest = Number(loadConfig().effortApplyMs ?? 700);
-    if (effortDelta && rest > 0) effortTimer = setTimeout(() => sendEffortSteps(), Math.min(rest, 250));
+    if (effortDelta && rest > 0) effortTimer = setTimeout(() => sendEffortSteps(), rest);
     draw();
     return;
   }

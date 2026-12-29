@@ -205,7 +205,8 @@ function readGlobalState() {
 
 // ---------- rollout tail reader (fallback working/done when no hook has fired) ----------
 const TAIL_BYTES = 32768;
-const MAX_PACKED = 32 * 1024 * 1024; // a compressed rollout has to be unpacked whole to read its end
+// A compressed rollout has to be unpacked whole to read its end; past this size it shows without a state.
+const MAX_UNPACKED = 64 * 1024 * 1024;
 const rolloutCache = new Map(); // file -> { mtimeMs, size, state, at, model, effort }
 function readRolloutTail(filePath) {
   const none = { tm: 0, state: null, at: 0, model: '', effort: '' };
@@ -228,8 +229,8 @@ function readRolloutTail(filePath) {
   try {
     let buf;
     if (packed) {
-      // Node older than 22.15 has no zstd: this throws and the thread shows without a state.
-      buf = st.size <= MAX_PACKED ? zlib.zstdDecompressSync(fs.readFileSync(file)).subarray(-TAIL_BYTES) : Buffer.alloc(0);
+      // Throws past the limit, and on Node older than 22.15, which has no zstd.
+      buf = zlib.zstdDecompressSync(fs.readFileSync(file), { maxOutputLength: MAX_UNPACKED }).subarray(-TAIL_BYTES);
     } else {
       fd = fs.openSync(file, 'r');
       const len = Math.min(st.size, TAIL_BYTES);
