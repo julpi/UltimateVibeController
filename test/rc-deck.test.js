@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 
-test('keys drive the chosen rc session', { skip: process.platform !== 'darwin' }, async () => {
+test('keys drive the chosen rc session', { skip: process.platform === 'win32' }, async () => {
   const home = fs.mkdtempSync('/tmp/rc-deck-'); // short, for the socket's path
   const stdout = await new Promise((ok, no) => execFile(process.execPath, [path.join(__dirname, '../tools/sim-rc-deck.js')],
     { env: { ...process.env, HOME: home }, timeout: 40000 }, (e, o, err) => (e ? no(new Error(`${e.message}\n${o}\n${err}`)) : ok(o))));
@@ -25,6 +25,10 @@ test('keys drive the chosen rc session', { skip: process.platform !== 'darwin' }
   assert.equal(out.typedWhileAimed, 0);
   assert.deepEqual(out.desktop, { typed: true, b: 0 });
   assert.deepEqual(out.follow, ['b', 'app', 'b', 'app']);
+  // The white border: one key, the chat the keys act on, and Approve and Reject name it.
+  assert.deepEqual(out.markStays.keys, [out.markStays.b]);
+  assert.deepEqual(out.markElsewhere, []); // a chat the pad does not list
+  assert.deepEqual(out.markOnC, { keys: [out.markOnC.c], c: out.markOnC.c, named: [true, true] });
   assert.equal(out.onScreen, true);
   assert.equal(out.justLeft, false);
   assert.deepEqual(out.afterLeavingB, { b: 0, app: 0 });

@@ -49,6 +49,13 @@ nine controls.
 
 <img src="docs/cheatsheet.png" width="600" alt="Cheat sheet: what a press and a hold do on every key, round button and the knob, in the default layout">
 
+A thick white border marks the session the keys act on: the chat on screen in the Claude app, or the
+`claude rc` session you chose. It is on the Page key when that session is on another page, and on the
+Project key when it is in another project. While Approve and Reject can act, they show the number and
+name of the session they answer. There is no border while no listed chat is open, while the app is
+still opening one, or when the app does not tell which one is on screen (always so in Codex and
+Antigravity).
+
 The same, with each app's keystrokes (regenerate the picture with `node tools/cheatsheet.js`):
 
 | Key | Tap | Hold |
@@ -180,7 +187,7 @@ folder without the plugin, has an outlined **RC** tag: you see whether it works,
 but its keys only flash an alert. Restart `claude rc` to drive it.
 
 - An rc session takes a slot like any other, with an **RC** tag. Tap it and the action keys drive
-  it: the tag and a ring turn white. Tap a desktop session, or bring the Claude app to the front, to
+  it: the tag turns white. Tap a desktop session, or bring the Claude app to the front, to
   go back. With Claude Desktop closed, a single rc session is picked for you; with several, tap one.
 - **Approve** and **Reject** show the tool, what it wants to do, and the session. They answer
   that one request, and you can still answer it on the phone instead: the first answer counts. Long

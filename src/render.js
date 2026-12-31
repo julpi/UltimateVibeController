@@ -104,9 +104,27 @@ function holdMark(svg, color = HOLD_GREY, lit = false, rest = HOLD_REST.key) {
   return svg.replace(/<\/svg>$/, `${mark}</svg>`);
 }
 
+// The white border of the session the keys act on, around its whole face. The face shrinks to make
+// room and keeps its own state border inside; a light key shrinks more, or white would meet white.
+const TARGET_RING = `<rect x="7" y="7" width="${U - 14}" height="${U - 14}" rx="17" fill="none" stroke="#ffffff" stroke-width="12"/>`;
+function markTarget(svg, { light = false } = {}) {
+  const k = light ? 0.8 : 0.88;
+  const at = (U / 2) * (1 - k);
+  return svg.replace(/(<svg [^>]*><rect [^>]*\/>)([\s\S]*)<\/svg>$/, (_, ground, face) => `${ground}<g transform="translate(${at} ${at}) scale(${k})">${face}</g>${TARGET_RING}</svg>`);
+}
+
+// Whose request Approve and Reject answer: the session's number on the pad and its name, on a chip.
+function sessionTag({ number, title }) {
+  const max = number ? 13 : 16;
+  const name = title.length > max ? `${title.slice(0, max - 1).trimEnd()}…` : title;
+  return `<rect x="10" y="110" width="124" height="25" rx="12.5" fill="#1c1d21"/>` +
+    (number ? `<circle cx="24" cy="122.5" r="9.5" fill="#fff"/><text x="24" y="127" text-anchor="middle" font-size="${number > 9 ? 11 : 13}" font-weight="700" fill="#1c1d21">${number}</text>` : '') +
+    `<text x="${number ? 38 : 72}" y="127"${number ? '' : ' text-anchor="middle"'} font-size="13" font-weight="700" fill="#fff">${esc(name)}</text>`;
+}
+
 // Light keycap face for command keys, like the white Codex Micro keys.
 function commandFace(name, label, opts = {}) {
-  const { accent = null, badge = null, dim = false, inactive = false, symbol = null } = opts;
+  const { accent = null, badge = null, dim = false, inactive = false, symbol = null, tag = null } = opts;
   const bg = dim ? '#9a9ca3' : '#e9eaee';
   const border = !dim && KEY_BORDERS[name];
   // Yes/no keys, while they can act, glow in their colour from the top edge: the same gradient
@@ -119,20 +137,22 @@ function commandFace(name, label, opts = {}) {
       `<rect ${CAP} fill="url(#g)"/>`;
   const ring = accent || border;
   if (ring) inner += `<rect ${CAP} fill="none" stroke="${ring}" stroke-width="6"/>`;
-  // A key's own symbol takes the place of the drawn one, in the same box.
-  if (symbol) inner += `<image x="38" y="26" width="68" height="68" preserveAspectRatio="xMidYMid meet" href="${symbol}"/>`;
-  else if (ICONS[name]) inner += icon(name, 38, 26, 68, '#1c1d21', 1.7);
-  if (label) inner += `<text x="72" y="124" text-anchor="middle" font-size="17" font-weight="600" fill="#5d6068" letter-spacing="1.5">${esc(keyName(label))}</text>`;
+  // A key's own symbol takes the place of the drawn one, in the same box. A tag moves both up.
+  const box = tag ? { x: 45, y: 13, size: 54 } : { x: 38, y: 26, size: 68 };
+  if (symbol) inner += `<image x="${box.x}" y="${box.y}" width="${box.size}" height="${box.size}" preserveAspectRatio="xMidYMid meet" href="${symbol}"/>`;
+  else if (ICONS[name]) inner += icon(name, box.x, box.y, box.size, '#1c1d21', 1.7);
+  if (label) inner += `<text x="72" y="${tag ? 94 : 124}" text-anchor="middle" font-size="17" font-weight="600" fill="#5d6068" letter-spacing="1.5">${esc(keyName(label))}</text>`;
   if (badge !== null) {
     inner += `<circle cx="116" cy="28" r="20" fill="${accent || COLORS.input}"/>` +
       `<text x="116" y="36" text-anchor="middle" font-size="22" font-weight="700" fill="#111">${esc(badge)}</text>`;
   }
+  if (tag) inner += sessionTag(tag);
   return frame(inner);
 }
 
 // Approve and Reject while a `claude rc` session waits on a permission: which session, which tool
 // and what it wants to do, since that session is on no screen here.
-function askFace(name, { title, tool, text, more = 0 }) {
+function askFace(name, { title, number = null, tool, text, more = 0 }) {
   const c = KEY_BORDERS[name];
   const cut = (s, n) => (String(s).length > n ? `${String(s).slice(0, n - 1)}…` : String(s));
   let inner = `<defs><radialGradient id="g" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${c}" stop-opacity="0.5"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient></defs>` +
@@ -141,9 +161,9 @@ function askFace(name, { title, tool, text, more = 0 }) {
   inner += `<text x="48" y="33" font-size="17" font-weight="700" fill="#1c1d21">${esc(cut(String(tool).split('__').pop(), more ? 6 : 9))}</text>`;
   if (more) inner += `<text x="132" y="33" text-anchor="end" font-size="15" font-weight="700" fill="#5d6068">+${more}</text>`;
   wrap(text, 14, 4).forEach((ln, i) => {
-    inner += `<text x="13" y="${60 + i * 17}" font-size="15" font-weight="600" fill="#1c1d21">${esc(ln)}</text>`;
+    inner += `<text x="13" y="${57 + i * 16}" font-size="15" font-weight="600" fill="#1c1d21">${esc(ln)}</text>`;
   });
-  inner += `<text x="72" y="133" text-anchor="middle" font-size="13" font-weight="700" fill="#4a4d55">${esc(cut(title, 16))}</text>`;
+  inner += sessionTag({ number, title });
   return frame(inner);
 }
 
@@ -159,15 +179,16 @@ const fill = uri => `<g clip-path="url(#pic)"><image width="${U}" height="${U}" 
 
 // A key that shows nothing live, filled with its picture, its name on a see-through dark band. The
 // yes and no keys keep their coloured border, and their glow while they can act.
-function pictureFace(uri, label, { name = '', inactive = false } = {}) {
+function pictureFace(uri, label, { name = '', inactive = false, tag = null } = {}) {
   const border = KEY_BORDERS[name];
   let inner = `<defs>${CLIP}` + (border ? `<radialGradient id="g" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${border}" stop-opacity="0.5"/><stop offset="1" stop-color="${border}" stop-opacity="0"/></radialGradient>` : '') + `</defs>${fill(uri)}`;
   if (label) {
-    inner += `<g clip-path="url(#pic)"><rect y="96" width="${U}" height="48" fill="#0d0e10" opacity="0.72"/></g>` +
-      `<text x="72" y="126" text-anchor="middle" font-size="17" font-weight="700" fill="#fff" letter-spacing="1.5">${esc(keyName(label))}</text>`;
+    inner += `<g clip-path="url(#pic)"><rect y="${tag ? 74 : 96}" width="${U}" height="${tag ? 70 : 48}" fill="#0d0e10" opacity="0.72"/></g>` +
+      `<text x="72" y="${tag ? 98 : 126}" text-anchor="middle" font-size="17" font-weight="700" fill="#fff" letter-spacing="1.5">${esc(keyName(label))}</text>`;
   }
   if (border && !inactive) inner += `<rect ${CAP} fill="url(#g)"/>`;
   if (border) inner += `<rect ${CAP} fill="none" stroke="${border}" stroke-width="6"/>`;
+  if (tag) inner += sessionTag(tag);
   return frame(inner);
 }
 
@@ -251,13 +272,12 @@ function slotFace(slot, tick) {
   lines.forEach((ln, i) => {
     inner += `<text x="14" y="${70 + i * 22}" font-size="19" font-weight="600" fill="${titleColor}">${esc(ln)}</text>`;
   });
-  // A `claude rc` session: tagged, and ringed in white while the action keys drive it.
+  // A `claude rc` session: tagged, in white while the action keys drive it.
   // Only an outline: it runs without the deck-link plugin, so the keys cannot reach it.
   if (slot.linked) {
     inner += `<rect x="52" y="19" width="34" height="22" rx="11" ${slot.connected === false ? 'fill="none" stroke="#6f7380" stroke-width="1.5"' : `fill="${slot.aimed ? '#ffffff' : '#3a3d46'}"`}/>` +
       `<text x="69" y="35" text-anchor="middle" font-size="14" font-weight="700" fill="${slot.aimed ? '#0d0e10' : '#d5d7de'}">RC</text>`;
   }
-  if (slot.aimed) inner += `<rect x="8" y="8" width="${U - 16}" height="${U - 16}" rx="12" fill="none" stroke="#ffffff" stroke-width="3"/>`;
   const foot = st === 'idle' || st === 'seen' ? slot.project : LABELS[st];
   inner += `<text x="14" y="${U - 12}" font-size="16" font-weight="600" fill="${st === 'idle' || st === 'seen' ? '#6f7380' : c}">${esc(String(foot || '').slice(0, 16))}</text>`;
   if (slot.index !== undefined) {
@@ -643,7 +663,7 @@ function assistantPageFace(b, view, tick) {
 module.exports = {
   assistantFace, assistantPageFace,
   pictureFace, behindFace, shrinkPicture, stripWidget,
-  slotFace, commandFace, askFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
+  markTarget, slotFace, commandFace, askFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
   toRgba, toPng, toJpeg, encodeJpeg, toDataUrl,
   setKeySize, keySize, icon, frame,
   EFFORTS, effortColor, MODELS, COLORS, ICONS, KEY_BORDERS, HOLD_GREY, HOLD_REST, holdMark, modelFamily, modelLabel,

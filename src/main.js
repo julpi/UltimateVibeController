@@ -15,6 +15,7 @@
 //   link.js         the line to `claude rc` sessions (the deck-link plugin, plugin/)
 //   aim.js          which rc session the action keys drive
 //   open-chat.js    which chat the Claude app has on screen
+//   target.js       which session the keys act on, and which key shows it
 //   store.js        builds the session list from a provider's snapshot (sticky slots, projects)
 //   render.js       draws each key face and rasterises it
 //   sendkeys.ps1    detects front app, focuses the target app, and sends keystrokes (sendkeys-mac.js on macOS)
@@ -37,6 +38,7 @@ const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
 const { createLink } = require('./link');
 const { createAim } = require('./aim');
+const { targetOf, markOn } = require('./target');
 const { createArrival } = require('./open-chat');
 const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
 const { createPushToTalk } = require('./push-to-talk');
@@ -431,6 +433,25 @@ const slotFor = b => (b.face === 'slot' ? active().slot(b.slot - 1 + page * slot
 // What the keys with a fixed face are called.
 const FACE_NAMES = { new: 'New', approve: 'Approve', reject: 'Reject', ship: 'Ship', plan: 'Plan', voice: 'Voice', stop: 'Stop' };
 
+// The session the keys act on, and the face that shows it. Worked out once per redraw: every key asks.
+let marked = { target: null, on: null };
+function updateMarked() {
+  // On the assistant's own page Approve and Reject answer its subthreads, not the chat on screen.
+  const target = D.assistantWaiting() !== undefined ? null : targetOf({ aimed: aimed(), store: active(), arriving: D.arriving() });
+  const shown = target ? C.KEYS.map(k => (slotFor(bind(k.id)) || {}).key).filter(Boolean) : [];
+  marked = { target, on: assistantPage.isOpen() ? null : markOn({ target, store: active(), shown }) };
+}
+// Its number on the pad and its name, for the keys that answer it.
+function targetTag() {
+  const { target } = marked;
+  if (!target) return null;
+  return { number: active().slots.indexOf(target.key) + 1 || null, title: target.title };
+}
+function withTargetMark(svg, b, slot) {
+  if (!marked.on || b.face !== marked.on || (b.face === 'slot' && (slot || {}).key !== marked.target.key)) return svg;
+  return R.markTarget(svg, { light: b.face !== 'slot' });
+}
+
 // A key's face with its own picture, symbol or name on it, where the layout gives it one. A
 // picture that cannot be read leaves the face as it was.
 function faceFor(b) {
@@ -438,7 +459,7 @@ function faceFor(b) {
   const ask = ['approve', 'reject'].includes(b.single) && aimedAsk();
   if (ask) {
     return R.askFace(b.single, {
-      title: aimed().title, tool: ask.tool, text: ask.summary, more: link.asksOf(ask.session).length - 1,
+      ...targetTag(), title: aimed().title, tool: ask.tool, text: ask.summary, more: link.asksOf(ask.session).length - 1,
     });
   }
   const over = R.assistantPageFace(b, assistantPage, tick);
@@ -451,10 +472,11 @@ function faceFor(b) {
   const label = b.label ?? FACE_NAMES[b.face] ?? '';
   // Approve and Reject glow while the key's own single press can act.
   const inactive = unavailable(b.single);
-  if (image) return R.pictureFace(image, label, { name: b.face, inactive });
+  const tag = ['approve', 'reject'].includes(b.single) && !inactive ? targetTag() : null;
+  if (image) return R.pictureFace(image, label, { name: b.face, inactive, tag });
   const symbol = pictures.get('icon', b.icon);
   if (b.face === 'blank' && !symbol && !label) return R.frame('');
-  return R.commandFace(b.face, label, { inactive, symbol });
+  return R.commandFace(b.face, label, { inactive, symbol, tag });
 }
 
 function liveFace(b) {
@@ -634,6 +656,7 @@ function drawStrip() {
 function draw() {
   if (!deck) return;
   drawStrip();
+  updateMarked();
   const now = Date.now();
   for (const k of C.KEYS) {
     const b = bind(k.id);
@@ -646,6 +669,7 @@ function draw() {
       svg = withHoldMark(svg, k.id, b.face, slot);
       svg = dimIfUnavailable(svg, b.single);
     }
+    svg = withTargetMark(svg, b, slot);
     const f = flash.get(k.index);
     if (f) {
       if (f.until > now) svg = flashOverlay(svg, f.kind);
