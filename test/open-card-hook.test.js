@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawnSync, spawn } = require('node:child_process');
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'deck-hook-'));
 after(() => fs.rmSync(home, { recursive: true, force: true }));
@@ -79,4 +79,26 @@ test('a call that starts with no card open changes nothing', () => {
   const s = session();
   s.fire('UserPromptSubmit', { prompt: 'hi' });
   assert.deepEqual(s.fire('PreToolUse', B), ['working', '']);
+});
+
+test('cards that open at the same moment are all kept', async () => {
+  const id = 'local_many';
+  await Promise.all(Array.from({ length: 10 }, (_, i) => new Promise(done => {
+    const p = spawn(process.execPath, [HOOK], { env: { ...env, CLAUDE_CODE_HOST_SESSION_ID: id }, stdio: ['pipe', 'ignore', 'ignore'] });
+    p.on('exit', done);
+    p.stdin.end(JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 'x', cwd: '/w', tool_name: 'Bash', tool_input: { command: `${i}` } }));
+  })));
+  const state = path.join(dir, 'ClaudeDeck', 'state');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(state, `${id}.json`), 'utf8')).asks.length, 10);
+  assert.deepEqual(fs.readdirSync(state).filter(f => f.startsWith(id)), [`${id}.json`], 'nothing left behind');
+});
+
+test('a lock left by a hook that was killed does not stop the next one', () => {
+  const s = session();
+  s.fire('UserPromptSubmit', { prompt: 'hi' });
+  const lock = path.join(dir, 'ClaudeDeck', 'state', `local_s${n - 1}.json.lock`);
+  fs.mkdirSync(lock);
+  const old = new Date(Date.now() - 60e3);
+  fs.utimesSync(lock, old, old);
+  assert.equal(s.fire('Stop')[0], 'stopped');
 });

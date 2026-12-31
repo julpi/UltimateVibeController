@@ -134,5 +134,22 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await key(slotKey('b'));
   await opened('local_c');
   out.follow.push(await ship());
+  await opened('session_01X'); // a chat that runs elsewhere is a chat on screen too
+  out.follow.push(await ship());
+  // c has a card and is on screen; you open another chat and press before the deck has looked again.
+  fs.writeFileSync(path.join(STATE, 'local_c.json'), JSON.stringify({
+    agent: 'claude', key: 'local_c', hostSessionId: 'local_c', cliSessionId: 'c', cwd: '/w/c', entrypoint: 'claude-desktop', state: 'input', firstPrompt: 'Task c', at: Date.now(),
+  }));
+  await opened('local_c');
+  await sleep(1600);
+  const press8 = () => { const m = typed.length; pad.emit('down', 'key', 7); pad.emit('up', 'key', 7); return typed.length - m; };
+  const log8 = id => fs.appendFileSync(logs, `2026-12-31 22:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=${id}\n`);
+  let m = typed.length;
+  press8(); await sleep(50);
+  out.onScreen = typed.length > m;
+  await sleep(400);
+  m = typed.length;
+  log8('local_d'); press8(); await sleep(50);
+  out.justLeft = typed.length > m;
   process.stdout.write(`RESULT ${JSON.stringify(out)}\n`, () => process.exit(0));
 })();

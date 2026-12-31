@@ -42,6 +42,24 @@ function openAsks(prev, ev, next, now) {
   return asks;
 }
 
+// Hooks of one session can run at the same moment, and each reads the file before it writes it.
+// A folder is the lock: only one can make it. One left by a killed hook is taken over; a hook that
+// waits too long goes on without it.
+const LOCK_STALE_MS = 3000;
+function locked(file, fn) {
+  const lock = `${file}.lock`;
+  const until = Date.now() + 2000;
+  let mine = false;
+  while (!mine && Date.now() < until) {
+    try { fs.mkdirSync(lock); mine = true; } catch (e) {
+      if (e.code !== 'EEXIST') break;
+      try { if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS) { fs.rmdirSync(lock); continue; } } catch {}
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+  try { fn(); } finally { if (mine) try { fs.rmdirSync(lock); } catch {} }
+}
+
 function readStdin() {
   try { return fs.readFileSync(0, 'utf8'); } catch { return ''; }
 }
@@ -81,34 +99,36 @@ try {
     const hostId = process.env.CLAUDE_CODE_HOST_SESSION_ID || '';
     const key = /^local_[A-Za-z0-9-]+$/.test(hostId) ? hostId : `cli_${ev.session_id}`;
     const file = path.join(STATE_DIR, `${key}.json`);
-    const now = Date.now();
-    let prev = {};
-    try { prev = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
-    const asks = openAsks(prev, ev, next, now);
-    if (!next && asks.length < (prev.asks || []).length) next = { state: 'working' };
-    if (next && next.state === 'working' && asks.length) next = { state: 'input', detail: asks[0].detail };
-    // Async hooks can finish out of order. Keep the newest event.
-    if (next && !(prev.at > now)) {
-      const out = {
-        agent: 'claude',
-        key,
-        hostSessionId: key.startsWith('local_') ? key : '',
-        cliSessionId: ev.session_id,
-        cwd: ev.cwd || prev.cwd || '',
-        entrypoint: entry,
-        state: next.state,
-        detail: next.detail || '',
-        event: ev.hook_event_name,
-        prompt: ev.hook_event_name === 'UserPromptSubmit' ? String(ev.prompt || '').slice(0, 200) : (prev.prompt || ''),
-        firstPrompt: prev.firstPrompt || (ev.hook_event_name === 'UserPromptSubmit' ? String(ev.prompt || '').slice(0, 200) : ''),
-        at: now,
-        ...(asks.length ? { asks } : {}),
-      };
-      fs.mkdirSync(STATE_DIR, { recursive: true });
-      const tmp = `${file}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(out));
-      fs.renameSync(tmp, file);
-    }
+    fs.mkdirSync(STATE_DIR, { recursive: true });
+    locked(file, () => {
+      const now = Date.now();
+      let prev = {};
+      try { prev = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+      const asks = openAsks(prev, ev, next, now);
+      if (!next && asks.length < (prev.asks || []).length) next = { state: 'working' };
+      if (next && next.state === 'working' && asks.length) next = { state: 'input', detail: asks[0].detail };
+      // Async hooks can finish out of order. Keep the newest event.
+      if (next && !(prev.at > now)) {
+        const out = {
+          agent: 'claude',
+          key,
+          hostSessionId: key.startsWith('local_') ? key : '',
+          cliSessionId: ev.session_id,
+          cwd: ev.cwd || prev.cwd || '',
+          entrypoint: entry,
+          state: next.state,
+          detail: next.detail || '',
+          event: ev.hook_event_name,
+          prompt: ev.hook_event_name === 'UserPromptSubmit' ? String(ev.prompt || '').slice(0, 200) : (prev.prompt || ''),
+          firstPrompt: prev.firstPrompt || (ev.hook_event_name === 'UserPromptSubmit' ? String(ev.prompt || '').slice(0, 200) : ''),
+          at: now,
+          ...(asks.length ? { asks } : {}),
+        };
+        const tmp = `${file}.${process.pid}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify(out));
+        fs.renameSync(tmp, file);
+      }
+    });
   }
 } catch {}
 process.exit(0);

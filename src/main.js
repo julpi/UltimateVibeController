@@ -1058,7 +1058,8 @@ const D = {
   target: () => targetKey(),
   aimed: () => aimed(),
   ask: () => aimedAsk(),
-  arriving: () => active() === getStore('claude', 'local') && arrival.pending(active().openChat),
+  // Read again at the press: you may have left the chat a moment ago.
+  arriving: () => active() === getStore('claude', 'local') && (arrival.pending(active().openChat) || openChat() !== active().openChat),
   answer: (s, behavior, i) => answerAsk(s, behavior, i),
   tell: (s, cmd, i) => tellSession(s, cmd, i),
   log: m => log(m),
@@ -1156,7 +1157,7 @@ setInterval(() => {
   lastOpenChat = id;
   log(`chat on screen: ${id === undefined ? 'unknown' : id || 'none'}`);
   // Opening a chat in the app hands the keys back to it, like going to the app does.
-  if (/^local_/.test(id || '') && !arrival.mine(id)) aim.clear();
+  if (id && !arrival.mine(id)) aim.clear();
   checkActiveTarget();
   refreshAndDraw();
 }, 300);
