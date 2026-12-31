@@ -94,6 +94,10 @@ function resolve(rec, hook, cfg, now) {
   let detail = '';
   let card = false;
   const tm = rec ? rec.tm || 0 : 0;
+  // Interrupted, or its card dismissed: none of the deck's hooks tells. A card's hook may end just after that.
+  if (hook && rec && rec.interruptedAt && rec.interruptedAt > hook.at - (hook.state === 'input' ? 2000 : 0)) {
+    hook = { ...hook, state: 'stopped', at: rec.interruptedAt, detail: '' };
+  }
   if (hook && (hook.state === 'working' || hook.state === 'input' || hook.state === 'error')) {
     state = hook.state; since = hook.at; detail = hook.detail || '';
     card = state === 'input';
