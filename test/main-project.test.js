@@ -191,3 +191,16 @@ test('the real deck: inside a project Approve follows the chat on screen, and wa
   assert.deepEqual(out.inChat, []);
   assert.equal(out.back, 'BACK');
 });
+
+test('the real deck: the white border is on the session itself, so on no key while its project is closed', { skip }, () => {
+  const out = run(FEW, undefined, `${APP}
+    const bordered = () => keys.flatMap((f, i) => (f && f.includes('stroke="#ffffff" stroke-width="12"') ? [texts(i)] : []));
+    show('local_loose'); await until(() => bordered().length); show('local_ga'); await until(() => !bordered().length); await wait(300); out.outside = bordered();
+    await press(1); await until(() => texts(0) === 'BACK' && bordered().length); out.inside = bordered();
+    show('local_loose'); await until(() => !bordered().length); out.other = bordered();
+    await press(1); await until(() => bordered().length); out.back = bordered();`);
+  assert.deepEqual(out.outside, []);
+  assert.equal(out.inside.length, 1); assert.match(out.inside[0], /ga/); assert.doesNotMatch(out.inside[0], /Garden 2/);
+  assert.deepEqual(out.other, []);
+  assert.equal(out.back.length, 1); assert.match(out.back[0], /loose/);
+});
