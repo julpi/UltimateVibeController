@@ -1077,6 +1077,8 @@ const D = {
   ask: () => aimedAsk(),
   // Read again at the press: you may have left the chat a moment ago.
   arriving: () => active() === getStore('claude', 'local') && (arrival.pending(active().openChat) || openChat() !== active().openChat),
+  // On the way to a page that is no session's chat: the app then says none is open.
+  leaveChat: () => { if (activeHost() === 'local') arrival.go(null); },
   answer: (s, behavior, i) => answerAsk(s, behavior, i),
   tell: (s, cmd, i) => tellSession(s, cmd, i),
   log: m => log(m),
