@@ -257,9 +257,9 @@ function ago(ms) {
 const lettersWide = text => [...text].reduce((w, c) => w + (/[MW@%]/.test(c) ? 0.95 : /[A-Z]/.test(c) ? 0.7 : 0.57), 0);
 // The key of a Claude project: a session key's box and glow, with a second edge behind it, the name,
 // how many sessions there are and the most urgent of their states.
-const GROUP_LABELS = { input: 'needs you', error: 'error', working: 'working', done: 'done' };
+const LIT = ['input', 'error', 'working', 'done'];
 function groupFace(g, tick) {
-  const st = GROUP_LABELS[g.state] ? g.state : 'idle';
+  const st = LIT.includes(g.state) ? g.state : 'idle';
   const c = COLORS[st];
   const lit = st !== 'idle';
   const pulse = st === 'working' ? (tick % 2 ? 0.5 : 0.26) : lit ? 0.5 : 0.12;
@@ -279,8 +279,8 @@ function groupFace(g, tick) {
   }
   const size = Math.max(15, Math.min(24, Math.floor(116 / lettersWide(name))));
   inner += `<text x="14" y="84" font-size="${size}" font-weight="700" fill="#fff">${esc(name)}</text>`;
-  inner += `<text x="14" y="106" font-size="16" font-weight="600" fill="#b9bcc5">${g.count} sessions</text>`;
-  inner += `<text x="14" y="131" font-size="16" font-weight="600" fill="${lit ? c : '#8b8f99'}">${GROUP_LABELS[st] || 'quiet'}</text>`;
+  inner += `<text x="14" y="106" font-size="16" font-weight="600" fill="#b9bcc5">${t('group.count', { n: g.count })}</text>`;
+  inner += `<text x="14" y="131" font-size="16" font-weight="600" fill="${lit ? c : '#8b8f99'}">${lit ? stateName(st) : t('group.quiet')}</text>`;
   return frame(inner);
 }
 

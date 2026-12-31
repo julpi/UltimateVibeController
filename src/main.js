@@ -454,7 +454,7 @@ function faceFor(b) {
       title: aimed().title, tool: ask.tool, text: ask.summary, more: link.asksOf(ask.session).length - 1,
     });
   }
-  const over = b.face === 'focus.next' ? R.commandFace('page', `${projectPage.page() + 1} of ${projectPage.pages()}`) : R.assistantPageFace(b, assistantPage, tick);
+  const over = b.face === 'focus.next' ? R.commandFace('page', t('page.of', { page: projectPage.page() + 1, pages: projectPage.pages() })) : R.assistantPageFace(b, assistantPage, tick);
   if (over) return over;
   const image = pictures.get('image', b.image);
   if (Layout.LIVE_FACES.includes(b.face)) {
@@ -505,7 +505,7 @@ function liveFace(b) {
       }
       if (projectPage.isPlace()) {
         const inside = projectPage.needs().length;
-        return R.projectFace(projectPage.name(), 0, 0, inside, here + elsewhere - inside, 'INSIDE');
+        return R.projectFace(projectPage.name(), 0, 0, inside, here + elsewhere - inside, t('project.inside'));
       }
       const threads = assistantPage.needs().length;
       return R.projectFace(name, Math.max(0, i), st.projects.length, here + (name ? 0 : threads), elsewhere + (name ? threads : 0));

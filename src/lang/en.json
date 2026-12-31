@@ -69,5 +69,9 @@
   "assistant.active": "{n} active",
   "session.untitled": "Session",
   "session.cli": "CLI session",
-  "session.thread": "Untitled"
+  "session.thread": "Untitled",
+  "project.inside": "INSIDE",
+  "project.unnamed": "Project",
+  "group.count": "{n} sessions",
+  "group.quiet": "quiet"
 }

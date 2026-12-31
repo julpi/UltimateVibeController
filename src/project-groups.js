@@ -2,6 +2,8 @@
 // A project with two or more sessions is a group, whatever environment they are in; a session of
 // any other kind, and a project's only session, is itself. Pure, so the store stays the one place
 // that decides which key shows what.
+const { t } = require('./locale');
+
 const URGENCY = ['input', 'error', 'working', 'done', 'seen', 'idle'];
 const PREFIX = 'project:';
 const keyOf = id => PREFIX + id;
@@ -21,7 +23,7 @@ function groupsOf(all) {
 const nameOf = list => {
   const newest = [...list].sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
   const named = newest.find(s => s.claudeProject.name);
-  return named ? named.claudeProject.name : newest[0].project || 'Project';
+  return named ? named.claudeProject.name : newest[0].project || t('project.unnamed');
 };
 
 function group(id, list) {
