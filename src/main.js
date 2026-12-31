@@ -590,7 +590,7 @@ const holdLit = new Set();        // control ids whose press is currently a hold
 const holdTimers = new Map();     // control id -> [lightTimer, cancelTimer]
 function holdColor(face, slot) {
   if (face === 'slot') return slot ? R.COLORS[slot.state] || R.HOLD_GREY : null;
-  return R.KEY_BORDERS[face === 'question.skip' ? 'reject' : face] || R.HOLD_GREY;
+  return R.KEY_BORDERS[face] || R.HOLD_GREY;
 }
 // `mark`: false on all but the last screen of a wide strip widget, which goes amber as a whole.
 function withHoldMark(svg, id, face, slot, bright = false, mark = true) {

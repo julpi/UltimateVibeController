@@ -91,6 +91,8 @@ function icon(name, x, y, size, color, strokeW = 1.9) {
 // the session slots' state border, so they read at a glance. A shade darker than pure green
 // and red, which glare on the pad.
 const KEY_BORDERS = { approve: '#16a34a', reject: '#dc2626' };
+// Skip stands on Reject's key but declines nothing, so it is not red.
+const SKIP_GREY = '#7c808b';
 
 // Hold mark: a short vertical bar inside the right edge, on keys that do something else when
 // held. As wide as a working dot and as long as three of them touching. Faint at rest, bright
@@ -106,9 +108,9 @@ function holdMark(svg, color = HOLD_GREY, lit = false, rest = HOLD_REST.key) {
 
 // Light keycap face for command keys, like the white Codex Micro keys.
 function commandFace(name, label, opts = {}) {
-  const { accent = null, badge = null, dim = false, inactive = false, symbol = null } = opts;
+  const { accent = null, badge = null, dim = false, inactive = false, symbol = null, own = null } = opts; // own: a border colour in place of the key's
   const bg = dim ? '#9a9ca3' : '#e9eaee';
-  const border = !dim && KEY_BORDERS[name];
+  const border = !dim && (own || KEY_BORDERS[name]);
   // Yes/no keys, while they can act, glow in their colour from the top edge: the same gradient
   // as a session slot's state glow, on a flat cap. Inactive, they keep only the coloured border.
   const glow = border && !inactive;
@@ -170,7 +172,7 @@ function questionFace(b, v) {
       const svg = askFace('approve', { title: v.title, tool: 'Answer', text: v.text });
       return v.count > 1 ? svg.replace(/<\/svg>$/, `${textAt(132, 33, v.count, 17, '#5d6068', 700, 'end')}</svg>`) : svg;
     }
-    case 'question.skip': return commandFace('reject', 'Skip');
+    case 'question.skip': return commandFace('reject', 'Skip', { own: SKIP_GREY });
     case 'question.send': return commandFace('approve', v.label, { inactive: v.inactive });
     case 'question.card': {
       let inner = `<defs><radialGradient id="g" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${amber}" stop-opacity="0.35"/><stop offset="1" stop-color="${amber}" stop-opacity="0"/></radialGradient></defs><rect width="${U}" height="${U}" fill="url(#g)"/>` +
@@ -719,5 +721,5 @@ module.exports = {
   slotFace, commandFace, askFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
   toRgba, toPng, toJpeg, encodeJpeg, toDataUrl,
   setKeySize, keySize, icon, frame,
-  EFFORTS, effortColor, MODELS, COLORS, ICONS, KEY_BORDERS, HOLD_GREY, HOLD_REST, holdMark, modelFamily, modelLabel,
+  EFFORTS, effortColor, MODELS, COLORS, ICONS, KEY_BORDERS, SKIP_GREY, HOLD_GREY, HOLD_REST, holdMark, modelFamily, modelLabel,
 };

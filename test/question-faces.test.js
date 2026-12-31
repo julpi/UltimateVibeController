@@ -66,3 +66,12 @@ test("a session's key says it has a question", () => {
   assert.ok(texts(R.slotFace({ ...s, questions: 3 }, 0)).includes('3 questions'));
   assert.ok(texts(R.slotFace(s, 0)).includes('needs you'));
 });
+
+test('Skip is gray, border and glow, and never the red of Reject', () => {
+  const skip = face('skip', null);
+  const red = R.KEY_BORDERS.reject;
+  assert.ok(R.commandFace('reject', 'Reject').includes(red));
+  assert.ok(!skip.includes(red));
+  assert.match(skip, new RegExp(`stroke="${R.SKIP_GREY}" stroke-width="6"`));
+  assert.match(skip, new RegExp(`stop-color="${R.SKIP_GREY}" stop-opacity="0.5"`)); // it can act, so it glows
+});

@@ -122,7 +122,7 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   // The session keys, but for the glow of a working one and the key of the one that asks.
   const still = svg => svg.replace(/stop-opacity="[^"]*"|opacity="[^"]*"/g, '');
   out.question = {
-    answer: has(8, '>Answer<'), skip: has(9, '>SKIP<'), says: has(slotKey('a'), '>question<'),
+    answer: has(8, '>Answer<'), skip: has(9, '>SKIP<') && !has(9, '#dc2626'), says: has(slotKey('a'), '>question<'),
     sessionsStay: before.every((f, i) => i === slotKey('a') - 1 || still(f) === still(faces[i])),
   };
   await key(8);
