@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const C = require('./controls');
 const { ACTIONS, catalogue } = require('./actions');
-const { VERSION, MAX_PAGES, DEFAULT, APPS, KEY_FACES, STRIP_FACES, LIVE_FACES } = require('./layout');
+const { VERSION, MAX_PAGES, HEX_COLOR, DEFAULT, APPS, KEY_FACES, STRIP_FACES, LIVE_FACES } = require('./layout');
 
 const ACTIONS_FILE = 'actions.json';
 const SCHEMA_FILE = 'layout.schema.json';
@@ -79,6 +79,17 @@ function controlSchema(c) {
   };
 }
 
+// Any level name is taken, as an app can add one; the ones the default scale colours are listed.
+function effortColorsSchema() {
+  // JSON Schema patterns have no flags, so both cases are spelled out.
+  const color = { type: 'string', pattern: HEX_COLOR.source.replaceAll('a-f', 'a-fA-F') };
+  const properties = Object.fromEntries(Object.entries(DEFAULT.effortColors).map(([level, c]) => [level, { ...color, default: c }]));
+  return {
+    description: 'Colour of each effort level, the same in every app. "top" is the highest level a model offers, unless that level has a colour here and "top" has none.',
+    anyOf: [{ type: 'object', properties, additionalProperties: color }, { type: 'null' }],
+  };
+}
+
 // The two parts of a layout that an app can also have of its own.
 const sectionSchema = () => ({
   pages: { type: 'integer', minimum: 1, maximum: MAX_PAGES, description: 'How many pages of sessions, each as large as the number of session keys.' },
@@ -99,6 +110,7 @@ function schema() {
     properties: {
       version: { const: VERSION },
       ...sectionSchema(),
+      effortColors: effortColorsSchema(),
       apps: {
         type: 'object',
         description: 'Per app, the controls that differ from the layout above while the deck is on that app.',
