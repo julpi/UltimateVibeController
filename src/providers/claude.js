@@ -2,8 +2,10 @@
 const fs = require('fs');
 const os = require('node:os');
 const path = require('path');
-const { LOCAL, ROAMING: APPDATA, CLAUDE_HOME, IS_MAC } = require('../platform');
+const { LOCAL, ROAMING: APPDATA, CLAUDE_HOME, CLAUDE_LOGS, IS_MAC } = require('../platform');
 const { STATE_DIR, DAY, loadConfig, readJson, projectRoot } = require('../store');
+
+const { createOpenChat } = require('../open-chat');
 
 const PROJECTS_DIR = path.join(CLAUDE_HOME, 'projects');
 
@@ -152,6 +154,9 @@ function desktopRecords(sinceMs) {
   return out;
 }
 
+// The chat on screen in the app (open-chat.js).
+const openChat = createOpenChat([CLAUDE_LOGS, ...claudePackages().map(p => path.join(p, 'Roaming', 'Claude', 'logs'))]);
+
 function hookStates() {
   const byKey = new Map();
   for (const dir of stateDirs()) {
@@ -218,7 +223,7 @@ function snapshot(cfg = loadConfig()) {
     const t = transcript(r.cwd, r.cliSessionId);
     return { ...r, tm: t.tm, interruptedAt: interruptedAt(t) };
   });
-  return { now, host: process.env.COMPUTERNAME || os.hostname(), provider: 'claude', records, hooks: withLive(hookStates(), liveRc()) };
+  return { now, host: process.env.COMPUTERNAME || os.hostname(), provider: 'claude', records, hooks: withLive(hookStates(), liveRc()), openChat: openChat.read() };
 }
 
 // Where this PC keeps things, for troubleshooting a remote PC without file access. Paths and counts only.
@@ -260,6 +265,7 @@ module.exports = {
   effortsFor: () => EFFORTS,
   matchesWindow,
   snapshot,
+  openChat: () => openChat.read(),
   diagnose,
   jumpUrl: s => (s && s.hostId ? `claude://code/continue?session=${encodeURIComponent(s.hostId)}` : null),
   // /model and /effort are plain commands in a new session, so New and Voice on a closed app can
