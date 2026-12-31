@@ -39,7 +39,7 @@ test('only someone with the address gets in', async () => {
 
 test('the options of the command', () => {
   assert.deepEqual(options(['--scenario', 'quiet', '--language', 'it', '--tapWindowMs', '200', '--press', 'key1']),
-    { scenario: 'quiet', config: { language: 'it', tapWindowMs: 200 }, press: ['key1'], shot: null });
+    { scenario: 'quiet', config: { language: 'it', tapWindowMs: 200 }, press: ['key1'], shot: null, window: false });
   assert.throws(() => options(['--scenario', 'x']), /no scenario/);
   assert.throws(() => options(['--shot']), /name and a value/);
 });

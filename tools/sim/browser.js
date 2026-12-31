@@ -4,6 +4,7 @@
 //   npm run sim                          opens it in the browser
 //   npm run sim -- --scenario empty      other sessions to begin with: busy (the default), quiet, empty
 //   npm run sim -- --language it         any setting of config.json: --<name> <value>
+//   npm run sim -- --window              in the window the menu bar opens instead (Mac)
 //   npm run sim -- --shot pad.png        a picture of the pad instead, and nothing opens
 //   npm run sim -- --shot pad.png --press key12 --press hold:key12   ... after some presses
 const fs = require('node:fs');
@@ -70,8 +71,9 @@ function serve(sim) {
 }
 
 function options(argv) {
-  const o = { scenario: 'busy', config: {}, press: [], shot: null };
+  const o = { scenario: 'busy', config: {}, press: [], shot: null, window: false };
   for (let i = 0; i < argv.length; i += 2) {
+    if (argv[i] === '--window') { o.window = true; i--; continue; }
     const [name, value] = [argv[i].replace(/^--/, ''), argv[i + 1]];
     if (!argv[i].startsWith('--') || value === undefined) throw new Error(`${argv[i]}: each option needs a name and a value`);
     if (name === 'press') o.press.push(value);
@@ -99,6 +101,13 @@ async function main() {
     await sim.stop();
     console.log(o.shot);
     return;
+  }
+  if (o.window) {
+    const { openWindow } = require('./mac-window');
+    const { over } = openWindow(sim);
+    console.log('The simulator is in its window, with a menu bar icon of its own. Ctrl+C or Quit in its menu stops it.');
+    await over;
+    return stop();
   }
   const { url } = await serve(sim);
   console.log(`The simulator: ${url}\nCtrl+C stops it.`);
