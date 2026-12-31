@@ -421,7 +421,7 @@ The deck picks up a saved change at once; no restart.
   Model go dark. Project goes through all, the assistant and each project in turn, so it opens and
   leaves this page too, and shows how many wait elsewhere; held, it goes back to all. On all, Needs
   you counts the subthreads with your sessions. A layout with no Page control turns the page with its last session key, and
-  one with fewer than three such keys, counting the assistant's own, uses the whole grid. It closes by itself when the deck changes app.
+  one with fewer than three such keys, counting the assistant's own, uses the whole grid but for Project. It closes by itself when the deck changes app.
   **There is no real data behind it yet**: set `"assistantSample": true` next to `layout` to try it
   in Codex with made-up subthreads, marked SAMPLE. Without that, and in the other apps, the key
   is dim and does nothing. Put it under `apps`, `codex`, so it takes a session key only there.

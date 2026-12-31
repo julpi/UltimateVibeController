@@ -124,11 +124,11 @@ test('with no Page key, the last session key turns the page once there is a seco
   for (const [n, pages, first] of [[5, 1, 5], [6, 2, 4], [8, 2, 4], [9, 3, 4]]) walk(l, n, pages, first, 'key6');
 });
 
-test('with fewer than two session keys the page takes the whole grid', () => {
+test('with fewer than two session keys the page takes the whole grid but Project', () => {
   const none = Object.fromEntries(['key2', 'key3', 'key4', 'key5'].map(k => [k, null]));
   const l = resolve({ layout: { controls: { key1: { single: OPEN }, ...none } } });
   assert.equal(l.slotsPerPage, 1);
-  for (const [n, pages, first] of [[14, 1, 14], [15, 2, 13]]) walk(l, n, pages, first, 'key15');
+  for (const [n, pages, first] of [[13, 1, 13], [14, 2, 12]]) walk(l, n, pages, first, 'key15');
 });
 
 test('Back is the key that opened the page, wherever it is', () => {

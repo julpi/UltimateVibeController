@@ -91,3 +91,15 @@ test('made-up subthreads never reach Needs you on all', () => {
   const s = setup({ threads: DOT.map(t => ({ ...t, sample: true })) });
   assert.deepEqual(needsYou(s.d), []);
 });
+
+test('a page over the whole grid leaves Project alone, so the projects stay in reach', () => {
+  const controls = Object.fromEntries(Object.entries(resolve({}).controls).map(([id, b]) => [id, b.face === 'slot' ? { face: 'blank' } : b]));
+  controls.key1 = { single: OPEN };
+  const page = createAssistantPage();
+  page.update({ name: 'Dot', threads: () => DOT }, {}, controls);
+  page.perform({ repaintAll() {}, ok() {} }, OPEN, ENV);
+  assert.equal(page.isOpen(), true);
+  assert.equal(page.bind('key12', controls.key12).single, 'project.next');
+  assert.equal(page.bind('key1', controls.key1).single, 'assistant.back');
+  assert.equal(page.bind('key10', controls.key10).face, 'assistant.empty');
+});

@@ -25,8 +25,8 @@ const GESTURES = ['single', 'double', 'triple', 'long', 'left', 'right'];
 function areaOf(controls, opener = null) {
   const has = (k, test) => test(controls[k.id] || {});
   let keys = C.KEYS.filter(k => has(k, b => b.face === 'slot' || b.single === OPEN || /^slot\./.test(b.single || '')));
-  // Too few to list anything on: the whole grid.
-  if (keys.length < 3) keys = C.KEYS;
+  // Too few to list anything on: the whole grid, but for the key that goes on to the next project.
+  if (keys.length < 3) keys = C.KEYS.filter(k => !has(k, b => GESTURES.some(g => b[g] === 'project.next')));
   const back = (keys.find(k => k.id === opener) || keys.find(k => has(k, b => b.single === OPEN)) || keys[0]).id;
   const rest = keys.map(k => k.id).filter(id => id !== back);
   const turned = C.PRESSABLE.some(k => !keys.includes(k) && has(k, b => GESTURES.some(g => b[g] === 'page.toggle' || b[g] === 'page.prev')));
