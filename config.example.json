@@ -23,6 +23,7 @@
   "voiceHoldStartMs": 250,
   "menubar": true,
   "assistantSample": false,
+  "easterEgg": "random",
 
   "layout": {
     "version": 1,
