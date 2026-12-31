@@ -9,7 +9,9 @@ const path = require('node:path');
 // than this long ago is not acted on.
 const SETTLE_MS = 500;
 
-function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
+// chats(): whether questions of the Claude app's own chats are wanted. If not, their hooks are hung up
+// on, so that none waits for an answer that cannot come.
+function createLink({ dir, log, onChange = () => {}, now = Date.now, chats = () => true }) {
   const file = path.join(dir, 'link.sock');
   const sessions = new Map(); // session id -> its command connection
   const asks = [];            // waiting requests, oldest first: { session, chat, tool, summary, questions, at, sock }
@@ -62,6 +64,7 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
       const questions = Array.isArray(m.questions) && m.questions.length ? m.questions : null; // a question with choices
       // `chat`: from a session of the Claude app, its id there ('' when the hook was not told it); else null.
       const chat = typeof m.chat === 'string' ? m.chat : null;
+      if (chat !== null && !chats()) { sock.destroy(); return; }
       sock.ask = { session: m.session, chat, tool: String(m.tool || 'tool'), summary: String(m.summary || ''), questions, at: now(), sock };
       asks.push(sock.ask);
       log(`link: ${m.session} asks to use ${sock.ask.tool}`);
@@ -150,6 +153,8 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
   }
 
   const asksOf = session => asks.filter(a => a.session === session);
+  // Hangs up on the chats' questions that came before they were no longer wanted.
+  const check = () => { if (!chats()) for (const a of [...asks]) if (a.chat !== null) a.sock.destroy(); };
   // The question that waits in a chat of the Claude app, if any.
   const questionIn = ({ id, cliSessionId }) => asks.find(a => a.chat !== null && a.questions
     && ((id && a.chat === id) || (cliSessionId && a.session === cliSessionId))) || null;
@@ -172,7 +177,7 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
   }
 
   return {
-    start, stop, send, answer, asksOf, questionIn, file,
+    start, stop, send, answer, asksOf, questionIn, check, file,
     status: session => (states.get(session) || {}).status || '',
     connected: session => sessions.has(session),
     ids: () => [...sessions.keys()],

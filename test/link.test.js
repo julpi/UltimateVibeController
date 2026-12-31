@@ -20,12 +20,12 @@ const until = async f => {
   for (let i = 0; i < 200; i++) { const v = f(); if (v) return v; await new Promise(r => setTimeout(r, 20)); }
   throw new Error('timed out');
 };
-async function deck() {
+async function deck(more = {}) {
   // A short path: a Unix socket's is limited to about 100 characters.
   const dir = fs.mkdtempSync('/tmp/deck-link-');
   dirs.push(dir);
   const clock = { t: Date.now() };
-  const link = createLink({ dir, log: () => {}, now: () => clock.t });
+  const link = createLink({ dir, log: () => {}, now: () => clock.t, ...more });
   links.push(link);
   await link.start();
   return { dir, link, clock, state: id => JSON.parse(fs.readFileSync(path.join(dir, 'state', `rc_${id}.json`), 'utf8')) };
@@ -217,6 +217,24 @@ test('from the Claude app only questions come: its permission requests, commands
   const rc = hook(dir, 'permission', question('b'));
   await until(() => link.asksOf('b').length);
   assert.equal(link.questionIn({ id: '', cliSessionId: 'b' }), null);
+  link.asksOf('b')[0].sock.destroy();
+  await rc;
+});
+
+test('with the app\'s questions kept off the pad, their hooks end at once, and a session\'s own still wait', async () => {
+  let on = false;
+  const { dir, link } = await deck({ chats: () => on });
+  assert.equal(await hook(dir, 'permission', question('a'), APP), '');
+  assert.equal(link.asksOf('a').length, 0);
+  const rc = hook(dir, 'permission', question('b'));
+  on = true;
+  const app = hook(dir, 'permission', question('a'), APP);
+  await until(() => link.asksOf('a').length && link.asksOf('b').length);
+  on = false; // turned off while one waits
+  link.check();
+  assert.equal(await app, '');
+  assert.equal(link.asksOf('a').length, 0);
+  assert.equal(link.asksOf('b').length, 1);
   link.asksOf('b')[0].sock.destroy();
   await rc;
 });

@@ -255,7 +255,9 @@ const targetKey = () => { const s = aimed(); return appKey() + (s ? `#${s.key}` 
 // ---------- `claude rc` sessions ----------
 // They run with no window here, so nothing can be typed into them: the keys reach the one they
 // are aimed at (aim.js) over the link (link.js).
-const link = createLink({ dir: DECK_DIR, log, onChange: () => { checkActiveTarget(); refreshAndDraw(); } });
+// config.json can keep the questions of the Claude app's own chats off the pad.
+const chatQuestions = () => loadConfig().desktopQuestions !== false;
+const link = createLink({ dir: DECK_DIR, log, chats: chatQuestions, onChange: () => { checkActiveTarget(); refreshAndDraw(); } });
 const aim = createAim({
   ids: () => link.ids(),
   visible: key => getStore('claude', 'local').all.has(key),
@@ -270,8 +272,7 @@ function aimed() {
   return s ? link.current(s) : null;
 }
 const aimedAsk = () => { const s = aimed(); return (s && link.asksOf(s.cliSessionId)[0]) || null; };
-// The question that waits in a chat of the Claude app, unless config.json keeps those off the pad.
-const chatQuestion = chat => (loadConfig().desktopQuestions === false ? null : link.questionIn(chat));
+const chatQuestion = chat => (chatQuestions() ? link.questionIn(chat) : null);
 // The question the keys can answer: of that session, or of the chat on screen in the Claude app.
 function questionHere() {
   const s = aimed();
@@ -279,7 +280,7 @@ function questionHere() {
   if (activeProviderId() !== 'claude' || activeHost() !== 'local') return {};
   const { focused, all } = active();
   const chat = focused && all.get(focused.id);
-  if (!chat || chat.onScreen === false) return {};
+  if (!chat || chat.onScreen === false || D.arriving()) return {}; // or the pad is on its way to another
   return { ask: chatQuestion(focused), title: chat.title };
 }
 // The answer to that question: null once sent, or why it was not.
@@ -451,6 +452,7 @@ const bind = id => questionPage.bind(id);
 let questionShown = null;
 let questionSince = 0; // when the keys turned to it
 function updateQuestion() {
+  link.check();
   const { ask = null, title } = questionHere();
   if (ask !== questionShown) { questionShown = ask; questionSince = Date.now(); }
   questionPage.update(ask, { title });
