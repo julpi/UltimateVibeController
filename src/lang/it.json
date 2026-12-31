@@ -69,5 +69,21 @@
   "assistant.active": "{n} al lavoro",
   "session.untitled": "Sessione",
   "session.cli": "Sessione CLI",
-  "session.thread": "Senza titolo"
+  "session.thread": "Senza titolo",
+  "button.slot": "Sessione",
+  "button.new": "Nuova",
+  "button.approve": "Approva",
+  "button.reject": "Rifiuta",
+  "button.ship": "Pubblica",
+  "button.plan": "Piano",
+  "button.voice": "Voce",
+  "button.stop": "Stop",
+  "button.model": "Modello",
+  "button.effort": "Sforzo",
+  "button.next": "Tocca a te",
+  "button.page": "Pagina",
+  "button.project": "Progetto",
+  "button.assistant": "Assistente o sessione",
+  "button.sessions": "Tutte le sessioni",
+  "button.blank": "Vuoto"
 }

@@ -7,6 +7,7 @@
 //   needs        what the control must give it: 'slot' (a session slot number)
 //   available    whether it can act right now; a key whose single press cannot is greyed out
 //   run          does it
+//   only         where a menu offers it, when not everywhere: { on: kinds of control, gestures }
 //   quiet        no session refresh after it (it changes nothing in the app by itself)
 //
 // `run(d, k)` and `available(d)` get `d`, the deck (built in main.js): the active session store
@@ -141,6 +142,7 @@ const ACTIONS = {
   },
   'voice.hold': {
     label: 'Hold to talk', description: 'As a long press on a key or round button: dictate while it is down, let go to send. On any other gesture, or on the knob, it is the same as Voice.', face: 'voice',
+    only: { on: ['key', 'round'], gestures: ['long'] },
     run: (d, k) => d.voice(k.index, false),
   },
   'model.next': {
@@ -206,6 +208,7 @@ const ACTIONS = {
   },
   'assistant.open': {
     label: 'Assistant or session', description: "On a key's single press: your assistant on the first page (Codex: your Dot), and an ordinary session key on the others and in apps without one. Opens the page of its subthreads, or the assistant itself when they are not known.", face: 'assistant',
+    only: { on: ['key'], gestures: ['single'] },
     available: d => d.assistantReady(),
     run: (d, k) => d.assistantOpen(k),
   },

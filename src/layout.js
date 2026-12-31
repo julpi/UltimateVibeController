@@ -22,14 +22,16 @@
 // slot missing) is turned off and reported. A layout that is no layout at all (not an object)
 // leaves the default in force and comes back as `error`, which the menu bar shows.
 const C = require('./controls');
+const B = require('./buttons');
 const { ACTIONS, actionName } = require('./actions');
 const DEFAULT = require('./default-layout.json');
 
 const VERSION = 1;
-const KEY_FACES = ['slot', 'new', 'approve', 'reject', 'ship', 'plan', 'voice', 'stop', 'model', 'effort', 'next', 'page', 'project', 'assistant', 'blank'];
-const STRIP_FACES = ['voice', 'stop', 'effort', 'model', 'next', 'project', 'page', 'sessions', 'blank'];
+// What there is to put on the pad, and what each takes, is buttons.js.
+const KEY_FACES = Object.keys(B.BUTTONS);
+const STRIP_FACES = Object.keys(B.WIDGETS);
 // Faces that show something live. A picture sits dimmed behind them and never replaces them.
-const LIVE_FACES = ['slot', 'model', 'effort', 'next', 'page', 'project', 'assistant'];
+const LIVE_FACES = KEY_FACES.filter(f => B.BUTTONS[f].live);
 const MAX_PAGES = 10;
 // The apps that can have a layout of their own: the providers' ids (providers/index.js).
 const APPS = ['claude', 'codex', 'antigravity'];
@@ -80,7 +82,7 @@ function control(id, entry, problems, where) {
   if (!isObject(entry)) { problems.push(`${where}: not an object; turned off`); return off(); }
   const fields = C.fieldsFor(id);
   const b = {};
-  const extras = { strip: ['face', 'span'], key: ['face', 'slot', 'image', 'icon', 'label'], round: ['face', 'slot'], knob: ['slot'] }[c.kind];
+  const extras = B.EXTRAS[c.kind];
   for (const [field, value] of Object.entries(entry)) {
     if (extras.includes(field)) continue;
     if (!fields.includes(field)) {
@@ -106,9 +108,11 @@ function control(id, entry, problems, where) {
     else fail(`${where}.face: unknown face ${JSON.stringify(entry.face)}`);
   }
   if (!b.face && c.kind !== 'knob') b.face = c.kind === 'strip' ? DEFAULT.controls[id].face : (b.single && ACTIONS[b.single].face) || 'blank';
-  if (b.face === 'slot' && c.kind !== 'key') {
+  // A face for keys only, elsewhere: a round button jumping to a session has nothing to draw.
+  if (c.kind === 'round' && !B.goesOn(b.face, c.kind)) {
     if (entry.face === 'slot') fail(`${where}.face: only keys show a slot`);
-    else b.face = 'blank'; // a round button jumping to a session: nothing to draw
+    else if (entry.face) ignored(`${where}.face: only keys show ${JSON.stringify(entry.face)}`);
+    b.face = 'blank';
   }
   const usesSlot = b.face === 'slot' || fields.some(g => (ACTIONS[b[g]]?.needs || []).includes('slot'));
   // The assistant's key needs no slot number: it gets one (placeAssistant).
@@ -131,7 +135,7 @@ function control(id, entry, problems, where) {
 // is found out when it is drawn (pictures.js); until then only the kind of value is checked. A
 // mistake here costs the picture, never the key.
 function picture(where, entry, b, ignored) {
-  const live = LIVE_FACES.includes(b.face);
+  const live = !B.decorations(b.face).includes('label');
   for (const f of ['image', 'icon']) {
     if (!(f in entry) || entry[f] === null || entry[f] === '') continue;
     if (typeof entry[f] !== 'string') ignored(`${where}.${f}: not a file path`);

@@ -532,9 +532,63 @@ The deck picks up a saved change at once; no restart.
   is not valid JSON, or `layout` is not an object, the default layout is used until it is fixed,
   and on macOS the menu bar icon turns red, with the reason in its menu.
 
+#### Buttons
+
+What can be put on the pad. Each is known by its `face`. "One" is how many of it the palette of an
+editor offers; the deck runs as many as `config.json` has.
+
+<!-- table:buttons -->
+
+| Button | `face` | Goes on | How many | Presses to begin with | Can also have |
+|---|---|---|---|---|---|
+| Session | `slot` | keys | any number | tap: `slot.jump`, hold: `slot.hide` | `image` |
+| New | `new` | keys, round buttons | one | tap: `new` | `label`, `icon`, `image` |
+| Approve | `approve` | keys, round buttons | one | tap: `approve` | `label`, `icon`, `image` |
+| Reject | `reject` | keys, round buttons | one | tap: `reject`, hold: `composer.clear` | `label`, `icon`, `image` |
+| Ship | `ship` | keys, round buttons | one | tap: `ship` | `label`, `icon`, `image` |
+| Plan | `plan` | keys, round buttons | one | tap: `plan`, hold: `code-review` | `label`, `icon`, `image` |
+| Voice | `voice` | keys, round buttons | one | tap: `voice.toggle`, double: `voice.call`, hold: `voice.send-slow` | `label`, `icon`, `image` |
+| Stop | `stop` | keys, round buttons | one | tap: `stop` | `label`, `icon`, `image` |
+| Model | `model` | keys, round buttons | one | tap: `model.next`, hold: `model.default` | `image` |
+| Effort | `effort` | keys, round buttons | one | tap: `effort.apply` | `image` |
+| Needs you | `next` | keys, round buttons | one | tap: `next` | `image` |
+| Page | `page` | keys, round buttons | one | tap: `page.toggle`, hold: `app.cycle` | `image` |
+| Project | `project` | keys, round buttons | one | tap: `project.next`, hold: `project.all` | `image` |
+| Assistant or session | `assistant` | keys | one | tap: `assistant.open`, hold: `slot.hide` | `image` |
+| Empty | `blank` | keys, round buttons | any number | none | `label`, `icon`, `image` |
+
+<!-- /table -->
+
+The widgets of the top strip:
+
+<!-- table:widgets -->
+
+| Widget | `face` | How many |
+|---|---|---|
+| Voice | `voice` | one |
+| Stop | `stop` | one |
+| Effort | `effort` | one |
+| Model | `model` | one |
+| Needs you | `next` | one |
+| Project | `project` | one |
+| Page | `page` | one |
+| All sessions | `sessions` | one |
+| Empty | `blank` | any number |
+
+<!-- /table -->
+
+These tables, the ones below, the checks on `config.json` and the files for editors all come from
+[`src/buttons.js`](src/buttons.js) and [`src/actions.js`](src/actions.js). After a change there, run
+`npm run readme`.
+
 #### Actions
 
 The old names from the `gestures` setting, such as `model` or `page`, still work as their tap.
+
+`fireworks` picks one of its two shows at random; `"easterEgg": "shatter"` or `"fireworks"` in
+`config.json` always gives that one.
+
+<!-- table:actions -->
 
 | Action | What it does | Face |
 |---|---|---|
@@ -564,13 +618,15 @@ The old names from the `gestures` setting, such as `model` or `page`, still work
 | `effort.down` | One reasoning level down; applied once the knob rests. | effort |
 | `effort.up` | One reasoning level up; applied once the knob rests. | effort |
 | `effort.apply` | Apply the level picked with the knob now, without waiting. | effort |
-| `fireworks` | The Easter egg: fireworks across the pad, or its screens shatter and fall, at random. `"easterEgg": "shatter"` or `"fireworks"` in `config.json` always gives that one; `"random"` is the default. | blank |
+| `fireworks` | The Easter egg: fireworks across the pad, or its screens shatter and fall, at random. | blank |
 | `none` | Does nothing. | blank |
+
+<!-- /table -->
 
 For editors, the deck writes two files next to `config.json` at every start, built from the same
 code that reads the layout:
 
-- **`actions.json`**: every action by name, with its label, one-line description, the face it
+- **`actions.json`**: every button, with where it goes and what can be set on it there; every action by name, with its label, one-line description, the face it
   brings, and whether it needs a `slot`; every control, with the gestures, faces and widths it
   takes; and the default layout.
 - **`layout.schema.json`**: a JSON Schema (2020-12) of the `layout` section. Point an editor at
@@ -639,6 +695,7 @@ bad data may brick the device.
 device.js       opens the pad, chunks writes, turns reports into events
 protocol.js     the byte layouts. The only file that knows the wire format.
 controls.js     the physical pad: keys, round buttons, knob, strip screens
+buttons.js      every button: where it goes, how many, what can be set on it
 default-layout.json  which action each control runs, and what each key shows
 layout.js       resolves the layout in force
 editor-files.js writes actions.json and layout.schema.json for layout editors
