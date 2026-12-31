@@ -29,7 +29,9 @@ cp.spawn = (cmd, args) => {
 };
 const read = args => system[args.at(-1)] || '';
 cp.execFileSync = (cmd, args) => read(args);
-cp.execFile = (cmd, args, opts, cb = opts) => { if (typeof cb === 'function') setImmediate(cb, null, read(args), ''); return new EventEmitter(); };
+cp.execFile = (cmd, args, opts, cb = opts) => {
+  if (String(cmd).endsWith('swiftc')) fs.writeFileSync(args[args.indexOf('-o') + 1], ''); // the helper, built
+  if (typeof cb === 'function') setImmediate(cb, null, read(args), ''); return new EventEmitter(); };
 
 const faces = [];
 const strips = [];
