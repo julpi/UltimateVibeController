@@ -342,8 +342,9 @@ changing a setting.
   turn and waits for your reply lights only Needs you. Stop dims when none of the app's sessions is
   working, Needs you when nothing needs you, and Project when there are no projects. Sessions in a
   terminal or under `claude rc` do not count for Approve, Reject and Stop, which act on the app,
-  until you choose one of the `claude rc` ones: then its own request or turn decides. Dimmed keys
-  still respond to presses.
+  until the keys drive one of the `claude rc` ones (you tapped it, or it is the only one and the
+  Claude app is closed): then its own permission request or turn decides. Dimmed keys still respond
+  to presses.
 - **`pageCycle`**: which apps holding Page cycles through. `"all"` (the default) offers every
   supported app; `"running"` offers only the ones that are open (on macOS the list follows apps
   opening and quitting; on Windows it is checked once a minute). On a closed app (macOS), New opens
