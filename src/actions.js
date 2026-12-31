@@ -17,8 +17,8 @@
 
 // `linked`: the same thing for a `claude rc` session the keys are aimed at (aim.js), sent over the
 // link to that one session instead of typed into the app in front.
-// `not(d)`: why the key must not be typed now, if it must not: what it is for is in a chat that is
-// not on screen, or the chat on screen has a question open, which these keys are not for.
+// `not(d)`: why the key must not be typed now, if it must not: no chat is open, what it is for is in
+// a chat that is not on screen, or the chat on screen has a question open, which these keys are not for.
 const typed = (label, description, face, cmd, linked, not) => ({
   label, description, face,
   run(d, k) {
@@ -43,7 +43,9 @@ const anyInApp = (d, test) => [...d.store().all.values()].some(s => s.inApp && t
 // They reach the chat on screen, so only that one counts: any, while the app does not tell which it
 // is, and none while the pad is on its way to another.
 const arriving = d => !!(d.arriving && d.arriving());
-const here = (d, test) => !arriving(d) && anyInApp(d, s => s.onScreen !== false && test(s));
+// The app is closed: its log and its sessions still say what was open last.
+const closed = d => !!(d.appClosed && d.appClosed(d.provider().id, d.host()));
+const here = (d, test) => !arriving(d) && !closed(d) && anyInApp(d, s => s.onScreen !== false && test(s));
 const away = (d, test) => !here(d, test) && anyInApp(d, test);
 const hasCard = s => s.card;
 const hasQuestion = s => s.question;
@@ -59,8 +61,13 @@ function needsYou(d) {
 // Not a chat whose turn is over and that waits for your next message: that has no card to answer.
 const canAnswer = d => (d.assistantWaiting && d.assistantWaiting()) ?? here(d, hasCard);
 const ELSEWHERE = 'it is for a chat that is not on screen';
+// What Ship, Plan and Review need: some chat to type into. A chat the deck does not list will do.
+const NO_CHAT = 'no chat is open';
+const noChat = d => (closed(d) || (d.store().openChat === null && !arriving(d)) ? NO_CHAT : null);
+const hasChat = d => !!aimed(d) || !noChat(d);
 function noAnswer(d) {
   if ((d.assistantWaiting && d.assistantWaiting()) !== undefined || here(d, hasCard)) return null;
+  if (noChat(d)) return NO_CHAT;
   if (here(d, hasQuestion)) return 'the chat on screen has a question open, not a request';
   return away(d, s => s.card || s.question) ? ELSEWHERE : null;
 }
@@ -121,13 +128,13 @@ const ACTIONS = {
   },
   'composer.clear': typed('Clear', 'Clear the message box.', 'reject', p => p.actions.reject(true)),
   stop: {
-    ...typed('Stop', 'Stop the agent.', 'stop', p => p.actions.stop(), tell({ op: 'stop' }), d => away(d, works) && ELSEWHERE),
+    ...typed('Stop', 'Stop the agent.', 'stop', p => p.actions.stop(), tell({ op: 'stop' }), d => noChat(d) || (away(d, works) && ELSEWHERE)),
     available: d => (aimed(d) ? ['working', 'input'].includes(aimed(d).state) : here(d, works)),
   },
-  ship: typed('Ship', 'Type "push" and send it.', 'ship', p => p.actions.ship(), tell({ op: 'prompt', text: 'push' })),
+  ship: { ...typed('Ship', 'Type "push" and send it.', 'ship', p => p.actions.ship(), tell({ op: 'prompt', text: 'push' }), noChat), available: hasChat },
   // A session with no terminal has no /plan command, so an rc session is asked in words.
-  plan: typed('Plan', 'Type /plan and send it.', 'plan', p => p.actions.plan(false), tell({ op: 'prompt', text: 'Enter plan mode.' })),
-  'code-review': typed('Review', 'Type /code-review and send it.', 'plan', p => p.actions.plan(true), tell({ op: 'command', name: 'code-review' })),
+  plan: { ...typed('Plan', 'Type /plan and send it.', 'plan', p => p.actions.plan(false), tell({ op: 'prompt', text: 'Enter plan mode.' }), noChat), available: hasChat },
+  'code-review': { ...typed('Review', 'Type /code-review and send it.', 'plan', p => p.actions.plan(true), tell({ op: 'command', name: 'code-review' }), noChat), available: hasChat },
   'voice.toggle': {
     label: 'Voice', description: 'Tap to start dictation and tap again to send it, or hold to talk and let go to send.', face: 'voice',
     run: (d, k) => d.voice(k.index, false),
