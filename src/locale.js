@@ -82,7 +82,7 @@ function setSystem(s) { system = s; return apply(config).changed; }
 
 // ---------- what is in force ----------
 let config = {};
-let now = null; // { language, region, chosen: { language, region }, texts, formats }
+let now = null; // { language, region, chosen: { language, region }, formats }
 let pretended = null;
 
 function apply(cfg) {
@@ -100,7 +100,7 @@ function apply(cfg) {
   const [chosenRegion, region] = pick('region', v => countryLocale(v) || known(v), systemRegion(system.locale));
   const chosen = { language: chosenLanguage, region: chosenRegion };
   const changed = !now || JSON.stringify([now.language, now.region, now.chosen]) !== JSON.stringify([language, region, chosen]);
-  if (changed) now = { language, region, chosen, texts: TEXTS[language], formats: formatsOf(region) };
+  if (changed) now = { language, region, chosen, formats: formatsOf(region) };
   return { changed, problems };
 }
 
@@ -117,14 +117,21 @@ const number = n => now.formats.number.format(n);
 const date = d => now.formats.date.format(d);
 const time = d => now.formats.time.format(d);
 
-// A text in the language in force. `blanks` fills its {names}.
+// A text in the language in force. `blanks` fills its {names}. One missing there is shown in English,
+// and one missing in English too as its key: a gap in a file never stops the deck.
+const textIn = (language, key) => {
+  const v = Object.hasOwn(TEXTS[language], key) ? TEXTS[language][key] : '';
+  return typeof v === 'string' && v.trim() ? v : null;
+};
 function t(key, blanks = {}) {
   if (pretended) return pretended(key, blanks);
-  if (!Object.hasOwn(now.texts, key)) throw new Error(`no text "${key}" in src/lang/${now.language}.json`);
-  return now.texts[key].replace(/\{(\w+)\}/g, (_, name) => (typeof blanks[name] === 'number' ? number(blanks[name]) : String(blanks[name])));
+  const text = textIn(now.language, key) ?? textIn(FALLBACK, key);
+  if (text === null) return key;
+  return text.replace(/\{(\w+)\}/g, (_, name) => (typeof blanks[name] === 'number' ? number(blanks[name]) : String(blanks[name])));
 }
 
 // ---------- the menu bar's menus ----------
+const nameOf = language => textIn(language, 'name') ?? language;
 const SAMPLE = new Date(2026, 11, 31, 14, 30);
 const examples = new Map();
 function example(region) {
@@ -149,7 +156,7 @@ function menus() {
     return { value, title: value.includes('-') ? `${country(locale)} (${value})` : country(locale), example: example(locale) };
   }).sort((a, b) => a.title.localeCompare(b.title, now.language));
   return [
-    menu('language', t('menu.language'), { title: t('menu.system', { name: TEXTS[language].name }) }, Object.entries(TEXTS).map(([value, x]) => ({ value, title: x.name }))),
+    menu('language', t('menu.language'), { title: t('menu.system', { name: nameOf(language) }) }, Object.keys(TEXTS).map(value => ({ value, title: nameOf(value) }))),
     menu('region', t('menu.region'), { title: t('menu.system', { name: country(region) }), example: example(region) }, regions),
   ];
 }
@@ -173,6 +180,7 @@ const padTexts = () => ({
 apply({});
 
 module.exports = {
+  TEXTS,
   t, number, date, time, apply, menus, menuTexts, padTexts, offers, REGIONS, firstLanguage, setSystem, readSystem, rereadSystem,
   language: () => now.language, region: () => now.region,
   // For the tests: every text from this function instead, until null.

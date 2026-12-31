@@ -110,7 +110,27 @@ test('every text the code asks for is there, and every text there is asked for',
   // Names put together in the code: t(`state.${...}`).
   const built = [...code.matchAll(/`([a-z]+\.)\$\{/g)].map(m => m[1]);
   for (const k of Object.keys(files.en)) assert.ok(k === 'name' || code.includes(`'${k}'`) || built.some(p => k.startsWith(p)), `nothing uses ${k}`);
-  assert.throws(() => L.t('no.such.text'), /no\.such\.text/);
+});
+
+test('a text missing in the language is shown in English, and one missing there too as its key', t => {
+  const own = { it: { ...L.TEXTS.it }, en: { ...L.TEXTS.en } };
+  t.after(() => { for (const l of ['it', 'en']) Object.assign(L.TEXTS[l], own[l]); });
+  use({ language: 'it', region: 'IT' });
+  for (const none of [undefined, '', '  ', null, 7]) {
+    L.TEXTS.it['widget.more'] = none;
+    assert.equal(L.t('widget.more', { n: 1234 }), '1.234 more', String(none)); // still with the region's numbers
+  }
+  delete L.TEXTS.it['widget.more'];
+  assert.equal(L.t('widget.more', { n: 2 }), '2 more');
+  delete L.TEXTS.en['widget.more'];
+  assert.equal(L.t('widget.more', { n: 2 }), 'widget.more');
+  assert.equal(L.t('no.such.text'), 'no.such.text');
+  assert.equal(L.t('toString'), 'toString');
+  use({ language: 'en' });
+  assert.equal(L.t('widget.more', { n: 2 }), 'widget.more');
+  // A language file without its own name is listed by its code.
+  delete L.TEXTS.it.name;
+  assert.ok(L.menus()[0].items.some(i => i.value === 'it' && i.title === 'it'));
 });
 
 test('the menus: system first, the choice ticked, an example beside each region', () => {
