@@ -4,8 +4,10 @@
 // keys stay where they are if they mean something to an assistant (REMAP below).
 //
 // An app offers it by having `assistant: { name, url, threads(config) }` in its provider. url opens
-// the chat with the assistant itself, if there is a link to it. threads()
-// returns null when there is no source, else a list of
+// the chat with the assistant itself, if there is a link to it.
+// `available(config)`, if it has one, returns false when it is sure you have none (not set up, or not
+// in your plan); anything else counts as yes, and opening it is then up to the app. threads()
+// returns null when there is no source, and then the key opens the assistant itself; else a list of
 //   { id, title, state, since, url }
 // state: working, done, input (needs you) or error; since: ms; url: what a press opens, if any;
 // and `sample: true` on made-up ones. Nothing here knows which app it is.
@@ -32,6 +34,10 @@ function areaOf(controls, opener = null) {
   const turned = C.PRESSABLE.some(k => !keys.includes(k) && has(k, b => GESTURES.some(g => b[g] === 'page.toggle' || b[g] === 'page.prev')));
   return { back, rest, turn: turned ? null : rest[rest.length - 1] };
 }
+
+// The assistant an app offers now, or null. Not being able to tell is not a no: the app then shows
+// its own way to set one up.
+const offered = (assistant, config) => (assistant && (!assistant.available || assistant.available(config) !== false) ? assistant : null);
 
 // Emoji have no glyph in the deck's font and would draw as boxes.
 const clean = s => String(s || '').replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\u{1F1E6}-\u{1F1FF}\u200d\ufe0f\u20e3]/gu, '').replace(/\s+/g, ' ').trim();
@@ -94,7 +100,7 @@ function createAssistantPage({ changed = () => {} } = {}) {
 
   const count = state => (list || []).filter(t => t.state === state).length;
   const summary = () => ({
-    name, ready: !!list, sample: !!list && list.some(t => t.sample),
+    name, ready: !!(list || url), known: !!list, sample: !!list && list.some(t => t.sample),
     waiting: count('input'), failed: count('error'), working: count('working'),
   });
 
@@ -123,6 +129,8 @@ function createAssistantPage({ changed = () => {} } = {}) {
     const turn = step => { page = (page + step + pages()) % pages(); d.repaintAll(); d.ok(k.index); };
     switch (action) {
       case OPEN:
+        // Nothing to list: straight to the assistant itself.
+        if (!list && url) { d.openUrl(url); d.ok(k.index); return true; }
         if (!list) { d.log('assistant: nothing to show in this app'); d.alert(k.index); return true; }
         // Already open: only the Project key gets here, coming back to the assistant.
         if (open) { away = false; changed(); d.repaintAll(); return true; }
@@ -179,4 +187,4 @@ function sampleThreads(now = Date.now()) {
   ].map(([state, title, ago], i) => ({ id: `sample-${i + 1}`, state, title, since: now - ago * min, sample: true }));
 }
 
-module.exports = { createAssistantPage, sampleThreads, OPEN };
+module.exports = { createAssistantPage, offered, sampleThreads, OPEN };

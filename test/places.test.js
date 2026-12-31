@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { ACTIONS, needsYou, available } = require('../src/actions');
 const { createAssistantPage, OPEN } = require('../src/assistant-page');
-const { resolve } = require('../src/layout');
+const { resolve, assistantControls } = require('../src/layout');
 
 const K1 = { id: 'key1', index: 0 };
 const ENV = { id: 'key12', index: 11 };
@@ -16,7 +16,8 @@ const DOT = [
 ];
 
 function setup({ peek = false, projects = ['web', 'api'], threads = DOT, opener = true, sessions = [] } = {}) {
-  const layout = resolve(opener ? { layout: { controls: { key1: { single: OPEN } } } } : {});
+  const resolved = resolve(opener ? {} : { layout: { controls: { key1: { single: 'slot.jump', slot: 1 } } } });
+  const layout = { ...resolved, controls: assistantControls(resolved) };
   const page = createAssistantPage();
   page.update({ name: 'Dot', url: 'x:dot', threads: () => threads }, {}, layout.controls);
   const calls = [];

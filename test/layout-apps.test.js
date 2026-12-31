@@ -1,7 +1,7 @@
 // A layout per app: what one app changes over the common layout, and that nothing leaks between them.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { resolve, forApp, APPS, DEFAULT } = require('../src/layout');
+const { resolve, forApp, reachWith, APPS, DEFAULT } = require('../src/layout');
 const { listProviders } = require('../src/providers');
 const E = require('../src/editor-files');
 
@@ -18,14 +18,15 @@ test('without "apps", every app uses the common layout', () => {
   for (const a of APPS) assert.equal(forApp(r, a), r);
 });
 
-test('the Dot on key1 in Codex only: five session keys there, six elsewhere', () => {
-  const r = layout({ apps: { codex: { controls: { key1: DOT } } } });
-  assert.deepEqual(r.problems, []);
+test('the assistant on key2 in Codex only: key1 is a plain session key there', () => {
+  const r = layout({ apps: { codex: { controls: { key2: DOT } } } });
+  assert.deepEqual(r.problems, [], 'moving it off the default key is no mistake');
   const codex = forApp(r, 'codex');
-  assert.deepEqual(codex.controls.key1, { face: 'assistant', single: 'assistant.open' });
-  assert.equal(codex.slotsPerPage, 5);
-  assert.equal(codex.reach.length, 10);
-  assert.equal(codex.controls.key2.slot, 1, 'the sessions close up');
+  assert.equal(codex.assistant, 'key2');
+  assert.deepEqual(codex.controls.key1, { face: 'slot', slot: 1, single: 'slot.jump', long: 'slot.hide' });
+  assert.equal(codex.controls.key2.slot, 2);
+  assert.equal(codex.slotsPerPage, 6);
+  assert.deepEqual(reachWith(codex, true), [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   const claude = forApp(r, 'claude');
   assert.equal(claude.slotsPerPage, 6);
   assert.deepEqual(claude.controls, resolve({}).controls);
@@ -104,8 +105,8 @@ test('a saved change to one app\'s part alone repaints', () => {
   let paints = 0;
   const w = createLayoutWatch({ file: '/x/config.json', loadConfig: () => cfg, configError: () => null, resolve, repaint: () => { paints++; } });
   w.check();
-  cfg = { layout: { apps: { codex: { controls: { key1: DOT } } } } };
+  cfg = { layout: { apps: { codex: { controls: { key2: DOT } } } } };
   assert.equal(w.check(), true);
   assert.equal(paints, 1);
-  assert.equal(forApp(w.current(), 'codex').slotsPerPage, 5);
+  assert.equal(forApp(w.current(), 'codex').assistant, 'key2');
 });

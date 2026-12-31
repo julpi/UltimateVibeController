@@ -9,11 +9,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const R = require('../src/render');
 const C = require('../src/controls');
-const { resolve, forApp, LIVE_FACES } = require('../src/layout');
+const { resolve, forApp, assistantControls, reachWith, LIVE_FACES } = require('../src/layout');
 const { createPictures } = require('../src/pictures');
 const { loadConfig, DECK_DIR } = require('../src/store');
 const ALL = resolve(loadConfig());
-const { createAssistantPage, sampleThreads } = require('../src/assistant-page');
+const { createAssistantPage, offered, sampleThreads } = require('../src/assistant-page');
 for (const p of ALL.problems) console.log(`layout: ${p}`);
 const { Store, snapshot } = require('../src/store');
 const { getProvider } = require('../src/providers');
@@ -25,13 +25,16 @@ const providerId = provIdx !== -1 && process.argv[provIdx + 1]
   : (process.argv.includes('--codex') ? 'codex'
     : (process.argv.includes('--antigravity') || process.argv.includes('--agy') ? 'antigravity' : 'claude'));
 const prov = getProvider(providerId);
-const LAYOUT = forApp(ALL, prov.id);
+const OWN = forApp(ALL, prov.id);
+const assistant = offered(prov.assistant, loadConfig());
+// The first page, where the assistant has its key.
+const LAYOUT = { ...OWN, reach: reachWith(OWN, !!assistant), controls: assistant ? assistantControls(OWN) : OWN.controls };
 const pictures = createPictures({ dir: DECK_DIR, log: m => console.log(m) });
 pictures.use(LAYOUT.controls);
 pictures.stop();
 // --assistant: the page of the assistant's subthreads, open (made-up ones with --demo).
 const assistantPage = createAssistantPage();
-assistantPage.update(demo && prov.assistant ? { ...prov.assistant, threads: () => sampleThreads() } : prov.assistant, loadConfig(), LAYOUT.controls);
+assistantPage.update(demo && assistant ? { ...assistant, threads: () => sampleThreads() } : assistant, loadConfig(), LAYOUT.controls);
 if (process.argv.includes('--assistant')) assistantPage.perform({ log: console.log, alert() {}, repaintAll() {} }, 'assistant.open', {});
 
 const KEY_PX = 112;

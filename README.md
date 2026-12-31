@@ -53,7 +53,7 @@ The same, with each app's keystrokes (regenerate the picture with `node tools/ch
 
 | Key | Tap | Hold |
 |---|---|---|
-| **Slots 1-6** | Jump to that session (`claude://`, `codex://`, or Antigravity `Ctrl+K`) | Hide it until it does something new |
+| **Slots 1-6** (in Codex, key 1 on the first page is your Dot) | Jump to that session (`claude://`, `codex://`, or Antigravity `Ctrl+K`) | Hide it until it does something new |
 | **New** | New session in the current project's folder | |
 | **Approve** | Approve the open card (Claude: `Ctrl+Enter`, Codex: `Enter`, Antigravity: `Alt+Enter`) | |
 | **Reject** | Deny it (Claude/Codex: `Esc`, Antigravity: `Alt+Shift+Backspace`) | Clear the message box |
@@ -401,19 +401,29 @@ The deck picks up a saved change at once; no restart.
   normal face.
 - **`apps`**: what differs in one app. The deck uses it while it is on that app (`claude`, `codex`
   or `antigravity`), over the layout above; each control listed replaces that control as a whole,
-  and `pages` can differ too. Here `key1` is your Dot in Codex and stays a session key elsewhere:
+  and `pages` can differ too. Here Codex gets a Ship key
+  where the others have Plan:
 
   ```json
   "layout": {
     "version": 1,
-    "apps": { "codex": { "controls": { "key1": { "single": "assistant.open" } } } }
+    "apps": { "codex": { "controls": { "key14": { "single": "ship" } } } }
   }
   ```
 
   An app that is misspelled or cannot be read is ignored and named in `deck.log`; that app keeps
   the common layout.
-- **`assistant.open`** on a key shows how your
-  assistant's subthreads are doing: in Codex, your Dot's. Pressing it turns the
+- **`assistant.open`**, "Assistant or session", as a key's `single`: the key of your assistant, on
+  `key1` by default. It is one setting for every app. On the first page, in an app that has an
+  assistant (Codex: your Dot), the key is the assistant's. On the other pages, and in an app without
+  one, it is an ordinary session key: `slot` says which session (left out, the first number no other
+  key has) and `long` is Hide unless you give another. There is one such key: the first in key order,
+  and one you set wins over the default. Any further one is a session key. To have no assistant key,
+  make it a plain session key: `"key1": { "single": "slot.jump", "long": "slot.hide", "slot": 1 }`,
+  at the top or for one app under `apps`.
+  The deck cannot tell whether you have set your Dot up, so in Codex the key is always there: without
+  one, ChatGPT opens on its own page for Dots.
+- **The assistant's page**: the key shows how its subthreads are doing, and pressing it turns the
   session keys into their page: the same key is Back, each session key is one subthread, those
   that need you first, and Page turns their pages. The other keys keep
   their place, but only the ones that mean something to an assistant work: New becomes Chat, which
@@ -426,9 +436,9 @@ The deck picks up a saved change at once; no restart.
   leaves the page itself and the keys show that place's sessions. On all, Needs
   you counts the subthreads with your sessions. A layout with no Page control turns the page with its last session key, and
   one with fewer than three such keys, counting the assistant's own, uses the whole grid but for Project. It closes by itself when the deck changes app.
-  **There is no real data behind it yet**: set `"assistantSample": true` next to `layout` to try it
-  in Codex with made-up subthreads, marked SAMPLE. Without that, and in the other apps, the key
-  is dim and does nothing. Put it under `apps`, `codex`, so it takes a session key only there.
+  **There is no real data behind the page yet**, so for now the key opens the Dot's own chat. Set
+  `"assistantSample": true` next to `layout` to try the page in Codex with made-up subthreads, marked
+  SAMPLE.
 - **`null`** for a control leaves it dark and doing nothing.
 - **Mistakes never stop the deck**: a control with an unknown action or face, or a missing slot
   number, is turned off and named in `deck.log`; the rest of the layout applies. When `config.json`
@@ -462,7 +472,7 @@ The old names from the `gestures` setting, such as `model` or `page`, still work
 | `project.all` | Back to every project. | project |
 | `page.toggle` | Next page of sessions; after the last one, back to the first. | page |
 | `page.prev` | Previous page of sessions; before the first one, the last. | page |
-| `assistant.open` | Open the page of your assistant's subthreads (Codex: your Dot); its key is then Back. | assistant |
+| `assistant.open` | On a key's single press: your assistant on the first page (Codex: your Dot), and an ordinary session key on the others and in apps without one. Opens the page of its subthreads, or the assistant itself when they are not known. | assistant |
 | `app.cycle` | Which app and PC the deck drives: auto (the app in front), each app, each remote PC. | page |
 | `effort.down` | One reasoning level down; applied once the knob rests. | effort |
 | `effort.up` | One reasoning level up; applied once the knob rests. | effort |

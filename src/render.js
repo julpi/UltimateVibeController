@@ -594,7 +594,7 @@ function assistantFace(s) {
     inner += `<circle cx="114" cy="34" r="20" fill="${c}"/><text x="114" y="42" text-anchor="middle" font-size="${s.waiting + s.failed > 9 ? 19 : 23}" font-weight="700" fill="#111">${s.waiting + s.failed > 99 ? '99+' : s.waiting + s.failed}</text>`;
   }
   inner += `<text x="14" y="88" font-size="${(s.name || '').length > 7 ? 20 : 28}" font-weight="700" fill="${s.ready ? '#fff' : '#6f7380'}">${esc((s.name || 'Assistant').slice(0, 11))}</text>`;
-  const status = !s.ready ? 'not here' : s.waiting ? 'needs you' : s.failed ? 'failed' : s.working ? 'working' : 'all quiet';
+  const status = !s.ready ? 'not here' : s.waiting ? 'needs you' : s.failed ? 'failed' : s.working ? 'working' : s.known === false ? 'open chat' : 'all quiet';
   inner += `<text x="14" y="110" font-size="16" font-weight="600" fill="${lit ? c : '#8b8f99'}">${status}</text>`;
   const foot = s.sample ? 'SAMPLE' : s.working ? `${s.working} active` : '';
   if (foot) inner += `<text x="14" y="131" font-size="14" font-weight="600" fill="#9ea2ad">${foot}</text>`;
