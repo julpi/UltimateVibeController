@@ -347,7 +347,8 @@ changing a setting.
   opacity, from 0 to 1 (try `0.6`); 0 or unset turns it off. They follow what
   the keys act on, and change with it, whether you move on the pad or in the app:
   - Approve and Reject light while the chat on screen in the Claude app has an open card (a
-    permission, a plan or a question), and Stop while that chat is working. A card in another chat
+    permission or a plan), and Stop while that chat is working. A question with choices lights only
+    Needs you: you answer it in the app. A card in another chat
     lights Needs you, not them: go to it with Needs you or its session key. A chat that ended its
     turn and waits for your reply lights only Needs you.
   - Once the keys drive a `claude rc` session (you tapped it, Needs you took you there, or it is the
@@ -358,7 +359,8 @@ changing a setting.
   Which chat is on screen comes from the Claude app's log (`main.log`). When that does not tell, and
   in the other apps, a card in any chat of the app counts.
   Dimmed keys still respond to presses, except that Approve, Reject and Stop send nothing while what
-  they are for is in a chat that is not on screen.
+  they are for is in a chat that is not on screen, nor Approve and Reject while the chat on screen
+  only has a question open.
 - **`pageCycle`**: which apps holding Page cycles through. `"all"` (the default) offers every
   supported app; `"running"` offers only the ones that are open (on macOS the list follows apps
   opening and quitting; on Windows it is checked once a minute). On a closed app (macOS), New opens

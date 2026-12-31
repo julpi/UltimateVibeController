@@ -39,8 +39,8 @@ test('a turn that ended waiting for your reply lights Needs you, not Approve and
   }
 });
 
-test('an open card in the app lights Approve and Reject: permission, plan or question', () => {
-  for (const detail of ['Allow Bash?', 'ExitPlanMode', 'AskUserQuestion']) {
+test('an open card in the app lights Approve and Reject: permission or plan', () => {
+  for (const detail of ['Allow Bash?', 'ExitPlanMode', 'Allow ExitPlanMode?']) {
     const h = hook({ state: 'input', detail });
     assert.deepEqual(lit({ records: [record(summary('blocked'))], hooks: [h] }), { approve: true, stop: false, next: true }, detail);
     assert.deepEqual(lit({ hooks: [h] }), { approve: true, stop: false, next: true }, `${detail}, no record yet`);
@@ -80,4 +80,29 @@ test('a card the app itself reports is open though a hook said the session works
   const rec = record({ rolloutState: 'input', rolloutAt: at });
   assert.equal(lit({ records: [rec], hooks: [hook({ state: 'working', at: at - 1000 })] }).approve, true);
   assert.equal(lit({ records: [rec], hooks: [hook({ state: 'working', at: at + 4000 })] }).approve, false, 'answered since');
+});
+
+test('a question with choices has nothing to approve: it lights only Needs you', () => {
+  const asks = [{ tool: 'AskUserQuestion', agent: '', call: '' }];
+  for (const detail of ['AskUserQuestion', 'Allow AskUserQuestion?', 'Claude needs your permission to use AskUserQuestion']) {
+    for (const more of [{}, { asks }]) {
+      const h = hook({ state: 'input', detail, ...more });
+      const want = { approve: false, stop: false, next: true };
+      assert.deepEqual(lit({ records: [record()], hooks: [h] }), want, detail);
+      assert.deepEqual(lit({ hooks: [h] }), want, `${detail}, no record yet`);
+    }
+  }
+});
+
+test('a permission request beside a question lights them, whichever came last', () => {
+  const asks = [{ tool: 'AskUserQuestion', agent: '', call: '' }, { tool: 'Bash', agent: 'sub', call: 'x' }];
+  for (const detail of ['Allow AskUserQuestion?', 'Allow Bash?']) {
+    for (const list of [asks, [...asks].reverse()]) {
+      assert.equal(lit({ records: [record()], hooks: [hook({ state: 'input', detail, asks: list })] }).approve, true, detail);
+    }
+  }
+});
+
+test('a permission request that only mentions a question tool still lights them', () => {
+  assert.equal(lit({ hooks: [hook({ state: 'input', detail: 'Allow mcp__x__AskUserQuestion?' })] }).approve, true);
 });

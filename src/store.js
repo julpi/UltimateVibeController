@@ -86,13 +86,23 @@ const base = p => cleanPath(p).split(/[\\/]/).filter(Boolean).pop() || '';
 const sameProject = (root, name) => base(root).toLowerCase() === String(name || '').toLowerCase();
 
 // Decide the shown state of one session. `now` is the snapshot PC's clock.
-// `card`: a card is open in it (a permission, a plan, a question), which Approve and Reject answer.
-// A turn that ended with something for you to reply to is `input` as well, but has no card.
+// Whether all a session waits on is a question with choices. The hook lists what is open (`asks`);
+// one from before it did only has the tool in its text, worded by the hook or by Claude Code.
+const QUESTIONS = ['AskUserQuestion', 'request_user_input']; // Claude Code's, Codex's
+const QUESTION_TEXT = new RegExp(`(^|\\s)(${QUESTIONS.join('|')})\\??$`);
+const onlyAsks = hook => (Array.isArray(hook.asks) && hook.asks.length
+  ? hook.asks.every(a => QUESTIONS.includes(a.tool))
+  : QUESTION_TEXT.test(hook.detail || ''));
+
+// `card`: a card is open in it (a permission or a plan), which Approve and Reject answer. A question
+// with choices, or a turn that ended with something for you to reply to, is `input` as well, but
+// has nothing to approve. `question`: it waits on such a question and nothing else.
 function resolve(rec, hook, cfg, now) {
   let state = null;
   let since = 0;
   let detail = '';
   let card = false;
+  let question = false;
   const tm = rec ? rec.tm || 0 : 0;
   // Interrupted, or its card dismissed: none of the deck's hooks tells. A card's hook may end just after that.
   const cut = !!(rec && rec.interruptedAt) && (!hook || rec.interruptedAt > hook.at - (hook.state === 'input' ? 2000 : 0));
@@ -103,7 +113,8 @@ function resolve(rec, hook, cfg, now) {
   const asks = !!rec && rec.rolloutState === 'input' && (!hook || hook.at <= (rec.rolloutAt || tm) + 2000);
   if (hook && !(asks && hook.state === 'working') && (hook.state === 'working' || hook.state === 'input' || hook.state === 'error')) {
     state = hook.state; since = hook.at; detail = hook.detail || '';
-    card = state === 'input';
+    question = state === 'input' && onlyAsks(hook);
+    card = state === 'input' && !question;
     // Working with no hook event and no transcript write for 10 minutes is stale (interrupted, crashed, app closed).
     if (state === 'working' && !hook.busy && now - Math.max(hook.at, tm) > 10 * 60 * 1000) state = null;
   }
@@ -142,7 +153,7 @@ function resolve(rec, hook, cfg, now) {
       state = 'seen';
     }
   }
-  return { state: state || 'idle', since: since || now, detail, card };
+  return { state: state || 'idle', since: since || now, detail, card, question };
 }
 
 function slotsFile(name, providerId) {

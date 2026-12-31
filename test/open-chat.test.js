@@ -184,3 +184,40 @@ test('a chat you opened in the app is told from one the pad opened', () => {
   t = 11e3;
   assert.equal(a.mine('local_b'), false);
 });
+
+test('a press on Approve or Reject while the chat on screen only has a question types nothing', () => {
+  const q = { ...hook('local_a', 'input'), detail: 'Allow AskUserQuestion?' };
+  for (const openChat of ['local_a', undefined]) {
+    const k = deck({ ...both, hooks: [q], openChat });
+    assert.deepEqual(k.press('approve'), ['alert'], `${openChat}`);
+    assert.deepEqual(k.press('reject'), ['alert'], `${openChat}`);
+    assert.deepEqual(k.press('stop'), ['stop', 'ok'], 'Stop is as before');
+  }
+  // A permission request beside it is what the press is for.
+  const asks = [{ tool: 'AskUserQuestion' }, { tool: 'Bash' }];
+  assert.deepEqual(deck({ ...both, hooks: [{ ...q, asks }], openChat: 'local_a' }).press('approve'), ['approve', 'ok']);
+  // Nor may it land in the chat on screen while the question is in another.
+  for (const openChat of ['local_b', null]) {
+    assert.deepEqual(deck({ ...both, hooks: [q], openChat }).press('approve'), ['alert'], `${openChat} open`);
+    assert.deepEqual(deck({ ...both, hooks: [q], openChat }).press('reject'), ['alert'], `${openChat} open`);
+  }
+});
+
+test('on a claude rc session the keys still answer its question', () => {
+  const s = { key: 'rc_x', cliSessionId: 'x', state: 'input' };
+  const said = [];
+  const q = { ...hook('local_a', 'input'), detail: 'AskUserQuestion' };
+  const k = deck({ ...both, hooks: [q], openChat: 'local_a' }, { aimed: () => s, answer: (_, behavior) => said.push(behavior) });
+  assert.deepEqual(k.press('approve'), []);
+  assert.deepEqual(k.press('reject'), []);
+  assert.deepEqual(said, ['allow', 'deny']);
+});
+
+test('a question of the Codex app is not a request either', () => {
+  for (const detail of ['request_user_input', 'Allow request_user_input?']) {
+    const k = deck({ records: [record({ id: 'c1' })], hooks: [{ key: 'c1', agent: 'codex', cwd: '/w/p', at: now - 1000, state: 'input', detail }] });
+    assert.equal(k.on('approve'), false, detail);
+    assert.equal(k.on('next'), true, detail);
+    assert.deepEqual(k.press('approve'), ['alert'], detail);
+  }
+});
