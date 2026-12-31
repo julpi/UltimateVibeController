@@ -1,0 +1,179 @@
+// The deck's end of the line to `claude rc` sessions (the deck-link plugin, plugin/hooks/link.mjs).
+// Each session keeps one connection open for commands; each permission request opens its own and
+// waits on it. A Unix socket only this user can open: nothing listens on the network.
+const fs = require('node:fs');
+const net = require('node:net');
+const path = require('node:path');
+
+// A press must follow what the key showed: a request (or a session) that reached the keys less
+// than this long ago is not acted on.
+const SETTLE_MS = 500;
+
+function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
+  const file = path.join(dir, 'link.sock');
+  const sessions = new Map(); // session id -> its command connection
+  const asks = [];            // waiting requests, oldest first: { session, tool, summary, at, sock }
+  const waiting = new Map();  // command id -> callback(ok, message)
+  const models = new Map();   // session id -> the model it last said it uses
+  // session id -> { level, was }: effort set from here. Claude Code only tells its hooks the effort,
+  // at the next turn, so this stands until what they recorded is no longer `was`.
+  const efforts = new Map();
+  const states = new Map();   // session id -> { n, status }: what the session last said it is doing
+  let seq = 0;
+  let server = null;
+
+  const say = (sock, m) => { try { sock.write(JSON.stringify(m) + '\n'); return true; } catch { return false; } };
+
+  // The request is over (answered here, on the phone, or the turn stopped): unless another one
+  // waits, the session is at work again. Its state file said "input" and nothing else would
+  // correct it until the tool finishes, which can take minutes.
+  function settle(session) {
+    if (asks.some(a => a.session === session)) return;
+    correct(session, st => st.state === 'input' && st.event === 'PermissionRequest', 'working');
+  }
+
+  function correct(session, wrong, state) {
+    const f = path.join(dir, 'state', `rc_${session}.json`);
+    try {
+      const st = JSON.parse(fs.readFileSync(f, 'utf8'));
+      if (!wrong(st)) return;
+      fs.writeFileSync(`${f}.deck.tmp`, JSON.stringify({ ...st, state, detail: '', at: now() }));
+      fs.renameSync(`${f}.deck.tmp`, f);
+    } catch {}
+  }
+
+  // A stopped turn runs no Stop hook, so its state file would say "working" for good. Checked a
+  // moment after the session went idle, when the hooks of a turn that ended normally have run.
+  function idled(session) {
+    setTimeout(() => {
+      if ((states.get(session) || {}).status !== 'idle') return;
+      correct(session, st => st.state === 'working' || st.state === 'input', 'idle');
+      onChange();
+    }, 1000).unref();
+  }
+
+  function message(sock, m) {
+    if (m.type === 'session' && m.session) {
+      sock.session = m.session;
+      sessions.set(m.session, sock);
+      say(sock, { op: 'hello' });
+      log(`link: session ${m.session} connected`);
+    } else if (m.type === 'permission' && m.session) {
+      sock.ask = { session: m.session, tool: String(m.tool || 'tool'), summary: String(m.summary || ''), at: now(), sock };
+      asks.push(sock.ask);
+      log(`link: ${m.session} asks to use ${sock.ask.tool}`);
+    } else if (m.type === 'ack') {
+      const cb = waiting.get(m.id);
+      waiting.delete(m.id);
+      if (m.session && m.model) models.set(m.session, m.model);
+      if (cb) cb(!!m.ok, m.error || m.text || '');
+      return;
+    } else if (m.type === 'state' && m.session) {
+      const was = states.get(m.session) || { n: 0, status: '' };
+      if (!(m.n > was.n)) return;
+      states.set(m.session, { n: m.n, status: m.status });
+      if (m.model) models.set(m.session, m.model);
+      // It waited on someone and no longer does: whatever the keys still offer was answered elsewhere.
+      if (m.status === 'idle' || (m.status === 'busy' && was.status === 'waiting')) {
+        for (const a of asksOf(m.session)) a.sock.destroy();
+      }
+      if (m.status === 'idle') idled(m.session);
+    } else return;
+    onChange();
+  }
+
+  function gone(sock) {
+    if (sock.session && sessions.get(sock.session) === sock) {
+      sessions.delete(sock.session);
+      models.delete(sock.session);
+      efforts.delete(sock.session);
+      states.delete(sock.session);
+      log(`link: session ${sock.session} disconnected`);
+      onChange();
+    }
+    const i = asks.indexOf(sock.ask);
+    if (i !== -1) {
+      asks.splice(i, 1);
+      settle(sock.ask.session);
+      onChange();
+    }
+  }
+
+  function start() {
+    fs.mkdirSync(dir, { recursive: true });
+    try { fs.unlinkSync(file); } catch {} // left by a deck that was killed; only one deck runs at a time
+    server = net.createServer(sock => {
+      let buf = '';
+      sock.setEncoding('utf8');
+      sock.on('error', () => {});
+      sock.on('close', () => gone(sock));
+      sock.on('data', d => {
+        buf += d;
+        let i;
+        while ((i = buf.indexOf('\n')) !== -1) {
+          const line = buf.slice(0, i);
+          buf = buf.slice(i + 1);
+          let m = null;
+          try { m = JSON.parse(line); } catch {}
+          if (m) message(sock, m);
+        }
+        if (buf.length > 65536) sock.destroy();
+      });
+    });
+    server.on('error', e => log(`link: ${e.message}`));
+    const mask = process.umask(0o177);
+    return new Promise(done => server.listen(file, () => done())).finally(() => process.umask(mask));
+  }
+
+  function stop() {
+    if (!server) return;
+    server.close();
+    for (const s of sessions.values()) s.destroy();
+    for (const a of [...asks]) a.sock.destroy();
+    try { fs.unlinkSync(file); } catch {}
+  }
+
+  // Sends one command; `done(ok, message)` once the session has carried it out. Slash commands
+  // wait there until the running turn ends, so there is no short limit.
+  function send(session, cmd, done = () => {}) {
+    const sock = sessions.get(session);
+    const id = `c${process.pid}-${++seq}`;
+    if (!sock || !say(sock, { id, ...cmd })) { done(false, 'not connected'); return false; }
+    waiting.set(id, done);
+    return true;
+  }
+
+  const asksOf = session => asks.filter(a => a.session === session);
+
+  // Answers the request the keys show for this session (its oldest). `shownSince`: when the keys
+  // turned to this session.
+  function answer(session, behavior, shownSince = 0) {
+    const a = asksOf(session)[0];
+    if (!a) return 'nothing to answer';
+    if (now() - Math.max(a.at, a.shownAt || 0, shownSince) < SETTLE_MS) return 'the request only just appeared';
+    asks.splice(asks.indexOf(a), 1);
+    say(a.sock, { behavior });
+    const next = asksOf(session)[0];
+    if (next) next.shownAt = now();
+    settle(session);
+    onChange();
+    return null;
+  }
+
+  return {
+    start, stop, send, answer, asksOf, file,
+    status: session => (states.get(session) || {}).status || '',
+    connected: session => sessions.has(session),
+    ids: () => [...sessions.keys()],
+    setEffort: (session, level, was) => efforts.set(session, { level, was: was || '' }),
+    // A session as the store has it, with the model and effort it really runs with now.
+    current(s) {
+      const id = s.cliSessionId;
+      const e = efforts.get(id);
+      if (e && e.was !== (s.effort || '')) efforts.delete(id);
+      return { ...s, model: models.get(id) || s.model, effort: efforts.has(id) ? efforts.get(id).level : s.effort };
+    },
+  };
+}
+
+module.exports = { createLink, SETTLE_MS };

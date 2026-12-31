@@ -94,7 +94,7 @@ function resolve(rec, hook, cfg, now) {
   if (hook && (hook.state === 'working' || hook.state === 'input' || hook.state === 'error')) {
     state = hook.state; since = hook.at; detail = hook.detail || '';
     // Working with no hook event and no transcript write for 10 minutes is stale (interrupted, crashed, app closed).
-    if (state === 'working' && now - Math.max(hook.at, tm) > 10 * 60 * 1000) state = null;
+    if (state === 'working' && !hook.busy && now - Math.max(hook.at, tm) > 10 * 60 * 1000) state = null;
   }
   if (!state && rec) {
     const hookAt = hook ? hook.at : 0;
@@ -256,13 +256,13 @@ class Store {
     // CLI sessions (terminal) and desktop sessions whose record we have not seen yet.
     if (!snap.desktopOnly) {
       for (const [key, h] of hooks) {
-        if (all.has(key) || byId.has(key) || h.state === 'ended' || h.at < since) continue;
+        if (all.has(key) || byId.has(key) || h.state === 'ended' || (h.at < since && !h.live)) continue; // live: still running, however quiet
         if (h.cliSessionId && (byCli.has(h.cliSessionId) || byId.has(h.cliSessionId))) continue;
         const res = resolve(null, h, this.cfg, now);
         const root = projectRoot(h.cwd);
         all.set(key, {
-          key, hostId: h.hostSessionId || '', title: h.firstPrompt || base(h.cwd) || 'CLI session',
-          project: base(root), root, effort: '', model: h.model || '', lastActivity: h.at, lastFocusedAt: 0, ...res,
+          key, linked: !!h.linked, cliSessionId: h.cliSessionId || '', hostId: h.hostSessionId || '', title: h.title || h.firstPrompt || base(h.cwd) || 'CLI session',
+          project: base(root), root, effort: h.effort || '', model: h.model || '', lastActivity: h.at, lastFocusedAt: 0, ...res,
         });
       }
     }

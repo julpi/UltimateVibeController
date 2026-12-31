@@ -161,7 +161,39 @@ Accessibility too.
 
 The deck keeps its config and log in `~/Library/Application Support/ClaudeDeck/`.
 
-### Menu bar
+### Remote Control sessions (`claude rc`), macOS
+
+Sessions that `claude rc` starts have no window to type into, so the deck reaches them through a
+Claude Code plugin in this repo, [`plugin/`](plugin): commands go straight to one session, with
+Claude Desktop open or closed. Install it for one project folder:
+
+```bash
+claude plugin marketplace add /path/to/UltimateVibeController --scope local
+claude plugin install deck-link@vibe-controller --scope local
+```
+
+or leave out `--scope local` to have it in every folder. It does nothing in other kinds of session.
+
+Every running `claude rc` session is on the deck, with or without the plugin, for as long as it
+runs. The plugin loads when a session starts, so one that was already running, or that runs in a
+folder without the plugin, has an outlined **RC** tag: you see whether it works, waits or is idle,
+but its keys only flash an alert. Restart `claude rc` to drive it.
+
+- An rc session takes a slot like any other, with an **RC** tag. Tap it and the action keys drive
+  it: the tag and a ring turn white. Tap a desktop session, or bring the Claude app to the front, to
+  go back. With Claude Desktop closed, a single rc session is picked for you; with several, tap one.
+- **Approve** and **Reject** show the tool, what it wants to do, and the session. They answer
+  that one request, and you can still answer it on the phone instead: the first answer counts. Long
+  commands are cut on the key; the phone shows them whole. Questions and plans only show as
+  "needs you": answer those on the phone.
+- **Stop**, **Model**, **Effort** and **Ship** work as usual. **Plan** asks in words, because
+  these sessions have no `/plan`. Model and effort changes last for that session, and wait for the
+  running turn to end. **Voice** is not available, and **New** still opens a desktop session.
+
+`tools/trial.sh start` runs the deck from this checkout instead of the installed one, `stop` goes
+back; so does logging out.
+
+## Menu bar
 
 While the deck runs, a small pad icon sits in the menu bar. Its menu has:
 
@@ -501,6 +533,10 @@ the notes below, this one is nasty.
 
 **Keys are blank.** Check `%LOCALAPPDATA%\ClaudeDeck\deck.log`. If the pad wasn't found,
 replug it and make sure nothing else has it open (the vendor app included).
+
+**A `claude rc` session is on the pad but its keys do nothing.** The `deck-link` plugin is loaded
+when a session starts, so start a new one after installing it. `deck.log` says
+`link: session … connected` for each session that can be driven.
 
 **Slots are empty.** For Claude, check `~/.claude/settings.json` mentions `claude-deck-hook`.
 For Codex, run `.\install.ps1 -InstallCodexHook`. For Antigravity, run

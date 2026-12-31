@@ -123,12 +123,54 @@ function hookStates() {
   return [...byKey.values()];
 }
 
+// `claude rc` sessions. Claude Code keeps a small file per running process, with the session's name
+// and what it is doing. That file says which rc sessions run; the state files of the deck-link
+// plugin add detail. So a session that started before the plugin was installed, or in a folder
+// without it, is on the deck too, though its keys cannot drive it.
+const SESSIONS_DIR = path.join(CLAUDE_HOME, 'sessions');
+const LIVE_STATES = { busy: 'working', waiting: 'input' };
+// "[m4-max] Fix the login page": the host says nothing on a deck that shows only this Mac.
+const liveTitle = live => String(live.name || '').replace(/^\[[^\]]*\]\s*/, '');
+// Remote Control's own sessions: not Claude Desktop's (they have a host session), not a terminal
+// session with remote control on (`cli`), not a script's `claude -p` (no bridge).
+const isRc = j => !!(j && j.pid && j.sessionId && j.bridgeSessionId && !j.hostSessionId && j.entrypoint === 'sdk-cli');
+function running(pid) {
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
+}
+function liveRc() {
+  let files = [];
+  try { files = fs.readdirSync(SESSIONS_DIR); } catch { return new Map(); }
+  const list = files.filter(f => /^\d+\.json$/.test(f)).map(f => readJson(path.join(SESSIONS_DIR, f)));
+  return new Map(list.filter(j => isRc(j) && running(j.pid)).map(j => [j.sessionId, j]));
+}
+function withLive(hooks, live) {
+  const out = [];
+  const known = new Set();
+  for (const h of hooks) {
+    if (!h.linked) { out.push(h); continue; }
+    const l = live.get(h.cliSessionId);
+    if (!l) { out.push(h.pid && !running(h.pid) ? { ...h, state: 'ended' } : h); continue; }
+    if (h.at < l.startedAt) continue; // from an earlier run of this session
+    known.add(h.cliSessionId);
+    out.push({ ...h, title: liveTitle(l), busy: l.status === 'busy', live: true });
+  }
+  for (const [id, l] of live) {
+    if (known.has(id)) continue;
+    out.push({
+      agent: 'claude', key: `rc_${id}`, linked: true, live: true, hostSessionId: '', cliSessionId: id, pid: l.pid,
+      cwd: l.cwd || '', title: liveTitle(l), state: LIVE_STATES[l.status] || 'idle', busy: l.status === 'busy',
+      at: l.statusUpdatedAt || l.startedAt || 0,
+    });
+  }
+  return out;
+}
+
 function snapshot(cfg = loadConfig()) {
   const now = Date.now();
   const since = now - Math.max(cfg.windowHours * 3600 * 1000, cfg.projectDays * DAY);
   const records = desktopRecords(since).map(r => (now - r.lastActivityAt < cfg.windowHours * 3600 * 1000 + DAY
     ? { ...r, tm: transcriptMtime(r.cwd, r.cliSessionId) } : r));
-  return { now, host: process.env.COMPUTERNAME || os.hostname(), provider: 'claude', records, hooks: hookStates() };
+  return { now, host: process.env.COMPUTERNAME || os.hostname(), provider: 'claude', records, hooks: withLive(hookStates(), liveRc()) };
 }
 
 // Where this PC keeps things, for troubleshooting a remote PC without file access. Paths and counts only.
