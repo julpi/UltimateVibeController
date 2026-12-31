@@ -15,6 +15,8 @@
 //   link.js         the line to `claude rc` sessions (the deck-link plugin, plugin/)
 //   aim.js          which rc session the action keys drive
 //   store.js        builds the session list from a provider's snapshot (sticky slots, projects)
+//   painter.js      puts the faces on the pad one at a time, so a press never waits for all
+//   freeze.js       tells presses that waited while the deck stood still
 //   render.js       draws each key face and rasterises it
 //   sendkeys.ps1    detects front app, focuses the target app, and sends keystrokes (sendkeys-mac.js on macOS)
 const fs = require('node:fs');
@@ -39,6 +41,8 @@ const { createAim } = require('./aim');
 const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
 const { createProjectPage, canGroup } = require('./project-page');
 const { createPushToTalk } = require('./push-to-talk');
+const { createPainter } = require('./painter');
+const { createFreeze } = require('./freeze');
 
 let protocol = null;
 try { protocol = require('./protocol'); } catch (e) { protocol = null; }
@@ -296,7 +300,15 @@ const openUrl = (url, pid = activeProviderId(), host = activeHost()) => exec({ o
 let deck = null;
 let page = 0;
 let tick = 0;
-const lastSent = new Map();  // key index -> hash of the image last written
+const painter = createPainter({
+  encode: (target, svg) => (typeof target === 'number' ? protocol.encodeImage(svg) : protocol.encodeImage(svg, protocol.stripPx)),
+  send: (target, image) => {
+    if (!deck) return;
+    if (typeof target === 'number') deck.setKeyImage(target, image);
+    else deck.setStripImage(Number(target.slice('strip:'.length)), image);
+  },
+  log: m => log(m),
+});
 const downAt = new Map();    // "type:index" -> when it went down
 const flash = new Map();     // key index -> { kind: 'ok'|'alert', until }
 
@@ -633,12 +645,7 @@ function drawStrip() {
         svg = dimIfUnavailable(svg, bind(under)[namedBy(bind(under), face)]);
       }
       if (show) svg = show.applyStrip(svg, i);
-      const key = `strip:${i}`;
-      if (lastSent.get(key) === svg) return;
-      lastSent.set(key, svg);
-      try {
-        deck.setStripImage(i, protocol.encodeImage(svg, protocol.stripPx));
-      } catch (e) { log(`strip ${i}: ${e.message}`); }
+      painter.show(`strip:${i}`, svg);
     });
   }
 }
@@ -664,17 +671,13 @@ function draw() {
       else flash.delete(k.index);
     }
     if (show) svg = show.apply(svg, k.row, k.col);
-    // Cheap change test: the SVG string is the face's identity.
-    if (lastSent.get(k.index) === svg) continue;
-    lastSent.set(k.index, svg);
-    let image;
-    try { image = protocol.encodeImage(svg); } catch (e) { log(`render key ${k.index}: ${e.message}`); continue; }
-    deck.setKeyImage(k.index, image);
+    // The SVG string is the face's identity: one already there is not drawn again.
+    painter.show(k.index, svg, !!f);
   }
 }
 
 function repaintAll() {
-  lastSent.clear();
+  painter.forget();
   draw();
 }
 
@@ -1212,7 +1215,7 @@ function startShow() {
     show.step();
     showBusy = true;
     draw();
-    Promise.resolve(deck.queue).then(() => { showBusy = false; }, () => { showBusy = false; });
+    painter.idle().then(() => deck && deck.queue).then(() => { showBusy = false; }, () => { showBusy = false; });
   }, 120);
 }
 
@@ -1259,14 +1262,19 @@ function pressed(c, b = bind(c.id), stride = slotsPerPage()) {
   return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride, thread: b.thread };
 }
 
+const freeze = createFreeze();
 function wire(d) {
   // control id -> { b, k }: its binding when the press began, and the control as pressed then
   const downBinding = new Map();
   const snapshot = c => { const b = bind(c.id); return { b, k: pressed(c, b) }; };
   // A press held across a layout change does nothing: the face no longer shows what it would do.
   const outdated = (id, b) => JSON.stringify(b) !== JSON.stringify(bind(id));
+  const dropped = new Set(); // presses that did nothing going down, so nothing either coming up
+  const waited = (what, since) => freeze.waited(since) && (log(`${what} dropped: the deck stood still while it waited`), true);
   d.on('down', (kind, index) => {
     const c = C.control(kind, index);
+    dropped.delete(`${kind}:${index}`);
+    if (c && waited(`press on ${c.id}`)) { dropped.add(`${kind}:${index}`); return; }
     downAt.set(`${kind}:${index}`, Date.now());
     if (!c) return;
     const snap = snapshot(c);
@@ -1276,16 +1284,19 @@ function wire(d) {
   });
   d.on('up', (kind, index) => {
     const id = `${kind}:${index}`;
-    const held = Date.now() - (downAt.get(id) || Date.now());
-    downAt.delete(id);
     const c = C.control(kind, index);
-    if (!c) { log(`press on unmapped key ${id}`); return; }
+    if (!c) { downAt.delete(id); log(`press on unmapped key ${id}`); return; }
+    if (dropped.delete(id)) return;
+    const since = downAt.get(id) || Date.now();
+    const held = Date.now() - since;
+    downAt.delete(id);
     holdEnd(c.id);
     const { b, k } = downBinding.get(c.id) || snapshot(c);
     downBinding.delete(c.id);
     // Even across a layout change: dictation must not stay on after the button is let go.
     const stale = outdated(c.id, b);
-    if (talk.release(k, b, held, stale)) return;
+    const late = waited(`press on ${c.id}`, since);
+    if (talk.release(k, b, held, stale || late) || late) return;
     if (stale) { log(`press on ${c.id} dropped: the layout changed while it was held`); return; }
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${c.row + 1}c${c.col + 1})`;
     log(`press ${where} -> ${b.single || b.face || 'nothing'}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > C.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
@@ -1293,6 +1304,7 @@ function wire(d) {
   });
   // A knob detent runs the knob's left or right binding, once per detent.
   d.on('knob', delta => {
+    if (waited('knob turn')) return;
     const name = bind('knob')[delta < 0 ? 'left' : 'right'];
     if (name && delta) perform(name, pressed(C.KNOB));
   });
@@ -1302,6 +1314,8 @@ function wire(d) {
   let knobDownAt = 0;
   let knobReleases = false;
   d.on('knobPress', () => {
+    knobDownAt = 0;
+    if (waited('knob press')) return;
     knobDownAt = Date.now();
     const snap = snapshot(C.KNOB);
     downBinding.set('knob', snap);
@@ -1310,10 +1324,12 @@ function wire(d) {
   });
   d.on('knobRelease', () => {
     if (!knobReleases) { knobReleases = true; log('the knob reports releases'); return; }
+    if (!knobDownAt) return; // it was dropped when it went down
     const held = Date.now() - knobDownAt;
     holdEnd('knob');
     const { b, k } = downBinding.get('knob') || snapshot(C.KNOB);
     downBinding.delete('knob');
+    if (waited('knob press', knobDownAt)) return;
     if (outdated('knob', b)) { log('knob press dropped: the layout changed while it was held'); return; }
     G.release(k, held, { dropTaps: false, binding: b });
   });
@@ -1322,7 +1338,7 @@ function wire(d) {
     talk.drop();
     try { d.close(); } catch {}
     deck = null;
-    lastSent.clear();
+    painter.drop();
     setTimeout(connect, 2000);
   });
 }
@@ -1400,6 +1416,7 @@ setInterval(() => {
   draw();
 }, 600);
 setInterval(refreshAndDraw, 1500);
+setInterval(freeze.beat, 200);
 
 // ---------- layout reload ----------
 layoutWatch.start();
