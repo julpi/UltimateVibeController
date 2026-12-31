@@ -29,6 +29,13 @@ export const linked = env => env.DECK_LINK === '1'
 // as waiting and leaves the answer to the app.
 const WAITING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
 
+// Tools served through claude.ai: its connectors, and the servers Remote Control hands a session.
+// claude.ai can hold such a call for an approval of its own, which a hook's allow does not give: the
+// call is refused after a press that looked fine. A hook cannot tell a held call from another one,
+// so all of them are left to the app.
+const APP_SOURCES = new Set(['claudeai', 'dynamic']);
+const appOnly = ev => APP_SOURCES.has(ev.mcp_server && ev.mcp_server.source);
+
 export function stateFor(ev) {
   switch (ev.hook_event_name) {
     case 'SessionStart': return { state: 'idle' };
@@ -133,6 +140,7 @@ function main() {
   const input = JSON.parse(readStdin() || '{}');
   if (mode === 'tell') return tell(input);
   if (!input.session_id || input.agent_id && mode === 'event') return;
+  if (mode === 'permission' && appOnly(input)) return writeState(input, stateFor(input));
   const next = stateFor(input);
   if (next) writeState(input, next);
   if (mode === 'permission' && !WAITING_TOOLS.has(input.tool_name)) askDeck(input);

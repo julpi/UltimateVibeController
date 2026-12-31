@@ -123,6 +123,28 @@ test('no deck, a question, or a session that is not Remote Control\'s: the hook 
   assert.deepEqual(fs.readdirSync(path.join(up, 'state')), ['rc_a.json']);
 });
 
+// Claude Code took a hook's allow for a tool served through claude.ai and the call was refused all
+// the same ("MCP tool call requires approval"), so the keys must not offer it. The mcp_server values
+// are those a real `claude rc` session gives its hooks.
+test('a connector\'s request is left to the phone; other tools still ask the deck', async () => {
+  const { dir, link, state } = await deck();
+  const mcp = (name, source) => ({ tool_name: 'mcp__x__do', tool_input: { title: 't' }, mcp_server: { name, source } });
+  for (const [id, server] of [['a', ['claude-code-remote', 'dynamic']], ['b', ['claude.ai Claude Academy', 'claudeai']]]) {
+    let out = null;
+    const run = hook(dir, 'permission', request(id, mcp(...server))).then(o => { out = o; });
+    await until(() => out !== null || link.asksOf(id).length);
+    assert.equal(link.asksOf(id).length, 0, `${server[0]} is not on the keys`);
+    await run;
+    assert.equal(out, '', 'the hook decides nothing');
+    assert.equal(state(id).state, 'input', 'the session still shows that it waits');
+  }
+  const local = hook(dir, 'permission', request('c', mcp('files', 'user')));
+  await until(() => link.asksOf('c').length);
+  link.asksOf('c')[0].at -= SETTLE_MS;
+  assert.equal(link.answer('c', 'allow'), null);
+  assert.equal(JSON.parse(await local).hookSpecificOutput.decision.behavior, 'allow');
+});
+
 test('a command goes to one session and reports back; the model it says it uses is shown', async () => {
   const { link } = await deck();
   const a = session(link, 'a');
