@@ -4,9 +4,11 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const C = require('../src/controls');
 const R = require('../src/render');
-const { resolve } = require('../src/layout');
+const Layout = require('../src/layout');
+// The layout as it is where the assistant has its key: the first page, in an app with one.
+const resolve = cfg => { const r = Layout.resolve(cfg); return { ...r, controls: Layout.assistantControls(r) }; };
 const { getProvider } = require('../src/providers');
-const { createAssistantPage, sampleThreads, OPEN } = require('../src/assistant-page');
+const { createAssistantPage, offered, sampleThreads, OPEN } = require('../src/assistant-page');
 
 const LAYOUT = resolve({ layout: { version: 1, controls: { key1: { single: OPEN } } } });
 const make = (n, state = 'working') => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, state, title: `T${i}`, since: 1000 - i }));
@@ -27,7 +29,7 @@ function setup(threads, layout = LAYOUT) {
 test('the layout takes the action and its face, with no problems', () => {
   assert.deepEqual(LAYOUT.problems, []);
   assert.deepEqual(LAYOUT.controls.key1, { face: 'assistant', single: OPEN });
-  assert.equal(LAYOUT.slotsPerPage, 5);
+  assert.equal(LAYOUT.slotsPerPage, 6, 'a session key on the other pages');
 });
 
 test('closed, every control keeps its own binding', () => {
@@ -127,7 +129,7 @@ test('with no Page key, the last session key turns the page once there is a seco
 test('with fewer than two session keys the page takes the whole grid but Project', () => {
   const none = Object.fromEntries(['key2', 'key3', 'key4', 'key5'].map(k => [k, null]));
   const l = resolve({ layout: { controls: { key1: { single: OPEN }, ...none } } });
-  assert.equal(l.slotsPerPage, 1);
+  assert.equal(l.slotsPerPage, 2);
   for (const [n, pages, first] of [[13, 1, 13], [14, 2, 12]]) walk(l, n, pages, first, 'key15');
 });
 
@@ -141,16 +143,16 @@ test('Back is the key that opened the page, wherever it is', () => {
 });
 
 test('two keys that open it: Back is the one pressed, also after a refresh', () => {
-  const l = resolve({ layout: { controls: { key1: { single: OPEN }, key9: { single: OPEN } } } });
+  const l = resolve({ layout: { controls: { key1: { single: OPEN }, key3: { single: 'slot.jump', double: OPEN, slot: 3 } } } });
   const { v, set, at, press } = setup(make(9), l);
-  press('key9');
+  v.perform({ repaintAll() {} }, OPEN, { id: 'key3', index: 2 });
   set(make(9));
-  assert.equal(at('key9').single, 'assistant.back');
+  assert.equal(at('key3').single, 'assistant.back');
   assert.equal(at('key1').single, 'assistant.thread');
   v.close();
   press('key1');
   assert.equal(at('key1').single, 'assistant.back');
-  assert.equal(at('key9').single, 'assistant.thread');
+  assert.equal(at('key3').single, 'assistant.thread');
 });
 
 test('opened by a double press on a session key, that key is Back', () => {
@@ -183,7 +185,7 @@ test('buttons without a screen turn this page and cannot touch the hidden sessio
 });
 
 test('it closes when the source goes, the app has none, or no control opens it any more', () => {
-  for (const leave of [s => s.set(null), s => s.set(undefined), s => s.set(make(3), resolve({}).controls), s => s.v.close()]) {
+  for (const leave of [s => s.set(null), s => s.set(undefined), s => s.set(make(3), Layout.resolve({}).controls), s => s.v.close()]) {
     const s = setup(make(3));
     s.press('key1');
     leave(s);
@@ -201,11 +203,25 @@ test('the page shown stays in range when subthreads go away', () => {
   assert.equal(shown().length, 2);
 });
 
-test('with no source the key alerts and opens nothing', () => {
+test('with no source the key opens the assistant itself, and alerts only when there is no link to it', () => {
   const { v, press, calls } = setup(null);
+  assert.equal(v.summary().ready, true);
+  assert.match(R.assistantFace(v.summary()), /open chat/);
+  assert.equal(v.canOpen(), false, 'nothing for the Project key to open');
   assert.equal(press('key1'), true);
   assert.equal(v.isOpen(), false);
-  assert.deepEqual(calls, [['alert', 0]]);
+  assert.deepEqual(calls, [['openUrl', 'app://dot'], ['ok', 0]]);
+  v.update({ name: 'Dot', threads: () => null }, {}, LAYOUT.controls);
+  assert.equal(v.summary().ready, false);
+  press('key1');
+  assert.deepEqual(calls.slice(2), [['alert', 0]]);
+});
+
+test('offered: only a sure no takes the assistant away', () => {
+  const a = { name: 'Dot' };
+  assert.equal(offered(undefined, {}), null);
+  assert.equal(offered(a, {}), a);
+  for (const [said, there] of [[true, true], [undefined, true], [null, true], [false, false]]) assert.equal(!!offered({ ...a, available: () => said }, {}), there, String(said));
 });
 
 test('waiting first, then failed, working, done; newest first; unknown states and ids left out', () => {

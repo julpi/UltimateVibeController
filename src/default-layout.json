@@ -2,7 +2,7 @@
   "version": 1,
   "pages": 2,
   "controls": {
-    "key1":  { "face": "slot", "slot": 1, "single": "slot.jump", "long": "slot.hide" },
+    "key1":  { "face": "assistant", "slot": 1, "single": "assistant.open", "long": "slot.hide" },
     "key2":  { "face": "slot", "slot": 2, "single": "slot.jump", "long": "slot.hide" },
     "key3":  { "face": "slot", "slot": 3, "single": "slot.jump", "long": "slot.hide" },
     "key4":  { "face": "slot", "slot": 4, "single": "slot.jump", "long": "slot.hide" },

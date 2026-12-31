@@ -32,7 +32,7 @@ const { createPictures } = require('./pictures');
 const { writeEditorFiles } = require('./editor-files');
 const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
-const { createAssistantPage, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
+const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
 const { createPushToTalk } = require('./push-to-talk');
 
 let protocol = null;
@@ -164,7 +164,7 @@ function getStore(pid, host) {
       return r ? request(r, 'GET', urlPath) : Promise.reject(new Error('remote removed'));
     }, pid);
   }
-  st.reach = () => Layout.forApp(layoutWatch.current(), pid).reach;
+  st.reach = () => Layout.reachWith(Layout.forApp(layoutWatch.current(), pid), !!assistantOf(pid, host));
   stores.set(key, st);
   return st;
 }
@@ -356,16 +356,23 @@ let menubar = null;     // the menu bar helper's process (startMenubar)
 let layoutError = null; // why the default layout stands in for the one in config.json
 const pictures = createPictures({ dir: DECK_DIR, log, changed: () => repaintAll() });
 const layout = () => Layout.forApp(layoutWatch.current(), activeProviderId());
+// The assistant of an app on a PC, if it has one (assistant-page.js). It has a key on the first page
+// (layout.js), which is an ordinary session key everywhere else.
+const assistantOf = (pid, host) => (host === 'local' ? offered(getProvider(pid).assistant, loadConfig()) : null);
+const assistantHere = () => assistantOf(activeProviderId(), activeHost());
+const controls = () => Layout.controlsOn(layout(), page, !!assistantHere());
 // The pictures of every app's layout, so switching apps never waits for a file.
 function usePictures() {
   const all = layoutWatch.current();
   pictures.use([all, ...Object.values(all.apps)].flatMap(l => Object.values(l.controls)));
 }
 // The page of the assistant's subthreads lies over the session keys while it is open (assistant-page.js).
-const assistantPage = createAssistantPage({ changed: () => dropTaps(id => !assistantPage.changes(id, layout().controls[id] || {})) });
-const bind = id => assistantPage.bind(id, layout().controls[id] || {});
+const assistantPage = createAssistantPage({ changed: () => dropTaps(id => !assistantPage.changes(id, controls()[id] || {})) });
+const bind = id => assistantPage.bind(id, controls()[id] || {});
 function updateAssistant() {
-  assistantPage.update(activeHost() === 'local' ? activeProvider().assistant : null, loadConfig(), layout().controls);
+  // The assistant's key is its own to the page whatever page of sessions is on screen, so Back is there.
+  const assistant = assistantHere();
+  assistantPage.update(assistant, loadConfig(), Layout.controlsOn(layout(), 0, !!assistant));
 }
 const slotsPerPage = () => layout().slotsPerPage;
 // The pages worth turning to: up to the last one holding a session, and always the second when the
@@ -973,7 +980,11 @@ const D = {
   startWithPicks: (prov, st, voice) => startWithPicks(prov, st, voice),
   jump: (s, i) => jump(s, i),
   page: () => page,
-  setPage: n => { page = n; },
+  setPage: n => {
+    // A tap still being counted on the assistant's key was for what that key was on the old page.
+    if (n !== page && assistantHere()) dropTaps(id => id !== layout().assistant);
+    page = n;
+  },
   pageCount: () => pageCount(),
   slotsPerPage: () => slotsPerPage(),
   repaintAll: () => repaintAll(),

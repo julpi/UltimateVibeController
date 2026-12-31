@@ -41,12 +41,14 @@ function expected() {
   ROUND.forEach((old, i) => { controls[`round${i + 1}`] = binding(old); });
   // Added since (2026-12-29): Voice pressed twice starts a call.
   controls.round1.double = 'voice.call';
+  // Added since (2026-12-31): the assistant takes the first session key where an app has one.
+  controls.key1.assistant = true;
   controls.knob = { ...DEFAULT_GESTURES.knob, left: 'effort.down', right: 'effort.up' };
   STRIP.forEach((face, i) => { controls[`strip${i + 1}`] = { face }; });
   return controls;
 }
 
-test('the default layout is the old keymap, plus the Voice double press', () => {
+test('the default layout is the old keymap, plus the Voice double press and the assistant key', () => {
   assert.deepEqual(resolve({}).controls, expected());
 });
 
