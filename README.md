@@ -174,6 +174,11 @@ claude plugin install deck-link@vibe-controller --scope local
 
 or leave out `--scope local` to have it in every folder. It does nothing in other kinds of session.
 
+Every running `claude rc` session is on the deck, with or without the plugin, for as long as it
+runs. The plugin loads when a session starts, so one that was already running, or that runs in a
+folder without the plugin, has an outlined **RC** tag: you see whether it works, waits or is idle,
+but its keys only flash an alert. Restart `claude rc` to drive it.
+
 - An rc session takes a slot like any other, with an **RC** tag. Tap it and the action keys drive
   it: the tag and a ring turn white. Tap a desktop session, or bring the Claude app to the front, to
   go back. With Claude Desktop closed, a single rc session is picked for you; with several, tap one.

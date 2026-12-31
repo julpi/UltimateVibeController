@@ -212,8 +212,10 @@ function refreshRunningAppsWindows() {
     runningApps = found;
   });
 }
+// Any `claude rc` session on the deck, drivable or not: they run without the Claude app.
+const rcSessions = () => [...getStore('claude', 'local').all.values()].some(s => s.linked);
 const cycleRunningOnly = () => String(loadConfig().pageCycle || 'all').toLowerCase() === 'running';
-const cycleProviderIds = () => providerIds().filter(id => (id === 'claude' && link.ids().length) || !cycleRunningOnly() || !runningApps || !(id in APP_NAMES) || runningApps.has(id));
+const cycleProviderIds = () => providerIds().filter(id => (id === 'claude' && rcSessions()) || !cycleRunningOnly() || !runningApps || !(id in APP_NAMES) || runningApps.has(id));
 if (process.platform !== 'darwin') {
   if (cycleRunningOnly()) refreshRunningAppsWindows();
   setInterval(() => { if (cycleRunningOnly()) refreshRunningAppsWindows(); }, 60 * 1000);
@@ -461,7 +463,8 @@ function liveFace(b) {
       if (!st.online) return R.offlineFace(host);
       const s = slotFor(b);
       const on = aimed();
-      return R.slotFace(s && on && s.key === on.key ? { ...s, aimed: true } : s, tick);
+      if (!s || !s.linked) return R.slotFace(s, tick);
+      return R.slotFace({ ...s, aimed: !!on && s.key === on.key, connected: link.connected(s.cliSessionId) }, tick);
     }
     case 'model': return R.modelFace(shownModel(), picksHeld(prov) ? heldLabel(prov) : !!modelPick, prov);
     case 'effort': { const e = effortView(prov); return R.effortFace(e.level, e.pending, tick, e.efforts); }

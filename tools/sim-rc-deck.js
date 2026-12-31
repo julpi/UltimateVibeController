@@ -4,8 +4,15 @@ const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 const cp = require('node:child_process');
+const os = require('node:os');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
+
+// It writes made-up sessions and settings, so never in the folder a real deck uses.
+if (path.resolve(os.homedir()) === path.resolve(os.userInfo().homedir)) {
+  console.error('set HOME to a temporary folder first');
+  process.exit(1);
+}
 
 const typed = [];   // what would have been typed into the app in front
 let watcher;

@@ -252,8 +252,9 @@ function slotFace(slot, tick) {
     inner += `<text x="14" y="${70 + i * 22}" font-size="19" font-weight="600" fill="${titleColor}">${esc(ln)}</text>`;
   });
   // A `claude rc` session: tagged, and ringed in white while the action keys drive it.
+  // Only an outline: it runs without the deck-link plugin, so the keys cannot reach it.
   if (slot.linked) {
-    inner += `<rect x="52" y="19" width="34" height="22" rx="11" fill="${slot.aimed ? '#ffffff' : '#3a3d46'}"/>` +
+    inner += `<rect x="52" y="19" width="34" height="22" rx="11" ${slot.connected === false ? 'fill="none" stroke="#6f7380" stroke-width="1.5"' : `fill="${slot.aimed ? '#ffffff' : '#3a3d46'}"`}/>` +
       `<text x="69" y="35" text-anchor="middle" font-size="14" font-weight="700" fill="${slot.aimed ? '#0d0e10' : '#d5d7de'}">RC</text>`;
   }
   if (slot.aimed) inner += `<rect x="8" y="8" width="${U - 16}" height="${U - 16}" rx="12" fill="none" stroke="#ffffff" stroke-width="3"/>`;

@@ -256,7 +256,7 @@ class Store {
     // CLI sessions (terminal) and desktop sessions whose record we have not seen yet.
     if (!snap.desktopOnly) {
       for (const [key, h] of hooks) {
-        if (all.has(key) || byId.has(key) || h.state === 'ended' || h.at < since) continue;
+        if (all.has(key) || byId.has(key) || h.state === 'ended' || (h.at < since && !h.live)) continue; // live: still running, however quiet
         if (h.cliSessionId && (byCli.has(h.cliSessionId) || byId.has(h.cliSessionId))) continue;
         const res = resolve(null, h, this.cfg, now);
         const root = projectRoot(h.cwd);
