@@ -16,13 +16,15 @@
 
 // `linked`: the same thing for a `claude rc` session the keys are aimed at (aim.js), sent over the
 // link to that one session instead of typed into the app in front.
-// `elsewhere(d)`: what the key is for is in a chat that is not on screen, so it must not be typed.
-const typed = (label, description, face, cmd, linked, elsewhere) => ({
+// `not(d)`: why the key must not be typed now, if it must not: what it is for is in a chat that is
+// not on screen, or the chat on screen has a question open, which these keys are not for.
+const typed = (label, description, face, cmd, linked, not) => ({
   label, description, face,
   run(d, k) {
     const s = aimed(d);
     if (s) return linked ? linked(d, k, s) : d.alert(k.index);
-    if (elsewhere && elsewhere(d)) { d.log(`${face}: not sent, it is for a chat that is not on screen`); return d.alert(k.index); }
+    const why = not && not(d);
+    if (why) { d.log(`${face}: not sent, ${why}`); return d.alert(k.index); }
     const prov = d.provider();
     if (d.busyOpening(prov.id, k.index, d.host())) return;
     d.send(cmd(prov));
@@ -54,7 +56,12 @@ function needsYou(d) {
 // Something waits for a yes or no: an open card, or a subthread while the assistant's page is open.
 // Not a chat whose turn is over and that waits for your next message: that has no card to answer.
 const canAnswer = d => (d.assistantWaiting && d.assistantWaiting()) ?? here(d, hasCard);
-const cardAway = d => (d.assistantWaiting && d.assistantWaiting()) === undefined && away(d, hasCard);
+const ELSEWHERE = 'it is for a chat that is not on screen';
+function noAnswer(d) {
+  if ((d.assistantWaiting && d.assistantWaiting()) !== undefined || here(d, hasCard)) return null;
+  if (away(d, hasCard)) return ELSEWHERE;
+  return here(d, s => s.question) ? 'the chat on screen has a question open, not a request' : null;
+}
 
 // The session a slot key points at, on the page shown.
 // k.stride: the page offset when the press began, so a layout reload mid-press cannot shift it.
@@ -103,16 +110,16 @@ const ACTIONS = {
     },
   },
   approve: {
-    ...typed('Approve', 'Approve the open card.', 'approve', p => p.actions.approve(), answer('allow'), d => cardAway(d)),
+    ...typed('Approve', 'Approve the open card.', 'approve', p => p.actions.approve(), answer('allow'), d => noAnswer(d)),
     available: d => (aimed(d) ? !!d.ask() : canAnswer(d)),
   },
   reject: {
-    ...typed('Reject', 'Deny the open card.', 'reject', p => p.actions.reject(false), answer('deny'), d => cardAway(d)),
+    ...typed('Reject', 'Deny the open card.', 'reject', p => p.actions.reject(false), answer('deny'), d => noAnswer(d)),
     available: d => (aimed(d) ? !!d.ask() : canAnswer(d)),
   },
   'composer.clear': typed('Clear', 'Clear the message box.', 'reject', p => p.actions.reject(true)),
   stop: {
-    ...typed('Stop', 'Stop the agent.', 'stop', p => p.actions.stop(), tell({ op: 'stop' }), d => away(d, works)),
+    ...typed('Stop', 'Stop the agent.', 'stop', p => p.actions.stop(), tell({ op: 'stop' }), d => away(d, works) && ELSEWHERE),
     available: d => (aimed(d) ? ['working', 'input'].includes(aimed(d).state) : here(d, works)),
   },
   ship: typed('Ship', 'Type "push" and send it.', 'ship', p => p.actions.ship(), tell({ op: 'prompt', text: 'push' })),
