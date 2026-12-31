@@ -111,12 +111,78 @@ test('answered on the phone: the request leaves the keys and the hook decides no
   assert.equal(state('a').state, 'working');
 });
 
-test('no deck, a question, or a session that is not Remote Control\'s: the hook says nothing', async () => {
+// ---------- questions with choices ----------
+const CHECKS = {
+  question: 'Which checks should run?', header: 'Checks', multiSelect: true,
+  options: [{ label: 'Lint', description: '5 seconds', preview: 'x'.repeat(70000) }, { label: 'Unit tests', description: '40 seconds' }],
+};
+const question = (session, questions = [CHECKS]) => request(session, { tool_name: 'AskUserQuestion', tool_input: { questions, metadata: { source: 't' } } });
+
+test('a question reaches the deck with its choices, and the answers go back with what was asked', async () => {
+  const { dir, link, clock, state } = await deck();
+  const done = hook(dir, 'permission', question('a'));
+  const ask = await until(() => link.asksOf('a')[0]);
+  assert.deepEqual(ask.questions, [{
+    question: 'Which checks should run?', header: 'Checks', multiSelect: true,
+    options: [{ label: 'Lint', description: '5 seconds' }, { label: 'Unit tests', description: '40 seconds' }],
+  }]);
+  clock.t += SETTLE_MS;
+  const answers = { 'Which checks should run?': ['Lint', 'A smoke test'] };
+  assert.equal(link.answer('a', 'allow', 0, answers), null);
+  assert.deepEqual(JSON.parse(await done).hookSpecificOutput.decision, {
+    behavior: 'allow', updatedInput: { questions: [CHECKS], metadata: { source: 't' }, answers },
+  });
+  assert.equal(state('a').state, 'working');
+});
+
+test('a question is never allowed without an answer', async () => {
+  const { dir, link, clock } = await deck();
+  const done = hook(dir, 'permission', question('a'));
+  await until(() => link.asksOf('a').length);
+  clock.t += SETTLE_MS;
+  assert.match(link.answer('a', 'allow'), /needs an answer/);
+  assert.equal(link.asksOf('a').length, 1);
+  link.asksOf('a')[0].sock.write('{"behavior":"allow"}\n'); // what a deck from before questions would send
+  assert.equal(await done, '');
+});
+
+test('skipping a question tells Claude it was skipped, not rejected', async () => {
+  const { dir, link, clock } = await deck();
+  const done = hook(dir, 'permission', question('a'));
+  await until(() => link.asksOf('a').length);
+  clock.t += SETTLE_MS;
+  assert.equal(link.answer('a', 'deny'), null);
+  const { decision } = JSON.parse(await done).hookSpecificOutput;
+  assert.equal(decision.behavior, 'deny');
+  assert.match(decision.message, /skipped/);
+});
+
+test('a question answered on the phone leaves the keys, and the hook decides nothing', async () => {
+  const { dir, link } = await deck();
+  const s = session(link, 'a');
+  await until(() => link.connected('a'));
+  const done = hook(dir, 'permission', question('a'));
+  await until(() => link.asksOf('a').length);
+  s.say({ type: 'state', session: 'a', n: 1, status: 'waiting' });
+  s.say({ type: 'state', session: 'a', n: 2, status: 'busy' });
+  assert.equal(await done, '');
+  assert.equal(link.asksOf('a').length, 0);
+});
+
+test('a question the deck could not show whole is left to the app', async () => {
+  const { dir, link } = await deck();
+  for (const questions of [[], undefined, [{ question: 'No choices?', options: [] }], [{ ...CHECKS, question: 'x'.repeat(70000) }]]) {
+    assert.equal(await hook(dir, 'permission', question('a', questions === undefined ? null : questions)), '');
+  }
+  assert.equal(link.asksOf('a').length, 0);
+});
+
+test('no deck, a plan to review, or a session that is not Remote Control\'s: the hook says nothing', async () => {
   const dir = fs.mkdtempSync('/tmp/deck-link-');
   dirs.push(dir);
   assert.equal(await hook(dir, 'permission', request('a')), '');
   const { dir: up, link } = await deck();
-  assert.equal(await hook(up, 'permission', request('a', { tool_name: 'AskUserQuestion' })), '');
+  assert.equal(await hook(up, 'permission', request('a', { tool_name: 'ExitPlanMode' })), '');
   assert.equal(await hook(up, 'permission', request('b'), { CLAUDE_CODE_ENTRYPOINT: 'cli' }), '');
   assert.equal(await hook(up, 'permission', request('c'), { CLAUDE_CODE_ENVIRONMENT_KIND: 'bridge', CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' }), '');
   assert.equal(link.asksOf('a').length + link.asksOf('b').length + link.asksOf('c').length, 0);

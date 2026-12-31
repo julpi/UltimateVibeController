@@ -184,8 +184,15 @@ but its keys only flash an alert. Restart `claude rc` to drive it.
   go back. With Claude Desktop closed, a single rc session is picked for you; with several, tap one.
 - **Approve** and **Reject** show the tool, what it wants to do, and the session. They answer
   that one request, and you can still answer it on the phone instead: the first answer counts. Long
-  commands are cut on the key; the phone shows them whole. Questions and plans only show as
-  "needs you": answer those on the phone.
+  commands are cut on the key; the phone shows them whole. Plans only show as "needs you":
+  answer those on the phone.
+- A **question with choices** turns those two keys into **Answer** and **Skip** (hold it), and changes
+  nothing else. **Answer** puts the choices on the session keys. On a pick-one question a press
+  answers; on a pick-many one presses tick, and **Send** sends. Several questions come one after the
+  other, with all the answers shown before they go. **Other**, or Voice, opens a small window on the
+  Mac to type or dictate your own answer in. The knob reads the question and each choice in full, and
+  the first key goes back to the sessions and keeps your ticks. This needs version 0.2.0 of the
+  plugin: `claude plugin update deck-link@vibe-controller --scope local`, then restart `claude rc`.
 - **Stop**, **Model**, **Effort** and **Ship** work as usual. **Plan** asks in words, because
   these sessions have no `/plan`. Model and effort changes last for that session, and wait for the
   running turn to end. **Voice** is not available, and **New** still opens a desktop session.

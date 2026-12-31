@@ -36,6 +36,8 @@ const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
 const { createLink } = require('./link');
 const { createAim } = require('./aim');
+const { createQuestionPage } = require('./question-page');
+const { createAskText } = require('./ask-text');
 const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
 const { createPushToTalk } = require('./push-to-talk');
 
@@ -261,6 +263,12 @@ function aimed() {
   return s ? link.current(s) : null;
 }
 const aimedAsk = () => { const s = aimed(); return (s && link.asksOf(s.cliSessionId)[0]) || null; };
+// The answer to a question of the session the keys drive: null once sent, or why it was not.
+function answerQuestion(ask, behavior, answers) {
+  const why = link.asksOf(ask.session)[0] === ask ? link.answer(ask.session, behavior, aim.since(), answers) : 'the question is gone';
+  log(`link: question ${behavior === 'allow' ? 'answered' : 'skipped'} on rc_${ask.session}${why ? `: not sent, ${why}` : ''}`);
+  return why;
+}
 function answerAsk(s, behavior, i) {
   const why = link.answer(s.cliSessionId, behavior, aim.since());
   log(`link: ${behavior} on ${s.key}${why ? `: not sent, ${why}` : ''}`);
@@ -408,7 +416,27 @@ function usePictures() {
 }
 // The page of the assistant's subthreads lies over the session keys while it is open (assistant-page.js).
 const assistantPage = createAssistantPage({ changed: () => dropTaps(id => !assistantPage.changes(id, controls()[id] || {})) });
-const bind = id => assistantPage.bind(id, controls()[id] || {});
+// A question with choices lies over that: Answer and Skip, then the page of choices (question-page.js).
+const questionPage = createQuestionPage({
+  base: id => assistantPage.bind(id, controls()[id] || {}),
+  controls: () => controls(),
+  canType: () => process.platform === 'darwin',
+  changed: same => dropTaps(same),
+});
+const bind = id => questionPage.bind(id);
+const updateQuestion = () => questionPage.update(aimedAsk(), { title: (aimed() || {}).title });
+// The window for "Other". It comes to the front, and closing it brings the app from before back: that
+// is not you going to that app (see watchFrontmost).
+const askText = createAskText({ spawn: (...a) => spawn(...a), log });
+let askWindows = 0;
+let askWindowAt = 0;
+function typeAnswer(opts, done) {
+  const over = () => { askWindows--; askWindowAt = Date.now(); };
+  askWindows++;
+  const shut = askText(opts, text => { over(); done(text); });
+  return () => { over(); shut(); };
+}
+const askWindowJustOpen = () => askWindows > 0 || Date.now() - askWindowAt < 1500;
 function updateAssistant() {
   // The assistant's key is its own to the page whatever page of sessions is on screen, so Back is there.
   const assistant = assistantHere();
@@ -438,7 +466,8 @@ function faceFor(b) {
       title: aimed().title, tool: ask.tool, text: ask.summary, more: link.asksOf(ask.session).length - 1,
     });
   }
-  const over = R.assistantPageFace(b, assistantPage, tick);
+  if (b.face === 'question.page') return R.pageFace(questionPage.page(), questionPage.pages(), 0, sourceInfo(), questionPage.perPage());
+  const over = R.questionFace(b, questionPage.show(b)) || R.assistantPageFace(b, assistantPage, tick);
   if (over) return over;
   const image = pictures.get('image', b.image);
   if (Layout.LIVE_FACES.includes(b.face)) {
@@ -464,7 +493,7 @@ function liveFace(b) {
       const s = slotFor(b);
       const on = aimed();
       if (!s || !s.linked) return R.slotFace(s, tick);
-      return R.slotFace({ ...s, aimed: !!on && s.key === on.key, connected: link.connected(s.cliSessionId) }, tick);
+      return R.slotFace({ ...s, aimed: !!on && s.key === on.key, connected: link.connected(s.cliSessionId), questions: ((link.asksOf(s.cliSessionId)[0] || {}).questions || []).length }, tick);
     }
     case 'model': return R.modelFace(shownModel(), picksHeld(prov) ? heldLabel(prov) : !!modelPick, prov);
     case 'effort': { const e = effortView(prov); return R.effortFace(e.level, e.pending, tick, e.efforts); }
@@ -529,6 +558,7 @@ function stripData() {
   const model = shownModel();
   return {
     tick,
+    question: questionPage.strip(),
     providerAccent: prov.accent,
     providerLabel: prov.label,
     level: effort.level,
@@ -559,7 +589,7 @@ const holdLit = new Set();        // control ids whose press is currently a hold
 const holdTimers = new Map();     // control id -> [lightTimer, cancelTimer]
 function holdColor(face, slot) {
   if (face === 'slot') return slot ? R.COLORS[slot.state] || R.HOLD_GREY : null;
-  return R.KEY_BORDERS[face] || R.HOLD_GREY;
+  return R.KEY_BORDERS[face === 'question.skip' ? 'reject' : face] || R.HOLD_GREY;
 }
 // `mark`: false on all but the last screen of a wide strip widget, which goes amber as a whole.
 function withHoldMark(svg, id, face, slot, bright = false, mark = true) {
@@ -1055,6 +1085,8 @@ const D = {
   ask: () => aimedAsk(),
   answer: (s, behavior, i) => answerAsk(s, behavior, i),
   tell: (s, cmd, i) => tellSession(s, cmd, i),
+  answerQuestion: (ask, behavior, answers) => answerQuestion(ask, behavior, answers),
+  typeAnswer: (opts, done) => typeAnswer(opts, done),
   log: m => log(m),
   send: (cmds, pid, host) => runAction(cmds, pid, host),
   ok: i => showOk(i),
@@ -1102,6 +1134,7 @@ const D = {
 // Runs one action for a pressed control k ({ id, index, slot }), then refreshes the session
 // state soon after, so the keys catch up with what the press did.
 function perform(name, k) {
+  if (questionPage.perform(D, name, k)) return;
   if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
   if (A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
 }
@@ -1144,6 +1177,7 @@ function effortStep(delta) {
 let lastTarget = targetKey();
 let lastApp = appKey();
 function checkActiveTarget() {
+  updateQuestion();
   const matched = matchProvider(fgInfo);
   if (matched) lastProvider = matched;
   const now = targetKey();
@@ -1236,7 +1270,7 @@ const holdCancelMs = G.holdCancelMs;
 // `stride`: the page offset of the layout the press began under.
 function pressed(c, b = bind(c.id), stride = slotsPerPage()) {
   const index = c.kind === 'round' ? -1 - c.index : c.kind === 'knob' ? 'knob' : c.index;
-  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride, thread: b.thread };
+  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride, thread: b.thread, option: b.option, on: b.on, q: b.q };
 }
 
 function wire(d) {
@@ -1351,7 +1385,7 @@ function watchFrontmost() {
       try { fgInfo = JSON.parse(line.slice(3)); } catch { continue; }
       log(`front app: ${fgInfo.proc}`);
       // Going to the Claude app hands the keys back to the session open there.
-      if (matchProvider(fgInfo) === 'claude') aim.clear();
+      if (matchProvider(fgInfo) === 'claude' && !askWindowJustOpen()) aim.clear();
       checkActiveTarget();
     }
   });

@@ -1,5 +1,7 @@
 // Runs the whole deck (src/main.js) with a made-up pad and no key sender, presses keys, and prints
 // what two connected rc sessions and the key sender received. Started by test/rc-deck.test.js.
+// The deck on a Mac, wherever this runs: nothing real is started below.
+Object.defineProperty(process, 'platform', { value: 'darwin' });
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
@@ -15,8 +17,14 @@ if (path.resolve(os.homedir()) === path.resolve(os.userInfo().homedir)) {
 }
 
 const typed = [];   // what would have been typed into the app in front
+const windows = []; // the windows opened for "Other"
 let watcher;
 cp.spawn = (cmd, args) => {
+  if (args.some(a => String(a).includes('ask-text'))) { // the window for "Other"
+    const w = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill() {} });
+    windows.push(w);
+    return w;
+  }
   const p = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill() {}, exitCode: null });
   p.stdin.on('data', d => typed.push(...String(d).split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(c => c.op !== 'fg')));
   if (args.some(a => String(a).includes('frontmost'))) watcher = p.stdout;
@@ -101,6 +109,39 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await sleep(500);
   await key(9);
   out.answersAfter = { ...answers };
+  // A question to the session the keys drive: nothing but Approve and Reject changes until Answer.
+  const wait = async () => { await sleep(800); };
+  const has = (n, t) => faces[n - 1].includes(t);
+  const before = faces.slice(0, 6);
+  const effortsBefore = got.a.length;
+  const questions = [{ question: 'Which checks?', header: 'Checks', multiSelect: true, options: [{ label: 'Lint', description: '' }, { label: 'Types', description: '' }] }];
+  const answered = [];
+  write('a', 'input', 'PermissionRequest');
+  connect({ type: 'permission', session: 'a', tool: 'AskUserQuestion', summary: 'Which checks?', questions }, m => answered.push(m));
+  await wait();
+  // The session keys, but for the glow of a working one and the key of the one that asks.
+  const still = svg => svg.replace(/stop-opacity="[^"]*"|opacity="[^"]*"/g, '');
+  out.question = {
+    answer: has(8, '>Answer<'), skip: has(9, '>SKIP<'), says: has(slotKey('a'), '>question<'),
+    sessionsStay: before.every((f, i) => i === slotKey('a') - 1 || still(f) === still(faces[i])),
+  };
+  await key(8);
+  await wait();
+  out.question.page = has(1, 'Which checks?') && has(2, '>Lint<') && has(3, '>Types<') && has(4, '>Other<');
+  await key(2);
+  pad.emit('knob', 1);
+  await key(4);
+  windows[0].stdout.end(JSON.stringify({ text: 'A smoke test' }));
+  await sleep(50);
+  windows[0].emit('close', 0);
+  watcher.write(`fg ${JSON.stringify({ proc: 'Claude', title: '', bundle: 'com.anthropic.claudefordesktop' })}\n`); // it was in front before the window
+  await sleep(100);
+  out.question.send = has(8, '>SEND 2<');
+  await key(8);
+  await wait();
+  out.question.answered = answered;
+  out.question.closed = has(8, '>APPROVE<') && !has(2, '>Lint<');
+  out.question.nothingElseSent = got.a.length === effortsBefore;
   pad.emit('knob', -1); // still waiting to apply when its session ends
   a.destroy(); // a ends; b is the only one left, and Claude Desktop is closed
   await sleep(300);

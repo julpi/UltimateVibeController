@@ -25,8 +25,8 @@ const mode = process.argv[2];
 export const linked = env => env.DECK_LINK === '1'
   || (env.CLAUDE_CODE_ENVIRONMENT_KIND === 'bridge' && env.CLAUDE_CODE_ENTRYPOINT !== 'claude-desktop');
 
-// These wait for an answer or a plan review, which one yes or no cannot give: the deck shows them
-// as waiting and leaves the answer to the app.
+// These wait for more than a yes or no. A question's choices go to the deck (questionsOf); a plan
+// to review only shows as waiting there, and its answer is left to the app.
 const WAITING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
 
 export function stateFor(ev) {
@@ -50,6 +50,23 @@ export function summary(ev) {
   const i = ev.tool_input || {};
   const text = i.command || i.file_path || i.notebook_path || i.url || i.query || i.pattern || i.description || '';
   return String(text || JSON.stringify(i)).replace(/\s+/g, ' ').slice(0, 200);
+}
+
+// The questions of an AskUserQuestion request as the deck shows them, or null when it could not show
+// them whole: then the app's own card stands alone.
+export function questionsOf(ev) {
+  const list = ev.tool_input && ev.tool_input.questions;
+  if (!Array.isArray(list) || !list.length) return null;
+  const out = [];
+  for (const q of list) {
+    if (!q || !q.question || !Array.isArray(q.options) || !q.options.length || !q.options.every(o => o && o.label)) return null;
+    out.push({
+      question: String(q.question), header: String(q.header || ''), multiSelect: !!q.multiSelect,
+      options: q.options.map(o => ({ label: String(o.label), description: String(o.description || '') })),
+    });
+  }
+  // The deck drops a line longer than 65536 (src/link.js).
+  return JSON.stringify(out).length > 60000 ? null : out;
 }
 
 function writeState(ev, next) {
@@ -91,18 +108,21 @@ function lines(sock, onLine) {
 }
 
 // Waits for the deck's word on one request. No deck, or a deck that goes away: no decision.
-function askDeck(ev) {
+function askDeck(ev, questions) {
   const sock = net.connect(SOCKET);
   sock.on('error', () => process.exit(0));
   sock.on('close', () => process.exit(0));
   sock.on('connect', () => sock.write(JSON.stringify({
-    type: 'permission', session: ev.session_id, tool: ev.tool_name || 'tool', summary: summary(ev),
+    type: 'permission', session: ev.session_id, tool: ev.tool_name || 'tool', summary: questions ? questions[0].question : summary(ev),
+    ...(questions && { questions }),
   }) + '\n'));
   lines(sock, m => {
     if (m.behavior !== 'allow' && m.behavior !== 'deny') return;
+    // Allowed without an answer, a question would come back empty.
+    if (questions && m.behavior === 'allow' && !m.answers) process.exit(0);
     const decision = m.behavior === 'allow'
-      ? { behavior: 'allow' }
-      : { behavior: 'deny', message: 'Rejected by the user on their desk controller.' };
+      ? { behavior: 'allow', ...(questions && { updatedInput: { ...ev.tool_input, answers: m.answers } }) }
+      : { behavior: 'deny', message: questions ? 'The user skipped this question on their desk controller, without answering.' : 'Rejected by the user on their desk controller.' };
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } }), () => process.exit(0));
   });
 }
@@ -135,7 +155,9 @@ function main() {
   if (!input.session_id || input.agent_id && mode === 'event') return;
   const next = stateFor(input);
   if (next) writeState(input, next);
-  if (mode === 'permission' && !WAITING_TOOLS.has(input.tool_name)) askDeck(input);
+  if (mode !== 'permission') return;
+  const questions = input.tool_name === 'AskUserQuestion' ? questionsOf(input) : null;
+  if (questions || !WAITING_TOOLS.has(input.tool_name)) askDeck(input, questions);
 }
 // Imported by the tests, run by the hooks.
 if (['event', 'permission', 'bridge', 'tell'].includes(mode)) { try { main(); } catch { process.exit(0); } }

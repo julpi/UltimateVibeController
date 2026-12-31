@@ -147,6 +147,76 @@ function askFace(name, { title, tool, text, more = 0 }) {
   return frame(inner);
 }
 
+// ---------- a question with choices ----------
+// The faces of question-page.js. `v`: what that page says the key shows (its show()).
+const PEN = '<path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19z M14 6.5l3.5 3.5"/>';
+const STAR = 'M12 1.5l3.2 6.8 7.3.9-5.4 5.1 1.4 7.3L12 18l-6.5 3.6 1.4-7.3L1.5 9.2l7.3-.9z';
+const cut = (s, n) => (String(s).length > n ? `${String(s).slice(0, n - 1)}…` : String(s));
+const textAt = (x, y, s, size, color, weight = 600, anchor = 'start') => `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${color}" text-anchor="${anchor}">${esc(s)}</text>`;
+
+// Round for pick one, square for pick many: its letter, or a check once chosen.
+function choiceMark({ letter = '', many, on }) {
+  const paint = on ? 'fill="#1c1d21" stroke="#1c1d21"' : 'fill="none" stroke="#8a8e99"';
+  return (many ? `<rect x="13" y="13" width="30" height="30" rx="7" ${paint} stroke-width="3"/>` : `<circle cx="28" cy="28" r="15.5" ${paint} stroke-width="3"/>`) +
+    (on ? '<path d="M20.5 28.5l5.5 5.5 10-11" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>' : textAt(28, 34.5, letter, 18, '#e9eaee', 700, 'middle'));
+}
+const choiceCap = (on, border = '#3a3d46', width = 3, more = '') => (on
+  ? `<rect ${CAP} fill="#e9eaee"/>` : `<rect ${CAP} fill="#1a1c21" stroke="${border}" stroke-width="${width}"${more}/>`);
+
+function questionFace(b, v) {
+  const amber = COLORS.input;
+  switch (b.face) {
+    case 'question.answer': {
+      const svg = askFace('approve', { title: v.title, tool: 'Answer', text: v.text });
+      return v.count > 1 ? svg.replace(/<\/svg>$/, `${textAt(132, 33, v.count, 17, '#5d6068', 700, 'end')}</svg>`) : svg;
+    }
+    case 'question.skip': return commandFace('reject', 'Skip');
+    case 'question.send': return commandFace('approve', v.label, { inactive: v.inactive });
+    case 'question.card': {
+      let inner = `<defs><radialGradient id="g" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${amber}" stop-opacity="0.35"/><stop offset="1" stop-color="${amber}" stop-opacity="0"/></radialGradient></defs><rect width="${U}" height="${U}" fill="url(#g)"/>` +
+        `<rect ${CAP} fill="none" stroke="${amber}" stroke-width="5"/>` + icon('back', 8, 13, 24, '#fff', 2.6) + textAt(32, 32, cut(v.label, 10), 16, amber, 700);
+      if (v.count) inner += textAt(132, 32, v.count, 15, '#c7c9d1', 700, 'end');
+      v.lines.forEach((l, i) => { inner += textAt(14, 55 + i * 18, l, 15, '#fff'); });
+      if (v.more) inner += '<path d="M119 125l5 5 5-5" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>';
+      else if (v.lines.length < 5) inner += textAt(14, 131, cut(v.title, 17), 12.5, '#9ea2ad');
+      return frame(inner);
+    }
+    case 'question.option': {
+      let inner = choiceCap(v.on, v.reading ? '#fff' : undefined, v.reading ? 4 : 3) + choiceMark(v);
+      if (v.on && v.reading) inner += `<rect ${CAP} fill="none" stroke="#8a8e99" stroke-width="4"/>`;
+      if (v.star) inner += `<path transform="translate(110 17) scale(.92)" d="${STAR}" fill="${v.on ? '#8a5a00' : amber}"/>`;
+      const name = wrap(v.label, 12, 2);
+      name.forEach((l, i) => { inner += textAt(14, 68 + i * 21, l, 19, v.on ? '#1c1d21' : '#fff', 700); });
+      const below = name.length > 1 ? 109 : 89;
+      wrap(v.description, 17, name.length > 1 ? 2 : 3).forEach((l, i) => { inner += textAt(14, below + i * 16, l, 13.5, v.on ? '#4a4d55' : '#9ea2ad'); });
+      return frame(inner);
+    }
+    case 'question.other': {
+      const on = !!v.text && !v.waiting;
+      let inner = v.waiting ? choiceCap(false, amber, 5) : choiceCap(on, undefined, 3, ' stroke-dasharray="7 6"');
+      if (on) {
+        inner += choiceMark({ many: v.many, on }) + textAt(52, 34, 'Other', 16, '#5d6068', 700);
+        wrap(`"${v.text}"`, 14, 4).forEach((l, i) => { inner += textAt(14, 66 + i * 19, l, 16, '#1c1d21'); });
+      } else {
+        inner += `<g transform="translate(12 12) scale(1.35)" fill="none" stroke="${v.waiting ? amber : '#e9eaee'}" stroke-width="1.9" stroke-linejoin="round">${PEN}</g>` +
+          textAt(14, 68, v.waiting ? 'On your Mac' : 'Other', 19, '#fff', 700);
+        wrap(v.waiting ? 'type or dictate, then Return' : 'type or dictate your own answer', 17, 3).forEach((l, i) => { inner += textAt(14, 89 + i * 16, l, 13.5, '#9ea2ad'); });
+      }
+      return frame(inner);
+    }
+    case 'question.review':
+      return frame(choiceCap(false, v.reading ? '#fff' : '#22c55e', 4) + textAt(14, 34, cut(v.header, 13), 16, '#22c55e', 700) +
+        wrap(v.answer, 12, 4).map((l, i) => textAt(14, 64 + i * 20, l, 18, '#fff', 700)).join(''));
+    default: return null;
+  }
+}
+
+// The knob's screen while it reads: what it is on, and how far along that is.
+function readFace({ label, at, of }, bar) {
+  return frame(`${bar}${captionText(72, 40, 'READ')}${textAt(72, 92, label, 44, '#fff', 700, 'middle')}` +
+    Array.from({ length: of }, (_, i) => `<circle cx="${72 - (of - 1) * 8 + i * 16}" cy="120" r="5" fill="${i === at ? '#fff' : '#3a3d46'}"/>`).join(''));
+}
+
 // A key's name as its face shows it: capitals, cut to what fits across a key.
 function keyName(label) {
   const s = String(label).toUpperCase();
@@ -258,7 +328,8 @@ function slotFace(slot, tick) {
       `<text x="69" y="35" text-anchor="middle" font-size="14" font-weight="700" fill="${slot.aimed ? '#0d0e10' : '#d5d7de'}">RC</text>`;
   }
   if (slot.aimed) inner += `<rect x="8" y="8" width="${U - 16}" height="${U - 16}" rx="12" fill="none" stroke="#ffffff" stroke-width="3"/>`;
-  const foot = st === 'idle' || st === 'seen' ? slot.project : LABELS[st];
+  const asks = st === 'input' && slot.questions ? (slot.questions > 1 ? `${slot.questions} questions` : 'question') : '';
+  const foot = asks || (st === 'idle' || st === 'seen' ? slot.project : LABELS[st]);
   inner += `<text x="14" y="${U - 12}" font-size="16" font-weight="600" fill="${st === 'idle' || st === 'seen' ? '#6f7380' : c}">${esc(String(foot || '').slice(0, 16))}</text>`;
   if (slot.index !== undefined) {
     inner += `<text x="${U - 14}" y="${U - 12}" text-anchor="end" font-size="16" font-weight="600" fill="#b9bcc5">${slot.index + 1}</text>`;
@@ -444,7 +515,7 @@ function stripFace(action, data = {}) {
   // While Voice is opening a closed app, before dictation can start.
   const opening = action === 'voice' && !live && data.opening;
   const tint = live ? '#ef4444' : opening ? COLORS.input : ({ voice: '#38bdf8', stop: '#ef4444' }[action] || '#c7c9d1');
-  const label = live ? 'LISTENING' : opening ? 'OPENING' : ({ voice: 'VOICE', stop: 'STOP' }[action] || '');
+  const label = live ? 'LISTENING' : opening ? 'OPENING' : ({ voice: data.question ? 'OTHER' : 'VOICE', stop: 'STOP' }[action] || '');
   let inner = bar;
   if (live) inner += `<rect width="144" height="144" fill="${tint}" opacity="${data.tick % 2 ? 0.22 : 0.1}"/>`;
   inner += icon(action, 36, 18, 72, tint, 2.1);
@@ -468,7 +539,7 @@ function readout(face, d) {
   const accent = d.providerAccent || '#c7c9d1';
   switch (face) {
     case 'effort': return { caption: 'EFFORT', value: d.level || '?', color: effortColor(d.level, levelsOf(d)) };
-    case 'voice': return { caption: 'VOICE', value: d.listening ? 'LISTENING' : d.opening ? 'OPENING' : 'ready', color: d.listening ? COLORS.error : d.opening ? COLORS.input : '#38bdf8' };
+    case 'voice': return { caption: d.question ? 'OTHER' : 'VOICE', value: d.listening ? 'LISTENING' : d.opening ? 'OPENING' : 'ready', color: d.listening ? COLORS.error : d.opening ? COLORS.input : '#38bdf8' };
     case 'stop': return { caption: 'STOP', value: d.working ? `${d.working} working` : 'idle', color: COLORS.error };
     case 'model': return { caption: 'MODEL', value: d.model || '?', color: d.modelPending ? COLORS.input : accent };
     case 'next': return { caption: 'NEEDS YOU', value: d.waiting ? String(d.waiting) : 'none', color: d.waiting ? (d.waitingError ? COLORS.error : COLORS.input) : '#8a8e99', detail: d.waitingTitle };
@@ -509,6 +580,11 @@ function sessionDots(x, states, tick, hidden) {
 // The widget as one picture per screen it covers.
 function stripWidget(face, data = {}, span = 1) {
   if (face === 'blank' || !face) return Array.from({ length: span }, () => frame(''));
+  // While a question's choices are open, the knob reads and Voice is Other.
+  if (data.question && (face === 'effort' || (face === 'voice' && !data.question.other))) {
+    const bar = data.providerAccent ? `<rect width="${U}" height="6" fill="${data.providerAccent}"/>` : '';
+    return Array.from({ length: span }, (_, i) => (face === 'effort' && i === span - 1 ? readFace(data.question, bar) : frame(bar)));
+  }
   if (span === 1 && ['voice', 'stop', 'effort'].includes(face)) return [stripFace(face, data)];
   const width = cellX(span - 1) + U;
   let inner = data.providerAccent ? `<rect width="${width}" height="6" fill="${data.providerAccent}"/>` : '';
@@ -643,7 +719,7 @@ function assistantPageFace(b, view, tick) {
 }
 
 module.exports = {
-  assistantFace, assistantPageFace,
+  assistantFace, assistantPageFace, questionFace,
   pictureFace, behindFace, shrinkPicture, stripWidget,
   slotFace, commandFace, askFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
   toRgba, toPng, toJpeg, encodeJpeg, toDataUrl,
