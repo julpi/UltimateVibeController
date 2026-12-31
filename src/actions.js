@@ -33,8 +33,8 @@ const answer = behavior => (d, k, s) => d.answer(s, behavior, k.index);
 const tell = cmd => (d, k, s) => d.tell(s, cmd, k.index);
 
 // Approve, Reject and Stop type into the app in front, so with no rc session chosen only that app's
-// own sessions count (those have a hostId), not one in a terminal or under `claude rc`.
-const anyInApp = (d, test) => [...d.store().all.values()].some(s => s.hostId && test(s));
+// own sessions count (`inApp`), not one in a terminal or under `claude rc`.
+const anyInApp = (d, test) => [...d.store().all.values()].some(s => s.inApp && test(s));
 // What waits on you where the deck looks now, longest wait first: the sessions of the chosen project,
 // or on All every session and the assistant's subthreads. (On the assistant's own page Needs you is
 // that page's.)

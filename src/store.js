@@ -251,7 +251,7 @@ class Store {
       if (hook && hook.state === 'ended') continue;
       const res = resolve(r, hook, this.cfg, now);
       all.set(r.id, {
-        key: r.id, hostId: r.id, title: r.title || (hook && hook.firstPrompt) || base(r.cwd) || 'Session',
+        key: r.id, hostId: r.id, inApp: true, title: r.title || (hook && hook.firstPrompt) || base(r.cwd) || 'Session',
         project: base(r.root || r.cwd), root: r.root, effort: r.effort,
         model: (hook && hook.model && hook.at >= r.lastActivityAt) ? hook.model : (r.model || (hook && hook.model) || ''),
         lastActivity: Math.max(r.lastActivityAt, hook ? hook.at : 0),
@@ -266,7 +266,9 @@ class Store {
         const res = resolve(null, h, this.cfg, now);
         const root = projectRoot(h.cwd);
         all.set(key, {
-          key, linked: !!h.linked, cliSessionId: h.cliSessionId || '', hostId: h.hostSessionId || '', title: h.title || h.firstPrompt || base(h.cwd) || 'CLI session',
+          key, linked: !!h.linked, cliSessionId: h.cliSessionId || '', hostId: h.hostSessionId || '',
+          inApp: !!h.hostSessionId || h.entrypoint === 'claude-desktop', // not in a terminal or under `claude rc`
+          title: h.title || h.firstPrompt || base(h.cwd) || 'CLI session',
           project: base(root), root, effort: h.effort || '', model: h.model || '', lastActivity: h.at, lastFocusedAt: 0, ...res,
         });
       }

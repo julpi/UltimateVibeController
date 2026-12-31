@@ -57,12 +57,18 @@ test('one open card is enough among chats that only wait for a reply', () => {
 });
 
 test('a session outside the app lights neither: the keys type into the app', () => {
-  const rc = { key: 'rc_x', linked: true, live: true, hostSessionId: '', cliSessionId: 'x' };
-  const cli = { key: 'cli_y', hostSessionId: '', cliSessionId: 'y' };
+  const rc = { key: 'rc_x', linked: true, live: true, hostSessionId: '', cliSessionId: 'x', entrypoint: 'sdk-cli' };
+  const cli = { key: 'cli_y', hostSessionId: '', cliSessionId: 'y', entrypoint: 'cli' };
   for (const s of [rc, cli]) {
     assert.deepEqual(lit({ hooks: [hook({ ...s, state: 'input', detail: 'Allow Bash?' })] }), { approve: false, stop: false, next: true }, s.key);
     assert.deepEqual(lit({ hooks: [hook({ ...s, state: 'working' })] }), { approve: false, stop: false, next: false }, s.key);
   }
+});
+
+test('a session of the app whose id the hook did not get still counts', () => {
+  const h = { key: 'cli_z', hostSessionId: '', cliSessionId: 'z', entrypoint: 'claude-desktop' };
+  assert.equal(lit({ hooks: [hook({ ...h, state: 'input', detail: 'Allow Bash?' })] }).approve, true);
+  assert.equal(lit({ hooks: [hook({ ...h, state: 'working' })] }).stop, true);
 });
 
 test('Stop lights while a session in the app works', () => {
