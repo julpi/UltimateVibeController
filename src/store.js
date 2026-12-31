@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { LOCAL, ROAMING: APPDATA, DECK_DIR } = require('./platform');
+const { t } = require('./locale');
 const STATE_DIR = path.join(DECK_DIR, 'state');
 const CONFIG_FILE = path.join(DECK_DIR, 'config.json');
 const DAY = 86400 * 1000;
@@ -16,6 +17,8 @@ const SLOTS = 12;
 const MAX_SLOTS = 150;
 
 const DEFAULT_CONFIG = {
+  language: 'system',     // of every text the deck shows: system, or one in src/lang/ (en, it)
+  region: 'system',       // how numbers, dates and times are written: system, a country (IT) or a locale (fr-CA)
   windowHours: 12,        // show sessions active in the last N hours
   projectDays: 7,         // the Project key cycles through projects active in the last N days
   projectCount: 5,        // ... at most this many, most recent first
@@ -246,7 +249,7 @@ class Store {
       if (hook && hook.state === 'ended') continue;
       const res = resolve(r, hook, this.cfg, now);
       all.set(r.id, {
-        key: r.id, hostId: r.id, title: r.title || (hook && hook.firstPrompt) || base(r.cwd) || 'Session',
+        key: r.id, hostId: r.id, title: r.title || (hook && hook.firstPrompt) || base(r.cwd) || t('session.untitled'),
         project: base(r.root || r.cwd), root: r.root, effort: r.effort,
         model: (hook && hook.model && hook.at >= r.lastActivityAt) ? hook.model : (r.model || (hook && hook.model) || ''),
         lastActivity: Math.max(r.lastActivityAt, hook ? hook.at : 0),
@@ -261,7 +264,7 @@ class Store {
         const res = resolve(null, h, this.cfg, now);
         const root = projectRoot(h.cwd);
         all.set(key, {
-          key, linked: !!h.linked, cliSessionId: h.cliSessionId || '', hostId: h.hostSessionId || '', title: h.title || h.firstPrompt || base(h.cwd) || 'CLI session',
+          key, linked: !!h.linked, cliSessionId: h.cliSessionId || '', hostId: h.hostSessionId || '', title: h.title || h.firstPrompt || base(h.cwd) || t('session.cli'),
           project: base(root), root, effort: h.effort || '', model: h.model || '', lastActivity: h.at, lastFocusedAt: 0, ...res,
         });
       }

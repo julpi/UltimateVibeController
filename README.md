@@ -204,6 +204,10 @@ While the deck runs, a small pad icon sits in the menu bar. Its menu has:
 - **Open Sample Config**: opens `config.example.json`, every setting at its default, copied next to
   `config.json` each time the deck starts. Copy the lines you want into `config.json`; edits to the
   sample itself are not read.
+- **Language**: of every text the deck shows, on the pad and in this menu. **Use System** (the
+  default) follows the Mac's own language, or English where the deck does not have it.
+- **Region**: how dates, times and numbers are written, apart from the language, with an example
+  beside each country. **Use System** (the default) follows the Mac's own region.
 - **Quit Vibe Controller**: unloads the LaunchAgent (so it is not restarted), puts the pad to
   sleep and removes the icon. Start it again by logging in again, or with
   `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.vibecontroller.deck.plist`.
@@ -211,6 +215,27 @@ While the deck runs, a small pad icon sits in the menu bar. Its menu has:
 The icon is a small Swift helper (`src/menubar/DeckMenu.swift`), compiled with `swiftc` (Xcode
 Command Line Tools) into the deck folder the first time the deck starts, and again whenever the
 source changes. Set `"menubar": false` in `config.json` to go without it.
+
+### Language and region
+
+A choice in either menu shows on the pad at once. It is saved as `"language"` and `"region"` in
+`config.json`, where both can also be written by hand, on Windows too:
+
+- **`language`**: `"system"`, `"en"` or `"it"`.
+- **`region`**: `"system"`, a country (`"IT"`, `"CH"`), or a full locale where a country has more than
+  one way (`"fr-CA"`). Formats come from Node, which knows every country. Separators or date styles
+  changed by hand in System Settings are not read. So far the only things on the pad this can touch
+  are large counts: it shows no date, clock time or decimal yet.
+
+Project and session names, tool requests, models and effort levels (`high`, `xhigh`) come from the
+apps and stay as they are. So do names you give keys yourself (`label`). The log, the setup scripts
+and the files for layout editors are in English.
+
+To add a language, copy `src/lang/en.json` to `src/lang/<code>.json` and translate the values: it is
+on the menu by itself. Code that draws a text reads it with `t('some.key')` from `src/locale.js`, and
+prints a number, date or time with `number()`, `date()` or `time()` from there. `npm test` fails when
+a language lacks a text, when a text is written into the drawing code, or when a word does not fit
+its screen.
 
 ### Mac shortcuts
 

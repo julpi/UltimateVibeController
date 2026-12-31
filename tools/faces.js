@@ -5,6 +5,7 @@
 //   node tools/faces.js --demo                       Claude, made-up sessions
 //   node tools/faces.js --provider codex             Codex, real sessions
 //   node tools/faces.js --demo --provider antigravity
+//   node tools/faces.js --demo --language it         in another language than config.json's
 const fs = require('node:fs');
 const path = require('node:path');
 const R = require('../src/render');
@@ -13,6 +14,10 @@ const { resolve, forApp, assistantControls, reachWith, LIVE_FACES } = require('.
 const { createPictures } = require('../src/pictures');
 const { loadConfig, DECK_DIR } = require('../src/store');
 const ALL = resolve(loadConfig());
+const L = require('../src/locale');
+const langIdx = process.argv.indexOf('--language');
+L.readSystem();
+L.apply({ ...loadConfig(), ...(langIdx !== -1 ? { language: process.argv[langIdx + 1] } : {}) });
 const { createAssistantPage, offered, sampleThreads } = require('../src/assistant-page');
 for (const p of ALL.problems) console.log(`layout: ${p}`);
 const { Store, snapshot } = require('../src/store');
@@ -78,13 +83,12 @@ const model = (st.focused && st.focused.model) || (prov.id === 'codex' ? 'gpt-5.
 const effort = (st.focused && st.focused.effort) || prov.defaultEffort || 'high';
 const efforts = prov.effortsFor(model);
 
-const NAMES = { new: 'New', approve: 'Approve', reject: 'Reject', ship: 'Ship', plan: 'Plan', voice: 'Voice', stop: 'Stop' };
 function faceFor(b) {
   const over = R.assistantPageFace(b, assistantPage, tick);
   if (over) return over;
   const image = pictures.get('image', b.image);
   if (LIVE_FACES.includes(b.face)) return image ? R.behindFace(liveFace(b), image) : liveFace(b);
-  const label = b.label ?? NAMES[b.face] ?? '';
+  const label = b.label ?? R.faceName(b.face);
   if (image) return R.pictureFace(image, label, { name: b.face });
   const symbol = pictures.get('icon', b.icon);
   return b.face === 'blank' && !symbol && !label ? R.frame('') : R.commandFace(b.face, label, { symbol });
@@ -98,15 +102,13 @@ function liveFace(b) {
     case 'effort': return R.effortFace(effort, false, tick, efforts, LAYOUT.effortColors);
     case 'next': {
       const list = st.needsMe();
-      const err = list.some(s => s && s.state === 'error');
-      return R.commandFace('next', list.length ? 'Needs you' : 'All clear',
-        list.length ? { accent: err ? R.COLORS.error : R.COLORS.input, badge: String(list.length) } : {});
+      return R.nextFace(list.length, list.some(s => s && s.state === 'error'));
     }
     case 'page': {
       const total = st.slots.filter(Boolean).length;
       const open = assistantPage.isOpen();
       return R.pageFace(0, open ? assistantPage.pages() : total > LAYOUT.slotsPerPage ? 2 : 1, open ? 0 : st.overflow, {
-        label: 'THIS PC', remote: false, forced: false, online: true,
+        label: L.t('page.thisPc'), remote: false, forced: false, online: true,
         providerLabel: prov.label, providerAccent: prov.accent, providerForced: false,
       }, open ? assistantPage.perPage() : LAYOUT.slotsPerPage);
     }
@@ -115,7 +117,7 @@ function liveFace(b) {
       const i = name ? st.projects.findIndex(p => p.name.toLowerCase() === name.toLowerCase()) : -1;
       if (assistantPage.isOpen()) {
         const s = assistantPage.summary();
-        return R.projectFace(s.name, 0, 0, s.waiting + s.failed, st.needsMe(true).length + st.needsMe(false).length, 'ASSISTANT');
+        return R.projectFace(s.name, 0, 0, s.waiting + s.failed, st.needsMe(true).length + st.needsMe(false).length, L.t('project.assistant'));
       }
       return R.projectFace(name, Math.max(0, i), st.projects.length, st.needsMe(true).length, st.needsMe(false).length);
     }
@@ -162,7 +164,7 @@ const html = `<!doctype html><meta charset="utf-8"><title>Vibe Controller deck p
   .key span { font-size:11px; color:#6f7380; letter-spacing:.4px; }
 </style>
 <h1>Vibe Controller &mdash; VSD N1 deck (${prov.label})</h1>
-<p class="sub">${demo ? 'Made-up sessions' : `Your real ${prov.label} sessions`} &middot; keys drawn at ${KEY_PX}px &middot; ${new Date().toLocaleString()}</p>
+<p class="sub">${demo ? 'Made-up sessions' : `Your real ${prov.label} sessions`} &middot; keys drawn at ${KEY_PX}px &middot; ${L.date(new Date())} ${L.time(new Date())}</p>
 <div class="deck">
 ${strip}
 ${rows}
