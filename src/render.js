@@ -215,7 +215,8 @@ function ago(ms) {
   return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
 }
 
-// One agent slot: dark face with a state-colored glow, title and age.
+// Roughly how wide a bold text is, in font sizes.
+const lettersWide = text => [...text].reduce((w, c) => w + (/[MW@%]/.test(c) ? 0.95 : /[A-Z]/.test(c) ? 0.7 : 0.57), 0);
 // The key of a Claude project: a session key's box and glow, with a second edge behind it, the name,
 // how many sessions there are and the most urgent of their states.
 const GROUP_LABELS = { input: 'needs you', error: 'error', working: 'working', done: 'done' };
@@ -231,14 +232,21 @@ function groupFace(g, tick) {
   inner += icon('folder', 12, 20, 38, '#fff', 1.9);
   const needs = g.waiting + g.failed;
   if (needs) inner += `<circle cx="116" cy="38" r="18" fill="${c}"/><text x="116" y="45" text-anchor="middle" font-size="${needs > 9 ? 17 : 21}" font-weight="700" fill="#111">${needs > 99 ? '99+' : needs}</text>`;
-  const name = g.title.length > 13 ? `${g.title.slice(0, 12).trimEnd()}\u2026` : g.title;
-  const size = Math.max(15, Math.min(24, Math.floor(116 / (name.length * 0.57))));
+  // At most 13 letters, and no wider than the key at the smallest size.
+  let name = g.title;
+  if (name.length > 13 || lettersWide(name) * 15 > 116) {
+    let kept = name.slice(0, 12);
+    while (lettersWide(`${kept}\u2026`) * 15 > 116) kept = kept.slice(0, -1);
+    name = `${kept.trimEnd()}\u2026`;
+  }
+  const size = Math.max(15, Math.min(24, Math.floor(116 / lettersWide(name))));
   inner += `<text x="14" y="84" font-size="${size}" font-weight="700" fill="#fff">${esc(name)}</text>`;
   inner += `<text x="14" y="106" font-size="16" font-weight="600" fill="#b9bcc5">${g.count} sessions</text>`;
   inner += `<text x="14" y="131" font-size="16" font-weight="600" fill="${lit ? c : '#8b8f99'}">${GROUP_LABELS[st] || 'quiet'}</text>`;
   return frame(inner);
 }
 
+// One agent slot: dark face with a state-colored glow, title and age.
 function slotFace(slot, tick) {
   if (slot && slot.group) return groupFace(slot, tick);
   if (!slot) {

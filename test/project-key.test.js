@@ -29,3 +29,13 @@ test('it can be drawn, and working pulses like a session', () => {
   assert.ok(R.toPng(R.slotFace(group({ state: 'working', working: 1 }), 0)).length > 500);
   assert.notEqual(R.slotFace(group({ state: 'working' }), 0), R.slotFace(group({ state: 'working' }), 1));
 });
+
+test('a name in wide letters stays inside the key', () => {
+  // Helvetica bold: M is 0.83 of the font size, W 0.94; the key has 116 to spare.
+  for (const [letter, wide] of [['M', 0.83], ['W', 0.94]]) {
+    const svg = R.slotFace({ group: 'x', title: letter.repeat(13), state: 'idle', count: 2, waiting: 0, failed: 0 }, 0);
+    const [, size, name] = svg.match(/font-size="(\d+)"[^>]*>([MW]+)\u2026?<\/text>/);
+    assert.ok(name.length * wide * size <= 116, `${name.length} of ${letter} at ${size}`);
+    assert.match(svg, /[MW]\u2026</);
+  }
+});
