@@ -211,7 +211,8 @@ but its keys only flash an alert. Restart `claude rc` to drive it.
   then restart `claude rc`.
 - **Questions in the Claude app** work the same way, in every folder that has the plugin: **Answer**
   and **Skip** come up while the chat that asks is the one open in the app. In another chat, its key
-  says "question" and nothing else changes. Nothing is typed into the app.
+  says "question" and nothing else changes. Nothing is typed into the app. `desktopQuestions` in
+  `config.json` turns this off.
 - **Stop**, **Model**, **Effort** and **Ship** work as usual. **Plan** asks in words, because
   these sessions have no `/plan`. Model and effort changes last for that session, and wait for the
   running turn to end. **Voice** is not available, and **New** still opens a desktop session.
@@ -230,6 +231,10 @@ While the deck runs, a small pad icon sits in the menu bar. Its menu has:
 - **Open Sample Config**: opens `config.example.json`, every setting at its default, copied next to
   `config.json` each time the deck starts. Copy the lines you want into `config.json`; edits to the
   sample itself are not read.
+- **Language**: of every text the deck shows, on the pad and in this menu. **Use System** (the
+  default) follows the Mac's own language, or English where the deck does not have it.
+- **Region**: how dates, times and numbers are written, apart from the language, with an example
+  beside each country. **Use System** (the default) follows the Mac's own region.
 - **Quit Vibe Controller**: unloads the LaunchAgent (so it is not restarted), puts the pad to
   sleep and removes the icon. Start it again by logging in again, or with
   `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.vibecontroller.deck.plist`.
@@ -237,6 +242,28 @@ While the deck runs, a small pad icon sits in the menu bar. Its menu has:
 The icon is a small Swift helper (`src/menubar/DeckMenu.swift`), compiled with `swiftc` (Xcode
 Command Line Tools) into the deck folder the first time the deck starts, and again whenever the
 source changes. Set `"menubar": false` in `config.json` to go without it.
+
+### Language and region
+
+A choice in either menu shows on the pad at once. It is saved as `"language"` and `"region"` in
+`config.json`, where both can also be written by hand, on Windows too:
+
+- **`language`**: `"system"`, `"en"` or `"it"`.
+- **`region`**: `"system"`, a country (`"IT"`, `"CH"`), or a full locale where a country has more than
+  one way (`"fr-CA"`). Formats come from Node, which knows every country. Separators or date styles
+  changed by hand in System Settings are not read. So far the only things on the pad this can touch
+  are large counts: it shows no date, clock time or decimal yet.
+
+Project and session names, tool requests, models and effort levels (`high`, `xhigh`) come from the
+apps and stay as they are. So do names you give keys yourself (`label`). The log, the setup scripts
+and the files for layout editors are in English.
+
+To add a language, copy `src/lang/en.json` to `src/lang/<code>.json` and translate the values: it is
+on the menu by itself. Code that draws a text reads it with `t('some.key')` from `src/locale.js`, and
+prints a number, date or time with `number()`, `date()` or `time()` from there. `npm test` fails when
+a language lacks a text, when a text is written into the drawing code, or when a word does not fit
+its screen. On the deck itself a text a language lacks is shown in English, and one missing in English
+too as its key.
 
 ### Mac shortcuts
 
@@ -363,9 +390,23 @@ changing a setting.
   again past this time (default `5000`); releasing after that does nothing, so a long press
   is a way to change your mind.
 - **`dimUnavailable`**: draw keys that can do nothing right now under a black veil of this
-  opacity, from 0 to 1 (try `0.6`); 0 or unset turns it off. Approve and Reject dim when no
-  session is waiting on you, Stop when none is working, Needs you when nothing needs you, and
-  Project when there are no projects. Dimmed keys still respond to presses.
+  opacity, from 0 to 1 (try `0.6`); 0 or unset turns it off. They follow what
+  the keys act on, and change with it, whether you move on the pad or in the app:
+  - Approve and Reject light while the chat on screen in the Claude app has an open card (a
+    permission or a plan), and Stop while that chat is working. A question with choices lights only
+    Needs you: you answer it in the app. A card in another chat
+    lights Needs you, not them: go to it with Needs you or its session key. A chat that ended its
+    turn and waits for your reply lights only Needs you.
+  - Once the keys drive a `claude rc` session (you tapped it, Needs you took you there, or it is the
+    only one and the Claude app is closed), its own permission request or turn decides. Opening a
+    chat in the app, or going to the app, hands the keys back to the chat on screen.
+  - Needs you dims when nothing needs you, and Project when there are no projects.
+
+  Which chat is on screen comes from the Claude app's log (`main.log`). When that does not tell, and
+  in the other apps, a card in any chat of the app counts.
+  Dimmed keys still respond to presses, except that Approve, Reject and Stop send nothing while what
+  they are for is in a chat that is not on screen, nor Approve and Reject while the chat on screen
+  only has a question open.
 - **`pageCycle`**: which apps holding Page cycles through. `"all"` (the default) offers every
   supported app; `"running"` offers only the ones that are open (on macOS the list follows apps
   opening and quitting; on Windows it is checked once a minute). On a closed app (macOS), New opens
@@ -375,6 +416,8 @@ changing a setting.
   effort it saw in each app (`state/deck-picks.json`). New or Voice on a closed app opens it on a
   new session, applies them (Claude, as `/model` and `/effort`), and for Voice starts dictation
   last; the Voice strip shows OPENING until then.
+- **`desktopQuestions`**: `false` keeps questions from the Claude app's own chats off the pad, so you
+  answer them in the app. Those of `claude rc` sessions still come. `true` by default.
 - **`codexShortcuts`**: override the keys sent to the Codex app, as SendKeys strings (`^` Ctrl,
   `+` Shift, `%` Alt/Option, `#` Cmd on macOS): `focus` (put the cursor in the message box; none
   on macOS), `clear`, `dictate`, `recentModels`, `effortUp`, `effortDown`. `""` turns a step off.

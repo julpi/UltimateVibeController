@@ -8,6 +8,7 @@
 // Built like the page of a question's choices (question-page.js): it replaces whole bindings, and a
 // binding names the request it is for, so a press that began on one never answers the next.
 const C = require('./controls');
+const { t } = require('./locale');
 const { SETTLE_MS, OFF, LEAVES, areaOf, pieces, clean } = require('./question-page');
 
 const GESTURES = [...C.GESTURES, ...C.TURNS];
@@ -18,10 +19,13 @@ const REMAP = {
 for (const a of OFF) REMAP[a] = 'none';
 
 const ONCE = { id: 'once', scope: 'request', detail: '' };
-const LABELS = { once: 'Allow once', always: 'Always allow', auto: 'Allow, then Auto' };
+const NAMES = { once: () => t('allow.once'), always: () => t('allow.always'), auto: () => t('allow.auto') };
 // How far a choice reaches, as the plugin names it (plugin/hooks/link.mjs, choicesOf).
-const CHIPS = { request: 'THIS REQUEST', acceptEdits: 'ACCEPT EDITS', session: 'WHOLE SESSION', localSettings: 'THIS PROJECT', projectSettings: 'PROJECT, TEAM', userSettings: 'EVERYWHERE' };
-const known = c => c && c.id !== ONCE.id && Object.hasOwn(LABELS, c.id) && Object.hasOwn(CHIPS, c.scope);
+const CHIPS = {
+  request: () => t('allow.request'), acceptEdits: () => t('allow.acceptEdits'), session: () => t('allow.session'),
+  localSettings: () => t('allow.localSettings'), projectSettings: () => t('allow.projectSettings'), userSettings: () => t('allow.userSettings'),
+};
+const known = c => c && c.id !== ONCE.id && Object.hasOwn(NAMES, c.id) && Object.hasOwn(CHIPS, c.scope);
 
 // base(id)      the control's binding without this page
 // controls()    the layout in force
@@ -131,8 +135,8 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
         window = mine;
         const about = ask;
         mine.close = d.typeAnswer({
-          title: info.title || '', text: '', button: 'Reject with note',
-          question: `${ask.tool}: ${clean(ask.summary)}\n\nReject this, and tell Claude what to do instead:`,
+          title: info.title || '', text: '', button: t('window.reject'),
+          question: `${ask.tool}: ${clean(ask.summary)}\n\n${t('window.rejectHint')}`,
         }, text => {
           if (window !== mine) return; // answered elsewhere meanwhile
           window = null;
@@ -150,7 +154,7 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
   // What the knob goes through: the request piece by piece, then each choice in full.
   function reading() {
     const cut = (text, option) => pieces(text).map((lines, i, all) => ({ lines, option, more: i < all.length - 1 }));
-    return [...cut(ask.summary, null), ...choices().flatMap(c => cut(`${LABELS[c.id]}: ${c.detail || CHIPS[c.scope].toLowerCase()}`, c.id))];
+    return [...cut(ask.summary, null), ...choices().flatMap(c => cut(`${NAMES[c.id]()}: ${c.detail || CHIPS[c.scope]().toLowerCase()}`, c.id))];
   }
   const readAt = () => reading()[Math.min(st.read, reading().length - 1)];
   const letter = id => String.fromCharCode(65 + choices().findIndex(c => c.id === id));
@@ -161,11 +165,11 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
     switch (b.face) {
       case 'allow.card': {
         const at = readAt();
-        return { label: at.option ? 'In full' : clean(ask.tool).split('__').pop(), count: '', lines: at.lines, more: at.more, back: 'Sessions' };
+        return { label: at.option ? t('allow.inFull') : clean(ask.tool).split('__').pop(), count: '', lines: at.lines, more: at.more, back: t('question.sessions') };
       }
       case 'allow.choice': {
         const c = choices().find(x => x.id === b.option);
-        return { id: c.id, label: LABELS[c.id], chip: CHIPS[c.scope], detail: clean(c.detail), reading: readAt().option === c.id };
+        return { id: c.id, label: NAMES[c.id](), chip: CHIPS[c.scope](), detail: clean(c.detail), reading: readAt().option === c.id };
       }
       default: return null;
     }
@@ -174,7 +178,7 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
     if (!open) return null;
     const { option } = readAt();
     return {
-      label: option === null ? 'Q' : letter(option), at: option === null ? 0 : choices().findIndex(c => c.id === option) + 1,
+      label: option === null ? t('question.short') : letter(option), at: option === null ? 0 : choices().findIndex(c => c.id === option) + 1,
       of: choices().length + 1, other: false,
     };
   }

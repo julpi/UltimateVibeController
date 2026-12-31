@@ -1,0 +1,223 @@
+// Which chat the Claude app has open, read from the app's own log, and what the keys make of it.
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'deck-open-chat-'));
+process.env.HOME = home;
+process.env.LOCALAPPDATA = path.join(home, 'Local');
+process.env.APPDATA = path.join(home, 'Roaming');
+const { createOpenChat, createArrival } = require('../src/open-chat');
+const { Store } = require('../src/store');
+const { available, perform } = require('../src/actions');
+after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+const T = '2026-12-31 18:28:42 [info] ';
+const FOCUS = id => `${T}[CCD] LocalSessions.setFocusedSession: sessionId=${id}\n`;
+const START = `${T}[startup-perf] main window created 458 ms after launch, state { visible: true }\n`;
+const SENT = id => `${T}LocalSessions.sendMessage: sessionId=${id}, messageLength=41, imageCount=0\n`;
+let n = 0;
+function log(text, old) {
+  const dir = path.join(home, `logs${n++}`);
+  fs.mkdirSync(dir);
+  const file = path.join(dir, 'main.log');
+  if (text !== undefined) fs.writeFileSync(file, text);
+  if (old !== undefined) fs.writeFileSync(path.join(dir, 'main1.log'), old);
+  const chat = createOpenChat([dir]);
+  return { dir, file, read: chat.read, add: t => fs.appendFileSync(file, t) };
+}
+
+test('the open chat is the last one the app logged', () => {
+  const l = log(FOCUS('local_a') + FOCUS('null') + FOCUS('local_b') + `${T}something else\n`);
+  assert.equal(l.read(), 'local_b');
+  l.add(FOCUS('null'));
+  assert.equal(l.read(), null, 'no chat open');
+  l.add(FOCUS('session_01X'));
+  assert.equal(l.read(), 'session_01X');
+});
+
+test('nothing to go by: unknown, not "no chat"', () => {
+  assert.equal(log().read(), undefined);
+  assert.equal(log(`${T}something else\n`).read(), undefined);
+  assert.equal(createOpenChat([path.join(home, 'nowhere')]).read(), undefined);
+});
+
+test('a line written in two parts counts once it is whole', () => {
+  const l = log(FOCUS('local_a'));
+  l.read();
+  const line = FOCUS('local_bcd');
+  l.add(line.slice(0, -4));
+  assert.equal(l.read(), 'local_a');
+  l.add(line.slice(-4));
+  assert.equal(l.read(), 'local_bcd');
+});
+
+test('the app starts with no chat open until it logs one', () => {
+  const l = log(FOCUS('local_a') + START);
+  assert.equal(l.read(), null);
+  l.add(FOCUS('local_a'));
+  assert.equal(l.read(), 'local_a');
+});
+
+test('the log starts over: the lines before and after the change both count', () => {
+  const l = log(FOCUS('local_a'));
+  assert.equal(l.read(), 'local_a');
+  l.add(FOCUS('local_b'));
+  fs.renameSync(l.file, path.join(l.dir, 'main1.log'));
+  l.read(); // the new file is not there yet
+  fs.writeFileSync(l.file, `${T}something else\n`);
+  assert.equal(l.read(), 'local_b');
+  l.add(FOCUS('local_c'));
+  assert.equal(l.read(), 'local_c');
+});
+
+test('a deck that starts just after the log started over looks in the older one', () => {
+  assert.equal(log(`${T}something else\n`, FOCUS('local_a')).read(), 'local_a');
+});
+
+test('a message sent in a chat that is not the open one: the log is not to be trusted until it names a chat again', () => {
+  const l = log(FOCUS('local_a') + SENT('local_a'));
+  assert.equal(l.read(), 'local_a');
+  l.add(SENT('local_b'));
+  assert.equal(l.read(), undefined);
+  l.add(FOCUS('local_c'));
+  assert.equal(l.read(), 'local_c');
+});
+
+// ---------- the keys ----------
+const now = Date.now();
+const record = over => ({
+  id: 'local_a', cwd: '/w/p', root: '/w/p', title: 'Task', lastActivityAt: now - 60e3, createdAt: now - 90e3,
+  lastFocusedAt: 0, completedTurns: 1, tm: now - 60e3, summary: null, summaryFresh: false, ...over,
+});
+const hook = (id, state) => ({ key: id, hostSessionId: id, cwd: '/w/p', at: now - 59e3, state });
+const both = { records: [record(), record({ id: 'local_b', model: 'claude-opus-5', lastFocusedAt: 1 })] };
+function deck(snap, more = {}) {
+  const st = new Store(() => {}, `t${Math.random()}`);
+  st.apply({ now, records: [], hooks: [], ...snap });
+  const did = [];
+  const d = {
+    store: () => st, assistantNeeds: () => [], log: () => {}, host: () => 'local', busyOpening: () => false,
+    provider: () => ({ id: 'claude', actions: { approve: () => 'approve', reject: () => 'reject', stop: () => 'stop' } }),
+    send: c => did.push(c), ok: () => did.push('ok'), alert: () => did.push('alert'), ...more,
+  };
+  return { st, d, press: name => { did.length = 0; perform(d, name, { index: 1 }); return [...did]; }, on: name => available(d, name) };
+}
+
+test('Approve and Reject light only while the chat with the card is on screen', () => {
+  const hooks = [hook('local_a', 'input'), hook('local_b', 'stopped')];
+  for (const [openChat, lit] of [['local_a', true], ['local_b', false], ['session_01X', false], [null, false], [undefined, true]]) {
+    const k = deck({ ...both, hooks, openChat });
+    assert.equal(k.on('approve'), lit, `approve, ${openChat} open`);
+    assert.equal(k.on('reject'), lit, `reject, ${openChat} open`);
+    assert.equal(k.on('next'), true, 'Needs you still leads there');
+  }
+});
+
+test('Stop lights only while the chat that works is on screen', () => {
+  const hooks = [hook('local_a', 'working'), hook('local_b', 'stopped')];
+  for (const [openChat, lit] of [['local_a', true], ['local_b', false], [null, false], [undefined, true]]) {
+    assert.equal(deck({ ...both, hooks, openChat }).on('stop'), lit, `${openChat} open`);
+  }
+});
+
+test('a press while what it is for is in another chat types nothing', () => {
+  const card = deck({ ...both, hooks: [hook('local_a', 'input')], openChat: 'local_b' });
+  assert.deepEqual(card.press('approve'), ['alert']);
+  assert.deepEqual(card.press('reject'), ['alert']);
+  const turn = deck({ ...both, hooks: [hook('local_a', 'working')], openChat: 'local_b' });
+  assert.deepEqual(turn.press('stop'), ['alert']);
+});
+
+test('a press still goes out when the chat is on screen, is not known, or no other chat has a card', () => {
+  const hooks = [hook('local_a', 'input')];
+  assert.deepEqual(deck({ ...both, hooks, openChat: 'local_a' }).press('approve'), ['approve', 'ok']);
+  assert.deepEqual(deck({ ...both, hooks }).press('approve'), ['approve', 'ok']);
+  // The deck may not know of a card yet, so a dimmed key alone does not refuse.
+  assert.deepEqual(deck({ ...both, openChat: 'local_a' }).press('approve'), ['approve', 'ok']);
+});
+
+test('on the way to another chat neither lights nor sends: the old one may still be on screen', () => {
+  const k = deck({ ...both, hooks: [hook('local_a', 'input')], openChat: 'local_a' }, { arriving: () => true });
+  assert.equal(k.on('approve'), false);
+  assert.deepEqual(k.press('approve'), ['alert']);
+});
+
+test('a session of the app whose id the deck did not get counts unless another chat is known to be open', () => {
+  const h = { key: 'cli_z', hostSessionId: '', cliSessionId: 'z', entrypoint: 'claude-desktop', cwd: '/w/p', at: now - 1000, state: 'input' };
+  assert.equal(deck({ hooks: [h], openChat: 'local_new' }).on('approve'), true);
+  assert.equal(deck({ ...both, hooks: [h], openChat: 'local_a' }).on('approve'), false);
+  assert.equal(deck({ hooks: [h], openChat: null }).on('approve'), false);
+});
+
+test('the model and effort shown are those of the open chat, not of the one the records say was looked at last', () => {
+  const records = [record({ lastFocusedAt: now }), record({ id: 'local_b' })];
+  assert.equal(deck({ records, openChat: 'local_b' }).st.focused.id, 'local_b');
+  assert.equal(deck({ records, openChat: null }).st.focused.id, 'local_a');
+});
+
+// ---------- going there from the pad ----------
+test('a jump is on its way until the app says that chat is open, or it takes too long', () => {
+  let t = 0;
+  const a = createArrival({ now: () => t });
+  assert.equal(a.pending('local_a'), false);
+  a.go('local_b');
+  assert.equal(a.pending('local_a'), true);
+  assert.equal(a.pending('local_b'), false, 'there');
+  a.go('local_b');
+  assert.equal(a.pending(undefined), false, 'no way to tell when it is there');
+  a.go('local_b');
+  t = 3001;
+  assert.equal(a.pending('local_a'), false, 'it never came');
+});
+
+test('a chat you opened in the app is told from one the pad opened', () => {
+  let t = 0;
+  const a = createArrival({ now: () => t });
+  a.go('local_b');
+  assert.equal(a.mine('local_a'), false);
+  assert.equal(a.mine('local_b'), true);
+  assert.equal(a.mine('local_b'), false, 'you went back there yourself');
+  a.go('local_b');
+  t = 11e3;
+  assert.equal(a.mine('local_b'), false);
+});
+
+test('a press on Approve or Reject while the chat on screen only has a question types nothing', () => {
+  const q = { ...hook('local_a', 'input'), detail: 'Allow AskUserQuestion?' };
+  for (const openChat of ['local_a', undefined]) {
+    const k = deck({ ...both, hooks: [q], openChat });
+    assert.deepEqual(k.press('approve'), ['alert'], `${openChat}`);
+    assert.deepEqual(k.press('reject'), ['alert'], `${openChat}`);
+    assert.deepEqual(k.press('stop'), ['stop', 'ok'], 'Stop is as before');
+  }
+  // A permission request beside it is what the press is for.
+  const asks = [{ tool: 'AskUserQuestion' }, { tool: 'Bash' }];
+  assert.deepEqual(deck({ ...both, hooks: [{ ...q, asks }], openChat: 'local_a' }).press('approve'), ['approve', 'ok']);
+  // Nor may it land in the chat on screen while the question is in another.
+  for (const openChat of ['local_b', null]) {
+    assert.deepEqual(deck({ ...both, hooks: [q], openChat }).press('approve'), ['alert'], `${openChat} open`);
+    assert.deepEqual(deck({ ...both, hooks: [q], openChat }).press('reject'), ['alert'], `${openChat} open`);
+  }
+});
+
+test('on a claude rc session the keys still answer its question', () => {
+  const s = { key: 'rc_x', cliSessionId: 'x', state: 'input' };
+  const said = [];
+  const q = { ...hook('local_a', 'input'), detail: 'AskUserQuestion' };
+  const k = deck({ ...both, hooks: [q], openChat: 'local_a' }, { aimed: () => s, answer: (_, behavior) => said.push(behavior) });
+  assert.deepEqual(k.press('approve'), []);
+  assert.deepEqual(k.press('reject'), []);
+  assert.deepEqual(said, ['allow', 'deny']);
+});
+
+test('a question of the Codex app is not a request either', () => {
+  for (const detail of ['request_user_input', 'Allow request_user_input?']) {
+    const k = deck({ records: [record({ id: 'c1' })], hooks: [{ key: 'c1', agent: 'codex', cwd: '/w/p', at: now - 1000, state: 'input', detail }] });
+    assert.equal(k.on('approve'), false, detail);
+    assert.equal(k.on('next'), true, detail);
+    assert.deepEqual(k.press('approve'), ['alert'], detail);
+  }
+});

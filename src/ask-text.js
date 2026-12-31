@@ -1,6 +1,7 @@
 // Your own words for a question ("Other"): the pad has no keyboard, so a small window opens on the
 // Mac to type or dictate in. A plain system dialog, which needs no permission of its own.
 const path = require('node:path');
+const { t } = require('./locale');
 
 const SCRIPT = path.join(__dirname, 'ask-text-mac.jxa');
 
@@ -24,9 +25,9 @@ function createAskText({ spawn, log }) {
       end(r && typeof r.text === 'string' ? r.text : null);
     });
     p.stdin.end(JSON.stringify({
-      title: title ? `${title} asks` : 'Claude asks',
-      message: question + (ticked.length ? `\n\nAlso ticked on the pad: ${ticked.join(', ')}` : ''),
-      text, button,
+      title: t('window.asks', { name: title || 'Claude' }),
+      message: question + (ticked.length ? `\n\n${t('window.ticked', { list: ticked.join(', ') })}` : ''),
+      text, button: button || t('window.answer'), cancel: t('window.cancel'),
     }));
     return () => { over = true; p.kill(); };
   };

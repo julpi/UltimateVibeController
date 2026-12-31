@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { LOCAL, ROAMING: APPDATA, DECK_DIR } = require('./platform');
+const { t } = require('./locale');
 const STATE_DIR = path.join(DECK_DIR, 'state');
 const CONFIG_FILE = path.join(DECK_DIR, 'config.json');
 const DAY = 86400 * 1000;
@@ -16,6 +17,8 @@ const SLOTS = 12;
 const MAX_SLOTS = 150;
 
 const DEFAULT_CONFIG = {
+  language: 'system',     // of every text the deck shows: system, or one in src/lang/ (en, it)
+  region: 'system',       // how numbers, dates and times are written: system, a country (IT) or a locale (fr-CA)
   windowHours: 12,        // show sessions active in the last N hours
   projectDays: 7,         // the Project key cycles through projects active in the last N days
   projectCount: 5,        // ... at most this many, most recent first
@@ -86,13 +89,35 @@ const base = p => cleanPath(p).split(/[\\/]/).filter(Boolean).pop() || '';
 const sameProject = (root, name) => base(root).toLowerCase() === String(name || '').toLowerCase();
 
 // Decide the shown state of one session. `now` is the snapshot PC's clock.
+// Whether all a session waits on is a question with choices. The hook lists what is open (`asks`);
+// one from before it did only has the tool in its text, worded by the hook or by Claude Code.
+const QUESTIONS = ['AskUserQuestion', 'request_user_input']; // Claude Code's, Codex's
+const QUESTION_TEXT = new RegExp(`(^|\\s)(${QUESTIONS.join('|')})\\??$`);
+const onlyAsks = hook => (Array.isArray(hook.asks) && hook.asks.length
+  ? hook.asks.every(a => QUESTIONS.includes(a.tool))
+  : QUESTION_TEXT.test(hook.detail || ''));
+
+// `card`: a card is open in it (a permission or a plan), which Approve and Reject answer. A question
+// with choices, or a turn that ended with something for you to reply to, is `input` as well, but
+// has nothing to approve. `question`: it waits on such a question and nothing else.
 function resolve(rec, hook, cfg, now) {
   let state = null;
   let since = 0;
   let detail = '';
+  let card = false;
+  let question = false;
   const tm = rec ? rec.tm || 0 : 0;
-  if (hook && (hook.state === 'working' || hook.state === 'input' || hook.state === 'error')) {
+  // Interrupted, or its card dismissed: none of the deck's hooks tells. A card's hook may end just after that.
+  const cut = !!(rec && rec.interruptedAt) && (!hook || rec.interruptedAt > hook.at - (hook.state === 'input' ? 2000 : 0));
+  if (cut) {
+    hook = { ...hook, state: 'stopped', at: rec.interruptedAt, detail: '' };
+  }
+  // The app reports a card that is newer than the hook's word.
+  const asks = !!rec && rec.rolloutState === 'input' && (!hook || hook.at <= (rec.rolloutAt || tm) + 2000);
+  if (hook && !(asks && hook.state === 'working') && (hook.state === 'working' || hook.state === 'input' || hook.state === 'error')) {
     state = hook.state; since = hook.at; detail = hook.detail || '';
+    question = state === 'input' && onlyAsks(hook);
+    card = state === 'input' && !question;
     // Working with no hook event and no transcript write for 10 minutes is stale (interrupted, crashed, app closed).
     if (state === 'working' && !hook.busy && now - Math.max(hook.at, tm) > 10 * 60 * 1000) state = null;
   }
@@ -100,13 +125,14 @@ function resolve(rec, hook, cfg, now) {
     const hookAt = hook ? hook.at : 0;
     const hookStoppedAfter = hook && hook.state === 'stopped' && hook.at >= tm - 3000;
     // Rollout-based working/input/error signal (used by Codex and Antigravity when no hook has fired yet).
-    if (rec.rolloutState === 'input' && (!hook || hook.at <= (rec.rolloutAt || tm) + 2000)) {
+    if (asks) {
       state = 'input'; since = rec.rolloutAt || tm || rec.lastActivityAt;
+      card = true;
     } else if (rec.rolloutState === 'working' && !hookStoppedAfter && now - Math.max(tm, rec.lastActivityAt) < 10 * 60 * 1000) {
       state = 'working'; since = rec.rolloutAt || tm || rec.lastActivityAt;
     } else if (rec.rolloutState === 'error' && (!hook || hook.at <= (rec.rolloutAt || tm) + 2000)) {
       state = 'error'; since = rec.rolloutAt || tm || rec.lastActivityAt;
-    } else if ((!hook || hook.state === 'idle' || (hook.state === 'stopped' && tm > hook.at + 3000)) && now - tm < cfg.workingFallbackSec * 1000 && tm > rec.lastActivityAt) {
+    } else if (!cut && (!hook || hook.state === 'idle' || (hook.state === 'stopped' && tm > hook.at + 3000)) && now - tm < cfg.workingFallbackSec * 1000 && tm > rec.lastActivityAt) {
       // No live hook state (session started before the hook was installed): a transcript written
       // in the last few seconds means a turn is running.
       state = 'working'; since = rec.latestUserFrameAt || tm;
@@ -130,7 +156,7 @@ function resolve(rec, hook, cfg, now) {
       state = 'seen';
     }
   }
-  return { state: state || 'idle', since: since || now, detail };
+  return { state: state || 'idle', since: since || now, detail, card, question };
 }
 
 function slotsFile(name, providerId) {
@@ -166,6 +192,7 @@ class Store {
     this.projects = [];        // [{ root, name, lastActivity }] most recent first; root = newest folder
     this.overflow = 0;
     this.focused = null;
+    this.openChat = undefined; // the chat on screen: its id, null for none, undefined when the app does not tell
     this.reach = null; // () -> the slot indexes keys can show (set by the deck); null: every slot
     this.online = true;
     this.clockSkew = 0;
@@ -216,6 +243,13 @@ class Store {
     const byId = new Map(recs.map(r => [r.id, r]));
     const byCli = new Map(recs.filter(r => r.cliSessionId).map(r => [r.cliSessionId, r]));
     const all = new Map();
+    this.openChat = snap.openChat;
+    // Whether a session is the one on screen; undefined when there is no telling.
+    const onScreen = id => {
+      if (snap.openChat === undefined) return undefined;
+      if (id) return id === snap.openChat;
+      return snap.openChat === null || byId.has(snap.openChat) || hooks.has(snap.openChat) ? false : undefined;
+    };
 
     // Projects for the Project key: most recently active first.
     const proj = new Map();
@@ -246,7 +280,7 @@ class Store {
       if (hook && hook.state === 'ended') continue;
       const res = resolve(r, hook, this.cfg, now);
       all.set(r.id, {
-        key: r.id, hostId: r.id, title: r.title || (hook && hook.firstPrompt) || base(r.cwd) || 'Session',
+        key: r.id, hostId: r.id, inApp: true, onScreen: onScreen(r.id), title: r.title || (hook && hook.firstPrompt) || base(r.cwd) || t('session.untitled'),
         project: base(r.root || r.cwd), root: r.root, effort: r.effort,
         model: (hook && hook.model && hook.at >= r.lastActivityAt) ? hook.model : (r.model || (hook && hook.model) || ''),
         lastActivity: Math.max(r.lastActivityAt, hook ? hook.at : 0),
@@ -261,7 +295,10 @@ class Store {
         const res = resolve(null, h, this.cfg, now);
         const root = projectRoot(h.cwd);
         all.set(key, {
-          key, linked: !!h.linked, cliSessionId: h.cliSessionId || '', hostId: h.hostSessionId || '', title: h.title || h.firstPrompt || base(h.cwd) || 'CLI session',
+          key, linked: !!h.linked, cliSessionId: h.cliSessionId || '', hostId: h.hostSessionId || '',
+          inApp: !!h.hostSessionId || h.entrypoint === 'claude-desktop', // not in a terminal or under `claude rc`
+          onScreen: onScreen(h.hostSessionId),
+          title: h.title || h.firstPrompt || base(h.cwd) || t('session.cli'),
           project: base(root), root, effort: h.effort || '', model: h.model || '', lastActivity: h.at, lastFocusedAt: 0, ...res,
         });
       }
@@ -310,8 +347,9 @@ class Store {
     this.overflow = [...sessions.keys()].filter(k => !placed.has(k)).length;
     if (changed) this.save();
 
-    // The session open in the app: explicit `focused` flag wins, else the one focused most recently.
-    let best = recs.find(r => !r.archived && r.focused) || null;
+    // The session open in the app: explicit `focused` flag wins, then the chat the app says is on
+    // screen, else the one focused most recently.
+    let best = recs.find(r => !r.archived && r.focused) || recs.find(r => !r.archived && r.id === snap.openChat) || null;
     if (!best) {
       for (const r of recs) if (!r.archived && (!best || r.lastFocusedAt > best.lastFocusedAt)) best = r;
     }

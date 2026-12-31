@@ -16,6 +16,7 @@
 // and what a press does cannot differ, and a hold on a subthread cannot reach the session under it.
 // Kept apart from main.js so it can be tested without a pad.
 const C = require('./controls');
+const { t } = require('./locale');
 
 const OPEN = 'assistant.open';
 const ORDER = { input: 0, error: 1, working: 2, done: 3 };
@@ -46,7 +47,7 @@ const clean = s => String(s || '').replace(/[\p{Extended_Pictographic}\p{Emoji_M
 function arrange(threads) {
   return threads
     .filter(t => t && t.id && Object.hasOwn(ORDER, t.state))
-    .map(t => ({ ...t, title: clean(t.title) || 'Untitled', since: Number(t.since) || Date.now() }))
+    .map(x => ({ ...x, title: clean(x.title) || t('session.thread'), since: Number(x.since) || Date.now() }))
     .sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.since - a.since);
 }
 

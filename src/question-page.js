@@ -11,6 +11,7 @@
 // one never answers the next.
 // Kept apart from main.js so it can be tested without a pad.
 const C = require('./controls');
+const { t } = require('./locale');
 
 // Choices that came up less than this long ago are not acted on: the press was for what was there.
 const SETTLE_MS = 500;
@@ -179,7 +180,7 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
     if (own.single !== b.single) {
       // A key whose press changed shows what it does now, not its own picture or name.
       for (const f of ['image', 'icon', 'label', 'slot']) delete own[f];
-      if (own.single === 'question.other') Object.assign(own, { face: 'voice', label: 'Other' });
+      if (own.single === 'question.other') Object.assign(own, { face: 'voice', label: t('question.other') });
       else own.face = /^question\.page/.test(own.single) ? 'question.page' : 'blank';
     }
     return own;
@@ -270,7 +271,7 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
   const readAt = () => reading()[Math.min(st.read, reading().length - 1)];
   const sending = () => {
     const n = count(st.given[st.q]);
-    const label = !last() ? 'Next' : several() ? 'Send all' : many() && n ? `Send ${n}` : 'Send';
+    const label = !last() ? t('question.next') : several() ? t('question.sendAll') : many() && n ? t('question.sendCount', { n }) : t('question.send');
     return { label, next: !last(), inactive: !ask.questions.every((_, i) => i > st.q || count(st.given[i])) || !!window };
   };
 
@@ -281,8 +282,8 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
     switch (b.face) {
       case 'question.answer': return { title: info.title || '', text: clean(ask.questions[0].question), count: ask.questions.length };
       case 'question.card': return {
-        label: at.option === null ? clean(question().header) || 'Question' : `${letter(at.option)} in full`,
-        count: several() ? `${st.q + 1}/${ask.questions.length}` : '', lines: at.lines, more: at.more, back: st.q ? 'Previous' : 'Sessions',
+        label: at.option === null ? clean(question().header) || t('question.title') : t('question.inFull', { letter: letter(at.option) }),
+        count: several() ? `${st.q + 1}/${ask.questions.length}` : '', lines: at.lines, more: at.more, back: st.q ? t('question.previous') : t('question.sessions'),
       };
       case 'question.option': {
         const o = question().options[b.option];
@@ -301,7 +302,7 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
     if (!open) return null;
     const { option } = readAt();
     const of = question().options.length + 1;
-    return { label: option === null ? 'Q' : letter(option), at: option === null ? 0 : option + 1, of, other: canType() };
+    return { label: option === null ? t('question.short') : letter(option), at: option === null ? 0 : option + 1, of, other: canType() };
   }
 
   return { update, bind, perform, close, show, strip, isOpen: () => open, page: () => (open ? Math.min(st.page, paging().pages - 1) : 0), pages: () => (open ? paging().pages : 1), perPage: () => (open ? paging().per : 1) };

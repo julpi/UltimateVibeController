@@ -4,6 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
+const L = require('../src/locale');
 const { createAskText } = require('../src/ask-text');
 
 const ASK = { title: 'Set up the API', question: 'Which "checks"?', ticked: ['Lint', 'Types'], text: 'before' };
@@ -28,7 +29,7 @@ test('asks in a window, and gives back what was typed', async () => {
   assert.equal(cmd, 'osascript');
   assert.ok(!args.join(' ').includes('checks'));
   await new Promise(f => setImmediate(f));
-  assert.deepEqual(JSON.parse(p.said), { title: 'Set up the API asks', message: 'Which "checks"?\n\nAlso ticked on the pad: Lint, Types', text: 'before' });
+  assert.deepEqual(JSON.parse(p.said), { title: 'Set up the API asks', message: 'Which "checks"?\n\nAlso ticked on the pad: Lint, Types', text: 'before', button: 'Use this answer', cancel: 'Cancel' });
   await r.end(JSON.stringify({ text: 'perché no? "sì"\n' }));
   assert.deepEqual(r.got, ['perché no? "sì"\n']);
 });
@@ -51,4 +52,22 @@ test('closed by the deck: the window goes and says nothing more', async () => {
   close();
   await r.end('', null);
   assert.deepEqual([r.killed, r.got], [1, []]);
+});
+
+test('the window speaks the language of the deck', async () => {
+  L.apply({ language: 'it' });
+  try {
+    const r = rig();
+    r.ask({ question: 'Quale?', ticked: ['Lint'] }, () => {});
+    await new Promise(f => setImmediate(f));
+    assert.deepEqual(JSON.parse(r.spawned[0].p.said), { title: 'Claude chiede', message: 'Quale?\n\nGià scelte sul pad: Lint', text: '', button: 'Usa questa risposta', cancel: 'Annulla' });
+  } finally { L.apply({}); }
+});
+
+test('a window for something else names its own button', async () => {
+  const r = rig();
+  r.ask({ question: 'Bash: rm x', button: 'Reject with note' }, () => {});
+  await new Promise(f => setImmediate(f));
+  const { button, cancel } = JSON.parse(r.spawned[0].p.said);
+  assert.deepEqual([button, cancel], ['Reject with note', 'Cancel']);
 });
