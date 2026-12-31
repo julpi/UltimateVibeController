@@ -70,7 +70,7 @@ test('Answer opens the choices over the session keys, and the question key goes 
   r.press(r.approve);
   assert.deepEqual(r.faces(), ['card', 'option', 'option', 'option', 'other', 'blank']);
   assert.deepEqual(r.show(r.slots[1]), { letter: 'A', many: false, on: false, star: true, label: 'Postgres', description: 'Already in production', reading: false });
-  assert.deepEqual(r.show(r.approve), { label: 'Send', inactive: true }); // nothing picked yet
+  assert.deepEqual(r.show(r.approve), { label: 'Send', next: false, inactive: true }); // nothing picked yet
   r.press(r.slots[0]);
   assert.equal(r.page.isOpen(), false);
   assert.deepEqual(r.bind(r.slots[1]), DEFAULT.controls[r.slots[1]]);
@@ -89,7 +89,7 @@ test('pick one: change your mind as often as you like, then Send', () => {
     assert.deepEqual(on, [l]); // one at a time, and pressing it again keeps it
   }
   assert.deepEqual(r.sent, []);
-  assert.deepEqual(r.show(r.approve), { label: 'Send', inactive: false });
+  assert.deepEqual(r.show(r.approve), { label: 'Send', next: false, inactive: false });
   r.press(r.approve);
   assert.deepEqual(r.sent, [['allow', { 'Which database?': 'Postgres (Recommended)' }]]); // the label Claude gave, star and all
   assert.equal(r.page.isOpen(), false);
@@ -99,11 +99,11 @@ test('pick many: presses tick and untick, Send counts them and sends them in the
   const r = rig();
   r.ask(CHECKS);
   r.press(r.approve);
-  assert.deepEqual(r.show(r.approve), { label: 'Send', inactive: true });
+  assert.deepEqual(r.show(r.approve), { label: 'Send', next: false, inactive: true });
   r.press(r.approve);
   assert.equal(r.alerts, 1);
   for (const l of ['Unit tests', 'Types', 'Lint', 'Types']) r.press(r.option(l));
-  assert.deepEqual(r.show(r.approve), { label: 'Send 2', inactive: false });
+  assert.deepEqual(r.show(r.approve), { label: 'Send 2', next: false, inactive: false });
   assert.deepEqual(r.sent, []);
   r.press(r.approve);
   assert.deepEqual(r.sent, [['allow', { 'Which checks?': ['Lint', 'Unit tests'] }]]);
@@ -191,7 +191,9 @@ test('several questions: Next goes on, the first key goes back, and the last Sen
   assert.equal(r.show(r.approve).count, 3);
   r.press(r.approve);
   const where = () => [r.show(r.slots[0]).count, r.show(r.approve).label, r.show(r.approve).inactive];
+  const next = () => r.show(r.approve).next;
   assert.deepEqual(where(), ['1/3', 'Next', true]);
+  assert.equal(next(), true);
   r.press(r.option('SQLite'));
   assert.deepEqual(where(), ['1/3', 'Next', false]); // a pick does not move on by itself
   r.press(r.approve);
@@ -199,6 +201,7 @@ test('several questions: Next goes on, the first key goes back, and the last Sen
   r.press(r.option('Types'));
   r.press(r.approve);
   assert.deepEqual(where(), ['3/3', 'Send all', true]);
+  assert.equal(next(), false);
   r.press(r.slots[0]);
   r.press(r.slots[0]);
   assert.deepEqual(where(), ['1/3', 'Next', false]);

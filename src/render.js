@@ -42,6 +42,8 @@ const ICONS = {
   remote: '<rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/>',
   plugin: '<path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4M18.7 5.3 5.3 18.7"/>',
   back: '<path d="M14.5 5 7.5 12l7 7"/>',
+  question: '<circle cx="12" cy="12" r="9"/><path d="M9.3 9.6a2.75 2.75 0 1 1 4 2.45c-.85.45-1.3.95-1.3 1.95"/><path d="M12 16.8v.1"/>',
+  forward: '<circle cx="12" cy="12" r="9"/><path d="M7.8 12h8.2M12.6 8.4 16.2 12l-3.6 3.6"/>',
   assistant: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.6" fill="currentColor"/>',
   model: '<path d="M12 3 3.5 7.6v8.8L12 21l8.5-4.6V7.6z" stroke-linejoin="round"/><path d="M3.5 7.6 12 12.2l8.5-4.6M12 12.2V21"/>',
 };
@@ -93,6 +95,8 @@ function icon(name, x, y, size, color, strokeW = 1.9) {
 const KEY_BORDERS = { approve: '#16a34a', reject: '#dc2626' };
 // Skip stands on Reject's key but declines nothing, so it is not red.
 const SKIP_GREY = '#7c808b';
+// What leads to a question or through several: only the Send that sends is green.
+const QUESTION_PURPLE = '#7c3aed';
 
 // Hold mark: a short vertical bar inside the right edge, on keys that do something else when
 // held. As wide as a working dot and as long as three of them touching. Faint at rest, bright
@@ -134,8 +138,8 @@ function commandFace(name, label, opts = {}) {
 
 // Approve and Reject while a `claude rc` session waits on a permission: which session, which tool
 // and what it wants to do, since that session is on no screen here.
-function askFace(name, { title, tool, text, more = 0 }) {
-  const c = KEY_BORDERS[name];
+function askFace(name, { title, tool, text, more = 0, own = null }) {
+  const c = own || KEY_BORDERS[name];
   const cut = (s, n) => (String(s).length > n ? `${String(s).slice(0, n - 1)}…` : String(s));
   let inner = `<defs><radialGradient id="g" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${c}" stop-opacity="0.5"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient></defs>` +
     `<rect ${CAP} fill="#e9eaee"/><rect ${CAP} fill="url(#g)"/><rect ${CAP} fill="none" stroke="${c}" stroke-width="6"/>`;
@@ -169,18 +173,22 @@ function questionFace(b, v) {
   const amber = COLORS.input;
   switch (b.face) {
     case 'question.answer': {
-      const svg = askFace('approve', { title: v.title, tool: 'Answer', text: v.text });
+      const svg = askFace('question', { title: v.title, tool: 'Answer', text: v.text, own: QUESTION_PURPLE });
       return v.count > 1 ? svg.replace(/<\/svg>$/, `${textAt(132, 33, v.count, 17, '#5d6068', 700, 'end')}</svg>`) : svg;
     }
     case 'question.skip': return commandFace('reject', 'Skip', { own: SKIP_GREY });
-    case 'question.send': return commandFace('approve', v.label, { inactive: v.inactive });
+    case 'question.send': return commandFace(v.next ? 'forward' : 'approve', v.label, { inactive: v.inactive, own: v.next ? QUESTION_PURPLE : null });
     case 'question.card': {
       let inner = `<defs><radialGradient id="g" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${amber}" stop-opacity="0.35"/><stop offset="1" stop-color="${amber}" stop-opacity="0"/></radialGradient></defs><rect width="${U}" height="${U}" fill="url(#g)"/>` +
         `<rect ${CAP} fill="none" stroke="${amber}" stroke-width="5"/>` + textAt(14, 32, cut(v.label, v.count ? 11 : 13), 16, amber, 700);
       if (v.count) inner += textAt(132, 32, v.count, 15, '#c7c9d1', 700, 'end');
-      v.lines.forEach((l, i) => { inner += textAt(14, 55 + i * 18, l, 15, '#fff'); });
-      if (v.more) inner += '<path d="M119 125l5 5 5-5" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>';
-      inner += icon('back', 8, 115, 20, '#fff', 2.8) + textAt(28, 130, v.back, 15, '#fff', 700);
+      v.lines.forEach((l, i) => { inner += textAt(14, 54 + i * 17, l, 15, '#fff'); });
+      if (v.more) inner += '<path d="M117 125l5 5 5-5" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>';
+      // Where a press leads: a chip, as on the page key. It makes room for the mark of more text.
+      const w = v.more ? 98 : 124;
+      const mid = 10 + w / 2;
+      inner += `<rect x="10" y="116" width="${w}" height="22" rx="11" fill="#5d6068"/>` + icon('back', mid - 46, 119, 16, '#fff', 3) +
+        `<text x="${mid + 7}" y="132" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" letter-spacing="1">${esc(v.back.toUpperCase())}</text>`;
       return frame(inner);
     }
     case 'question.option': {
@@ -721,5 +729,5 @@ module.exports = {
   slotFace, commandFace, askFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
   toRgba, toPng, toJpeg, encodeJpeg, toDataUrl,
   setKeySize, keySize, icon, frame,
-  EFFORTS, effortColor, MODELS, COLORS, ICONS, KEY_BORDERS, SKIP_GREY, HOLD_GREY, HOLD_REST, holdMark, modelFamily, modelLabel,
+  EFFORTS, effortColor, MODELS, COLORS, ICONS, KEY_BORDERS, SKIP_GREY, QUESTION_PURPLE, HOLD_GREY, HOLD_REST, holdMark, modelFamily, modelLabel,
 };

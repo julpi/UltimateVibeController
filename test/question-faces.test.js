@@ -30,7 +30,7 @@ test('Other: empty, waiting on your Mac, and with your words', () => {
 test('Send, Skip and the question itself', () => {
   assert.ok(texts(face('send', { label: 'Send 2', inactive: false })).includes('SEND 2'));
   assert.ok(texts(face('skip', null)).includes('SKIP'));
-  assert.ok(texts(face('card', { label: 'B in full', count: '1/3', lines: ['one', 'two', 'three', 'four'], more: true, back: 'Previous' })).join() === 'B in full,1/3,one,two,three,four,Previous');
+  assert.ok(texts(face('card', { label: 'B in full', count: '1/3', lines: ['one', 'two', 'three', 'four'], more: true, back: 'Previous' })).join() === 'B in full,1/3,one,two,three,four,PREVIOUS');
   assert.equal(R.questionFace({ face: 'slot' }, null), null);
 });
 
@@ -74,4 +74,33 @@ test('Skip is gray, border and glow, and never the red of Reject', () => {
   assert.ok(!skip.includes(red));
   assert.match(skip, new RegExp(`stroke="${R.SKIP_GREY}" stroke-width="6"`));
   assert.match(skip, new RegExp(`stop-color="${R.SKIP_GREY}" stop-opacity="0.5"`)); // it can act, so it glows
+});
+
+test('purple while it is about the questions, green only on the Send that sends', () => {
+  const { approve: green } = R.KEY_BORDERS;
+  const drawn = name => R.ICONS[name];
+  const answer = face('answer', { title: 'T', text: 'Q', count: 1 });
+  const next = face('send', { label: 'Next', next: true, inactive: false });
+  for (const [svg, icon] of [[answer, 'question'], [next, 'forward']]) {
+    assert.ok(svg.includes(R.QUESTION_PURPLE) && !svg.includes(green), icon);
+    assert.ok(svg.includes(drawn(icon)) && !svg.includes(drawn('approve')), icon);
+  }
+  const idle = face('send', { label: 'Next', next: true, inactive: true });
+  assert.ok(idle.includes(R.QUESTION_PURPLE) && !idle.includes('stop-opacity="0.5"')); // no glow: nothing chosen yet
+  const send = face('send', { label: 'Send all', next: false, inactive: false });
+  assert.ok(send.includes(green) && send.includes(drawn('approve')) && !send.includes(R.QUESTION_PURPLE));
+  const permission = R.askFace('approve', { title: 'T', tool: 'Bash', text: 'ls' });
+  assert.ok(permission.includes(green) && permission.includes(drawn('approve')));
+});
+
+test('where the question key leads is a chip at the bottom, like the environment on the page key', () => {
+  const chip = svg => svg.match(/<rect x="10" y="116" width="(\d+)" height="22" rx="11" fill="[^"]+"\/>/);
+  for (const back of ['Previous', 'Sessions']) {
+    const v = { label: 'L', count: '2/3', lines: ['one', 'two', 'three', 'four'], back };
+    const whole = face('card', { ...v, more: false });
+    assert.equal(chip(whole)?.[1], '124', back);
+    assert.ok(whole.indexOf(`>${back.toUpperCase()}<`) > whole.indexOf(chip(whole)[0]), back); // drawn on the chip
+    // The mark for more text to read keeps its own place beside the chip.
+    assert.ok(Number(chip(face('card', { ...v, more: true }))?.[1]) <= 100, back);
+  }
 });

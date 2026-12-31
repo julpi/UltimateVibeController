@@ -271,7 +271,7 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
   const sending = () => {
     const n = count(st.given[st.q]);
     const label = !last() ? 'Next' : several() ? 'Send all' : many() && n ? `Send ${n}` : 'Send';
-    return { label, inactive: !ask.questions.every((_, i) => i > st.q || count(st.given[i])) || !!window };
+    return { label, next: !last(), inactive: !ask.questions.every((_, i) => i > st.q || count(st.given[i])) || !!window };
   };
 
   // What a face of this page shows, for render.js.

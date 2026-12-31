@@ -189,7 +189,8 @@ but its keys only flash an alert. Restart `claude rc` to drive it.
 - A **question with choices** turns those two keys into **Answer** and **Skip** (hold it), and changes
   nothing else. **Answer** puts the choices on the session keys. A press chooses, or ticks on a
   pick-many question, and nothing goes out until **Send**. Several questions come one after the
-  other: **Next** goes on, and **Send all** on the last one sends them. The first key says where it
+  other: **Next** goes on, and **Send all** on the last one sends them. Answer and Next are purple;
+  only the Send that sends is green. A chip on the first key says where it
   leads: **Previous**, the question before, or **Sessions**, out of the questions, keeping your
   choices. **Other**, or Voice, opens a small window on the Mac to type or dictate your own answer
   in. The knob reads the question and each choice in full. This needs version 0.2.0 of the plugin:
