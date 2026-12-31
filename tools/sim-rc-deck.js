@@ -265,6 +265,13 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   out.app.left = !has(8, '>SEND<') && !has(3, '>That<') && !has(8, '>Answer<');
   chat('d', 5);
   await sleep(1800);
+  // The pad opens c, and the app is not there yet: d's question is not for the keys any more.
+  await key(faces.findIndex(f => f && f.includes('>Chat c<')) + 1);
+  await wait();
+  out.app.leaving = !has(8, '>Answer<') && !has(9, '>SKIP<');
+  await sleep(3200); // it never came: d is still the chat on screen
+  out.app.stayed = has(8, '>Answer<');
+  typed.length = typedBefore; // the link that opens c
   await key(8);
   await wait();
   await key(8);
@@ -278,10 +285,14 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   const set = desktopQuestions => fs.writeFileSync(config, JSON.stringify({ ...settings, desktopQuestions }));
   set(false);
   chatState('d', 'input');
-  connect({ type: 'permission', session: 'd', chat: 'local_d', tool: 'AskUserQuestion', summary: 'Which?', questions }, () => {});
+  let hungUp = false;
+  const again = () => connect({ type: 'permission', session: 'd', chat: 'local_d', tool: 'AskUserQuestion', summary: 'Which?', questions }, () => {});
+  again().on('close', () => { hungUp = true; });
   await sleep(1800);
+  out.app.hungUp = hungUp;
   out.app.off = !has(8, '>Answer<') && !has(9, '>SKIP<') && !!chatKey('d') && !chatKey('d').includes('>question<');
   set(true);
+  again();
   await sleep(1800);
   out.app.onAgain = has(8, '>Answer<') && chatKey('d').includes('>question<');
   process.stdout.write(`RESULT ${JSON.stringify(out)}\n`, () => process.exit(0));
