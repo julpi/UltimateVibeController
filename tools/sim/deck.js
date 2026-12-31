@@ -76,7 +76,12 @@ cp.spawn = (cmd, args) => {
   if (kind === 'front') setImmediate(() => { apps.running(); apps.bring(setup.front); });
   return p;
 };
-cp.execFile = (cmd, args, opts, cb = opts) => { if (typeof cb === 'function') setImmediate(cb, null, '', ''); return new EventEmitter(); };
+cp.execFile = (cmd, args, opts, cb = opts) => {
+  // A compiler leaves a file behind, which the deck looks for.
+  if (String(cmd).endsWith('swiftc')) fs.writeFileSync(args[args.indexOf('-o') + 1], '');
+  if (typeof cb === 'function') setImmediate(cb, null, '', '');
+  return new EventEmitter();
+};
 cp.execFileSync = () => '';
 
 // ---------- the apps ----------
