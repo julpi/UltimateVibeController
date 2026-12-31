@@ -281,7 +281,7 @@ class Store {
         const res = resolve(null, h, this.cfg, now);
         const root = projectRoot(h.cwd);
         all.set(key, {
-          key, linked: !!h.linked, cliSessionId: h.cliSessionId || '', hostId: h.hostSessionId || '',
+          key, linked: !!h.linked, cliSessionId: h.cliSessionId || '', hostId: h.hostSessionId || '', remoteId: h.remoteId || '',
           inApp: !!h.hostSessionId || h.entrypoint === 'claude-desktop', // not in a terminal or under `claude rc`
           onScreen: onScreen(h.hostSessionId),
           title: h.title || h.firstPrompt || base(h.cwd) || 'CLI session',

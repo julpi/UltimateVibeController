@@ -36,7 +36,7 @@ require('../src/device').Deck = Deck;
 require('../src/device').isPresent = () => true;
 require('../src/protocol').encodeImage = svg => svg;
 
-const { DECK_DIR, CLAUDE_LOGS } = require('../src/platform');
+const { DECK_DIR, CLAUDE_LOGS, CLAUDE_HOME } = require('../src/platform');
 const STATE = path.join(DECK_DIR, 'state');
 fs.mkdirSync(STATE, { recursive: true });
 const write = (id, state, event = 'Stop') => fs.writeFileSync(path.join(STATE, `rc_${id}.json`), JSON.stringify({
@@ -158,5 +158,37 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   m = typed.length;
   log8('local_e'); pad.emit('down', 'key', 9); pad.emit('up', 'key', 9); await sleep(250);
   out.afterLeavingB = { b: got.b.length - sent, app: typed.length - m };
+  // b runs under a claude.ai session id, so the app can show it: its key also opens it there, and the
+  // keys stay on b when the app comes to the front with it.
+  await opened('local_c');
+  const live = path.join(CLAUDE_HOME, 'sessions');
+  fs.mkdirSync(live, { recursive: true });
+  fs.writeFileSync(path.join(live, '1.json'), JSON.stringify({
+    pid: process.pid, sessionId: 'b', bridgeSessionId: 'session_01B', entrypoint: 'sdk-cli', name: 'Task b', cwd: '/w/b', startedAt: 1, status: 'idle',
+  }));
+  write('b', 'idle');
+  const front = async name => { watcher.write(`fg ${JSON.stringify({ proc: name, path: `/Applications/${name}.app` })}\n`); await sleep(100); };
+  await front('Finder');
+  await sleep(1800);
+  typed.length = 0;
+  await key(slotKey('b'));
+  out.inApp = { sent: typed.map(c => c.url || c.op) };
+  await front('Claude');
+  out.inApp.onTheWay = await ship();
+  await opened('session_01B');
+  out.inApp.there = await ship();
+  await front('Finder');
+  await front('Claude'); // back in the app, which still shows b
+  out.inApp.back = await ship();
+  await opened('local_d');
+  out.inApp.left = await ship();
+  await opened('session_01B'); // opened in the app, not from the pad
+  out.inApp.byHand = await ship();
+  // With the app closed the key only turns the keys to b: it must not start the app.
+  watcher.write(`apps ${JSON.stringify({ names: [], bundles: [] })}\n`);
+  await sleep(300);
+  typed.length = 0;
+  await key(slotKey('b'));
+  out.inApp.closed = typed.map(c => c.url || c.op);
   process.stdout.write(`RESULT ${JSON.stringify(out)}\n`, () => process.exit(0));
 })();

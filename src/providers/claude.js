@@ -202,12 +202,12 @@ function withLive(hooks, live) {
     if (!l) { out.push(h.pid && !running(h.pid) ? { ...h, state: 'ended' } : h); continue; }
     if (h.at < l.startedAt) continue; // from an earlier run of this session
     known.add(h.cliSessionId);
-    out.push({ ...h, title: liveTitle(l), busy: l.status === 'busy', live: true });
+    out.push({ ...h, remoteId: l.bridgeSessionId, title: liveTitle(l), busy: l.status === 'busy', live: true });
   }
   for (const [id, l] of live) {
     if (known.has(id)) continue;
     out.push({
-      agent: 'claude', key: `rc_${id}`, linked: true, live: true, hostSessionId: '', cliSessionId: id, pid: l.pid,
+      agent: 'claude', key: `rc_${id}`, linked: true, live: true, hostSessionId: '', cliSessionId: id, remoteId: l.bridgeSessionId, pid: l.pid,
       cwd: l.cwd || '', title: liveTitle(l), state: LIVE_STATES[l.status] || 'idle', busy: l.status === 'busy',
       at: l.statusUpdatedAt || l.startedAt || 0,
     });
@@ -267,7 +267,10 @@ module.exports = {
   snapshot,
   openChat: () => openChat.read(),
   diagnose,
-  jumpUrl: s => (s && s.hostId ? `claude://code/continue?session=${encodeURIComponent(s.hostId)}` : null),
+  // An rc session is on claude.ai, where the app can show it. This link is the one the app's own Dock
+  // menu uses; it is not documented, and the app ignores one it does not know.
+  jumpUrl: s => (s && s.hostId ? `claude://code/continue?session=${encodeURIComponent(s.hostId)}`
+    : s && /^(session|cse)_\w+$/.test(s.remoteId || '') ? `claude://code/${s.remoteId}` : null),
   // /model and /effort are plain commands in a new session, so New and Voice on a closed app can
   // apply the stored picks (see startWithPicks in main.js).
   picksOnNewSession: true,

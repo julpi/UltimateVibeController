@@ -759,11 +759,15 @@ function startWithPicks(prov, st, voice) {
 }
 
 function jump(s, i) {
-  // An rc session has no window to open: its key turns the action keys to it instead.
+  // An rc session's key turns the action keys to it, and shows it in the Claude app if that is
+  // open. It never starts the app: rc sessions are there to work without it.
   if (s && s.linked) {
-    if (!link.connected(s.cliSessionId)) { log(`${s.key} is not connected to the deck`); return showAlert(i); }
-    aim.set(s.cliSessionId);
-    log(`keys drive ${s.key}`);
+    const url = activeHost() === 'local' && runningApps && runningApps.has('claude') ? activeProvider().jumpUrl(s) : null;
+    const reached = link.connected(s.cliSessionId);
+    log(reached ? `keys drive ${s.key}` : `${s.key} is not connected to the deck`);
+    if (!reached && !url) return showAlert(i);
+    if (reached) aim.set(s.cliSessionId); else aim.clear();
+    if (url) { arrival.go(s.remoteId); openUrl(url); }
     checkActiveTarget();
     return showOk(i);
   }
@@ -1156,13 +1160,18 @@ function effortStep(delta) {
 // Approve, Reject and Stop go to that chat, so they follow it as soon as it changes (open-chat.js).
 const { openChat } = getProvider('claude');
 let lastOpenChat = openChat();
+// Turns the keys to the chat on screen: over the link if it is an rc session, else to the app.
+function aimAtScreen(id) {
+  const s = id && [...getStore('claude', 'local').all.values()].find(x => x.linked && x.remoteId === id);
+  if (s && link.connected(s.cliSessionId)) aim.set(s.cliSessionId); else aim.clear();
+}
 function followChat() {
   const id = openChat();
   if (id === lastOpenChat) return;
   lastOpenChat = id;
   log(`chat on screen: ${id === undefined ? 'unknown' : id || 'none'}`);
-  // Opening a chat in the app hands the keys back to it, like going to the app does.
-  if (id && !arrival.mine(id)) aim.clear();
+  // Opening a chat in the app hands the keys to it, like going to the app does.
+  if (id && !arrival.mine(id)) aimAtScreen(id);
   checkActiveTarget();
   refreshAndDraw();
 }
@@ -1379,8 +1388,13 @@ function watchFrontmost() {
       if (!line.startsWith('fg ')) continue;
       try { fgInfo = JSON.parse(line.slice(3)); } catch { continue; }
       log(`front app: ${fgInfo.proc}`);
-      // Going to the Claude app hands the keys back to the session open there.
-      if (matchProvider(fgInfo) === 'claude') aim.clear();
+      // Going to the Claude app hands the keys to the session open there, unless the pad is just
+      // taking it to the rc session you tapped.
+      if (matchProvider(fgInfo) === 'claude') {
+        const id = openChat();
+        const s = aimed();
+        if (!(s && s.remoteId && arrival.toward(id) === s.remoteId)) aimAtScreen(id);
+      }
       checkActiveTarget();
     }
   });

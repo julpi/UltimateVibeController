@@ -90,3 +90,12 @@ test('the RC tag is an outline while the keys cannot reach the session', () => {
   assert.match(R.slotFace({ ...s, connected: false }, 0), /height="22" rx="11" fill="none" stroke/);
   assert.match(R.slotFace({ ...s, connected: true }, 0), /height="22" rx="11" fill="#3a3d46"/);
 });
+
+test('a session the Claude app can show has a link to it; an odd id gives none', () => {
+  reset();
+  run('a', { bridgeSessionId: 'session_01Ab' }); hook('a');
+  run('b', { bridgeSessionId: 'session_1/../x' });
+  const all = shown();
+  assert.equal(claude.jumpUrl(all.get('rc_a')), 'claude://code/session_01Ab');
+  assert.equal(claude.jumpUrl(all.get('rc_b')), null);
+});
