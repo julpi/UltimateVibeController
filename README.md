@@ -197,6 +197,7 @@ back; so does logging out.
 
 While the deck runs, a small pad icon sits in the menu bar. Its menu has:
 
+- **Virtual Pad**: opens the pad in a window, see [below](#virtual-pad).
 - **Launch at Login**: on by default. Off runs `launchctl disable` on the deck's LaunchAgent, so it
   is not started at the next login; the running deck is left alone.
 - **Open Config File**: opens `config.json` in the app set for `.json` files (a text editor if
@@ -215,6 +216,22 @@ While the deck runs, a small pad icon sits in the menu bar. Its menu has:
 The icon is a small Swift helper (`src/menubar/DeckMenu.swift`), compiled with `swiftc` (Xcode
 Command Line Tools) into the deck folder the first time the deck starts, and again whenever the
 source changes. Set `"menubar": false` in `config.json` to go without it.
+
+### Virtual pad
+
+The pad in a window that floats over the others, for when the real one is out of reach or not
+plugged in. With a pad plugged in, both show the same and either can be pressed.
+
+| | Mouse | Keyboard |
+|---|---|---|
+| Press, hold, double press | the same with a click | the letter shown on each key |
+| Press the knob | click it | `Y` |
+| Turn the knob | scroll over it, drag around it, or click its arrows | arrow keys |
+
+Clicking it leaves the app you work in in front, so its keys act on the chat you see. It has the
+keyboard only after **Use the keyboard**, and gives it back on `Esc`, when you click elsewhere, or
+when a key you press has to type something in the app. Drag the case to move the window, its edges to
+resize it.
 
 ### Language and region
 
@@ -647,6 +664,7 @@ providers/      Claude, Codex, and Antigravity session readers, links, models, k
 pictures.js     your own pictures on keys, loaded once and watched
 render.js       draws each key as SVG, rasterises to JPEG
 store.js        builds the session list from a provider snapshot (sticky slots, projects)
+virtual-pad/    the pad in a window: its drawing, its page, and the deck's side of it
 main.js         the app: front-app switching, key handling, drawing loop, actions
 ```
 
@@ -655,6 +673,20 @@ any key size.
 
 Nothing talks to the internet. It reads local files and sends keystrokes. The one exception
 is the optional remote-PC agent, which you configure and point at your own machines.
+
+### Simulator
+
+`npm run sim` opens the whole deck in your browser with a made-up pad and made-up Claude sessions.
+Beside the pad you can change what the sessions are doing, unplug the pad, and read what the deck
+would have sent. It touches no real app, session or pad, and can run beside the real deck.
+
+| | |
+|---|---|
+| `npm run sim -- --scenario empty` | Other sessions to begin with: `busy` (the default), `quiet`, `empty` |
+| `npm run sim -- --language it` | Any setting of `config.json` |
+| `npm run sim -- --shot pad.png --press hold:key12` | A picture instead, here after holding a key |
+
+Tests use the same one: `startSim()` in `tools/sim/index.js`, with examples in `test/sim.test.js`.
 
 ### Tools
 

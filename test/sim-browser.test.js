@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { startSim } = require('../tools/sim');
 const { serve, options } = require('../tools/sim/browser');
+const { page } = require('../src/virtual-pad');
 
 let chromium;
 try { ({ chromium } = require('playwright')); } catch { chromium = null; }
@@ -106,4 +107,40 @@ test('every control has a name for a screen reader, in the deck\'s language', { 
   await sim.config({ language: 'it' });
   await view.waitForFunction(() => document.getElementById('key1').getAttribute('aria-label') === 'Tasto 1', null, { timeout: 5000 });
   assert.equal(await view.locator('button:not([aria-label]):not(#keyboard)').count(), 0);
+});
+
+// The page as the menu bar helper shows it, with a stand-in for the helper.
+const inApp = async () => {
+  const app = await browser.newPage({ viewport: { width: 340, height: 680 } });
+  await app.addInitScript(() => { window.told = []; window.webkit = { messageHandlers: { pad: { postMessage: m => told.push(m) } } }; });
+  await app.route('http://pad.test/', r => r.fulfill({ contentType: 'text/html', body: page() }));
+  await app.goto('http://pad.test/');
+  return { app, told: () => app.evaluate(() => told.splice(0)), say: m => app.evaluate(x => pad.receive(x), m) };
+};
+
+test('in the app: the close button closes, the case moves the window', { skip }, async () => {
+  const { app, told, say } = await inApp();
+  assert.deepEqual(await told(), [{ op: 'open' }]);
+  await say({ op: 'texts', texts: { close: 'Close', controls: {} } });
+  await app.getByRole('button', { name: 'Close' }).click();
+  assert.deepEqual(await told(), [{ op: 'close' }]);
+  await app.mouse.click(170, 20);
+  assert.deepEqual(await told(), [{ op: 'drag' }]);
+  await app.close();
+  assert.equal(await view.locator('#close').count(), 0, 'a browser tab has its own');
+});
+
+test('in the app: the keyboard goes back while a key is down, and the helper says when it is let go', { skip }, async () => {
+  const { app, told, say } = await inApp();
+  await say({ op: 'keyboard', on: true });
+  await told();
+  await app.keyboard.down('KeyR');
+  assert.deepEqual(await told(), [{ op: 'down', control: 'round1' }]);
+  await say({ op: 'giveBack' });
+  assert.deepEqual(await told(), [{ op: 'watch', control: 'round1', key: 15 }, { op: 'keyboard', on: false }]);
+  await say({ op: 'keyboard', on: false });
+  assert.deepEqual(await told(), [], 'still held');
+  await say({ op: 'released', control: 'round1' });
+  assert.deepEqual(await told(), [{ op: 'up', control: 'round1' }]);
+  await app.close();
 });

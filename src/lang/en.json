@@ -13,6 +13,7 @@
   "pad.title": "Virtual Pad",
   "pad.keyboardOff": "Use the keyboard",
   "pad.keyboardOn": "Esc to stop",
+  "pad.close": "Close",
   "pad.key": "Key {n}",
   "pad.round1": "Left round button",
   "pad.round2": "Right round button",

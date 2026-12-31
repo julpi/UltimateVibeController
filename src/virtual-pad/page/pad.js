@@ -146,6 +146,14 @@
   // Taken away while a key is down, the press is not finished: it does nothing.
   addEventListener('blur', () => { if (!giving) for (const [id, by] of [...held]) if (by !== 'mouse') up(id, 'cancel'); });
 
+  // The window has no title bar, so its close button is here. In a browser the tab has its own.
+  const close = app && add(root, 'button');
+  if (close) {
+    close.id = 'close';
+    close.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M7 7l10 10M17 7 7 17"/></svg>';
+    close.addEventListener('click', () => post({ op: 'close' }));
+  }
+
   // The case moves the window.
   document.getElementById('case').addEventListener('pointerdown', e => { if (e.button === 0) post({ op: 'drag' }); });
   addEventListener('contextmenu', e => e.preventDefault());
@@ -164,6 +172,7 @@
   function label() {
     document.title = texts.title || '';
     toggleText.textContent = (keyboard ? texts.keyboardOn : texts.keyboardOff) || '';
+    if (close) close.setAttribute('aria-label', texts.close || '');
     for (const [id, b] of Object.entries(buttons)) if ((texts.controls || {})[id]) b.setAttribute('aria-label', texts.controls[id]);
   }
   function receive(m) {

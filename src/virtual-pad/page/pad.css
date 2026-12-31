@@ -14,6 +14,7 @@ button:focus-visible::after { content: ""; position: absolute; inset: calc(-5 * 
 .round, .knob { border-radius: 50%; }
 .screen { position: absolute; display: block; pointer-events: none; border-radius: calc(4 * var(--u)); }
 .screen.strip { border-radius: 0; }
+.screen:not([src]) { visibility: hidden; }
 
 /* A finger on it: the cap goes down. */
 .key::before, .round::before, .knob::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: #000; opacity: 0; transition: opacity .06s; }
@@ -48,4 +49,8 @@ kbd {
 #keyboard:hover { background: #ffffff22; color: #fff; }
 #keyboard svg { height: calc(26 * var(--u)); }
 .keys #keyboard { background: #7ab7ff; color: #06121f; }
+#close { left: calc(48 * var(--u)); top: calc(48 * var(--u)); width: calc(40 * var(--u)); height: calc(40 * var(--u)); border-radius: 50%; background: #ffffff12; color: #a4a7af; opacity: .55; }
+#pad:hover #close, #close:focus-visible { opacity: 1; }
+#close:hover { background: #ffffff2e; color: #fff; }
+#close svg { display: block; width: 70%; margin: auto; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
