@@ -287,6 +287,7 @@ changing a setting.
   "slotScheme": "identity",
   "windowHours": 12,
   "projectCount": 5,
+  "environmentPeek": true,
   "effortApplyMs": 700,
   "voiceSendMs": 1000,
   "voiceHoldSendMs": 2500,
@@ -418,8 +419,11 @@ The deck picks up a saved change at once; no restart.
   their place, but only the ones that mean something to an assistant work: New becomes Chat, which
   opens the assistant's own chat, Needs you opens the subthread that has waited longest, and
   Approve, Reject, Stop, Voice and the knob act on the chat on screen, as always. Ship, Plan and
-  Model go dark. Project goes through all, the assistant and each project in turn, so it opens and
-  leaves this page too, and shows how many wait elsewhere; held, it goes back to all. On all, Needs
+  Model go dark. Project goes through all, the assistant and each project in turn, so it opens this
+  page too, and shows how many wait elsewhere; held, it goes back to all. On this page it lets you
+  peek: the subthreads stay, while Needs you and New follow the place it is on. Back, New, or Needs
+  you when it goes to a session, leave the page. With `"environmentPeek": false` the Project key
+  leaves the page itself and the keys show that place's sessions. On all, Needs
   you counts the subthreads with your sessions. A layout with no Page control turns the page with its last session key, and
   one with fewer than three such keys, counting the assistant's own, uses the whole grid but for Project. It closes by itself when the deck changes app.
   **There is no real data behind it yet**: set `"assistantSample": true` next to `layout` to try it

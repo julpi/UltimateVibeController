@@ -9,6 +9,7 @@
   "windowHours": 12,
   "projectDays": 7,
   "projectCount": 5,
+  "environmentPeek": true,
   "blockedState": "input",
   "workingFallbackSec": 20,
 

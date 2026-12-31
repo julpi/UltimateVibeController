@@ -71,6 +71,7 @@ const ACTIONS = {
     run(d, k) {
       const st = d.store();
       const prov = d.provider();
+      leaveAssistant(d);
       if (d.appClosed(prov.id, d.host())) { d.startWithPicks(prov, st, false); d.ok(k.index); return; }
       const cmds = prov.actions.newSession
         ? prov.actions.newSession(st.projectFolder(), st.projectName())
@@ -133,7 +134,7 @@ const ACTIONS = {
       if (list.length && list[0].url && !list[0].key) { d.openUrl(list[0].url); d.ok(k.index); return; }
       // Jump to whoever waited longest, if anyone, then scroll the chat on screen to the bottom
       // (where the waiting message is), after the jump has had time to land.
-      if (list.length) d.jump(list[0], k.index); else d.ok(k.index);
+      if (list.length) { leaveAssistant(d); d.jump(list[0], k.index); } else d.ok(k.index);
       const cmds = prov.actions.scrollBottom && prov.actions.scrollBottom();
       if (cmds) d.after(() => d.send(cmds, pid, host), list.length ? 600 : 0);
     },
@@ -143,10 +144,11 @@ const ACTIONS = {
     available: d => d.store().projects.length > 0 || d.assistantCanOpen(),
     run(d, k) {
       const st = d.store();
-      if (!d.assistantIsOpen() && !st.projectName() && d.assistantCanOpen()) { d.assistantOpen(k); d.ok(k.index); return; }
+      const onAssistant = d.assistantIsPlace();
+      if (!onAssistant && !st.projectName() && d.assistantCanOpen()) { d.assistantOpen(k); d.ok(k.index); return; }
       project(d, k, s => {
-        if (!d.assistantIsOpen()) { s.cycleProject(); return; }
-        d.assistantClose();
+        moveOn(d);
+        if (!onAssistant) { s.cycleProject(); return; }
         // On to the first project, whichever one the assistant's own key was pressed from.
         if (s.projectName()) s.clearProject();
         if (s.projects.length) s.cycleProject();
@@ -158,7 +160,7 @@ const ACTIONS = {
     available: d => d.store().projects.length > 0 || d.assistantCanOpen(),
     run: (d, k) => project(d, k, st => {
       const wasOpen = d.assistantIsOpen();
-      d.assistantClose();
+      moveOn(d);
       // Clearing gives the sessions new keys, so only when there is a project to clear.
       if (st.projectName() || !wasOpen) st.clearProject();
     }),
@@ -216,6 +218,17 @@ function turnPage(d, k, step) {
   d.setPage((Math.min(d.page(), n - 1) + step + n) % n);
   d.repaintAll();
   d.ok(k.index);
+}
+
+// The Project key goes from the assistant to another place: with "environmentPeek" its page stays
+// and only the keys below follow, without it the page closes.
+const moveOn = d => (d.environmentPeek() ? d.assistantPeek() : d.assistantClose());
+
+// Off to a session, so the pad shows the sessions again.
+function leaveAssistant(d) {
+  if (!d.assistantIsOpen()) return;
+  d.assistantClose();
+  d.repaintAll();
 }
 
 function project(d, k, change) {

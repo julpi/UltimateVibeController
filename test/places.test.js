@@ -15,7 +15,7 @@ const DOT = [
   { id: 'c', state: 'working', since: 1, title: 'C', url: 'x:c' },
 ];
 
-function setup({ projects = ['web', 'api'], threads = DOT, opener = true, sessions = [] } = {}) {
+function setup({ peek = false, projects = ['web', 'api'], threads = DOT, opener = true, sessions = [] } = {}) {
   const layout = resolve(opener ? { layout: { controls: { key1: { single: OPEN } } } } : {});
   const page = createAssistantPage();
   page.update({ name: 'Dot', url: 'x:dot', threads: () => threads }, {}, layout.controls);
@@ -25,16 +25,18 @@ function setup({ projects = ['web', 'api'], threads = DOT, opener = true, sessio
     projectName: () => st.project || '',
     cycleProject() { const i = projects.indexOf(st.project); st.project = projects[i + 1] || null; st.reset++; },
     clearProject() { st.project = null; st.reset++; },
+    projectFolder: () => (st.project ? `/${st.project}` : ''),
     needsMe: () => sessions.filter(s => !st.project || s.project === st.project).sort((a, b) => a.since - b.since),
   };
   const d = {
-    store: () => st, provider: () => ({ id: 'codex', actions: {} }), host: () => 'local', target: () => 't', launching: () => false,
+    store: () => st, provider: () => ({ id: 'codex', actions: {}, newUrl: f => `new:${f}` }), host: () => 'local', target: () => 't', launching: () => false,
     log() {}, repaintAll() {}, setPage() {}, after() {}, send() {}, ok() {}, alert: i => calls.push(['alert', i]),
     jump: s => calls.push(['jump', s.key]), openUrl: u => calls.push(['openUrl', u]),
+    environmentPeek: () => peek, assistantPeek: () => page.peek(), assistantIsPlace: () => page.isPlace(), appClosed: () => false,
     assistantIsOpen: () => page.isOpen(), assistantCanOpen: () => page.canOpen(), assistantClose: () => page.close(),
     assistantNeeds: () => page.needs(), assistantOpen: k => page.perform(d, OPEN, k),
   };
-  const at = () => (page.isOpen() ? 'Dot' : st.project || 'all');
+  const at = () => (page.isPlace() ? 'Dot' : st.project || 'all');
   const press = (id, k) => { if (!page.perform(d, id, k)) ACTIONS[id].run(d, k); return at(); };
   return { st, page, d, calls, at, press, layout };
 }
@@ -102,4 +104,93 @@ test('a page over the whole grid leaves Project alone, so the projects stay in r
   assert.equal(page.bind('key12', controls.key12).single, 'project.next');
   assert.equal(page.bind('key1', controls.key1).single, 'assistant.back');
   assert.equal(page.bind('key10', controls.key10).face, 'assistant.empty');
+});
+
+// Peeking: what the session keys show and what the keys below do, place by place.
+const inside = s => s.page.isOpen();
+const does = (s, id) => s.page.bind(id, s.layout.controls[id]).single;
+
+test('peeking: Project goes round every place and the subthreads stay', () => {
+  const s = setup({ peek: true });
+  s.press(OPEN, K1);
+  for (const place of ['web', 'api', 'all', 'Dot', 'web']) {
+    assert.equal(s.press('project.next', ENV), place);
+    assert.equal(inside(s), true);
+    assert.equal(does(s, 'key2'), 'assistant.thread');
+    assert.equal(does(s, 'key1'), 'assistant.back');
+    assert.equal(does(s, 'key7'), place === 'Dot' ? 'assistant.chat' : 'new');
+    assert.equal(does(s, 'key11'), place === 'Dot' ? 'assistant.waiting' : 'next');
+    for (const id of ['key10', 'key13', 'key14']) assert.equal(does(s, id), 'none');
+  }
+});
+
+test('peeking: a hold goes to all and stays; Back shows the place chosen', () => {
+  const s = setup({ peek: true });
+  s.press(OPEN, K1);
+  s.press('project.next', ENV);
+  assert.equal(s.press('project.all', ENV), 'all');
+  assert.equal(inside(s), true);
+  s.press('project.next', ENV);
+  s.press('project.next', ENV);
+  assert.equal(s.press('assistant.back', K1), 'web');
+  assert.equal(inside(s), false);
+});
+
+test('peeking: the page turned to stays turned', () => {
+  const s = setup({ peek: true, threads: Array.from({ length: 9 }, (_, i) => ({ id: `t${i}`, state: 'working', since: i, url: `x:${i}` })) });
+  s.press(OPEN, K1);
+  s.press('assistant.next', { id: 'key15', index: 14 });
+  s.press('project.next', ENV);
+  assert.equal(s.page.page(), 1);
+});
+
+test('peeking: New opens in the place chosen and leaves the page', () => {
+  const s = setup({ peek: true });
+  const sent = [];
+  s.d.send = c => sent.push(c[0].url);
+  s.press(OPEN, K1);
+  s.press('project.next', ENV);
+  s.press('new', { id: 'key7', index: 6 });
+  assert.deepEqual(sent, ['new:/web']);
+  assert.equal(inside(s), false);
+  assert.equal(s.at(), 'web');
+});
+
+test('peeking: Needs you leaves the page for a session, and not for a subthread', () => {
+  const s = setup({ peek: true, sessions: [{ key: 's1', project: 'web', since: 20, state: 'input' }] });
+  s.press(OPEN, K1);
+  s.press('project.all', ENV);
+  s.press('next', NEXT);
+  assert.deepEqual(s.calls, [['openUrl', 'x:b']]);
+  assert.equal(inside(s), true);
+  s.press('project.next', ENV);
+  s.press('project.next', ENV);
+  s.press('next', NEXT);
+  assert.deepEqual(s.calls[1], ['jump', 's1']);
+  assert.equal(inside(s), false);
+});
+
+test('peeking with no projects: all and the assistant, on the same page', () => {
+  const s = setup({ peek: true, projects: [] });
+  s.press(OPEN, K1);
+  assert.deepEqual([1, 2, 3].map(() => s.press('project.next', ENV)), ['all', 'Dot', 'all']);
+  assert.equal(inside(s), true);
+});
+
+test('peeking turned off half way: the next press leaves the page and goes on', () => {
+  const s = setup({ peek: true });
+  s.press(OPEN, K1);
+  s.press('project.next', ENV);
+  s.d.environmentPeek = () => false;
+  assert.equal(s.press('project.next', ENV), 'api');
+  assert.equal(inside(s), false);
+});
+
+test('the page closing by itself forgets the peeking', () => {
+  const s = setup({ peek: true });
+  s.press(OPEN, K1);
+  s.press('project.next', ENV);
+  s.page.close();
+  s.press(OPEN, K1);
+  assert.equal(s.at(), 'Dot');
 });

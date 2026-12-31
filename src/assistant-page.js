@@ -56,12 +56,16 @@ const REMAP = {
   'slot.jump': 'none', 'slot.hide': 'none',
   ship: 'none', plan: 'none', 'code-review': 'none', 'model.next': 'none', 'model.default': 'none',
 };
+// What Needs you and New do depends on the place the Project key is on, not on the page: while it
+// is on another one, they are the ordinary keys.
+const PLACED = ['new', 'next'];
 const FACES = { 'assistant.chat': 'assistant.chat', 'assistant.waiting': 'assistant.waiting', none: 'blank' };
 
 // `changed()`: called when the page opens or closes.
 function createAssistantPage({ changed = () => {} } = {}) {
   let open = false;
   let page = 0;
+  let away = false;    // the page is open, but the Project key is on another place (peeking)
   let name = '';
   let url = null;
   let list = null; // null: no source
@@ -72,7 +76,7 @@ function createAssistantPage({ changed = () => {} } = {}) {
 
   const perPage = () => (area.turn && list && list.length > area.rest.length ? area.rest.length - 1 : area.rest.length);
   const pages = () => Math.max(1, Math.ceil((list ? list.length : 0) / perPage()));
-  const set = v => { page = 0; if (open !== v) { open = v; changed(); } };
+  const set = v => { page = 0; away = false; if (open !== v) { open = v; changed(); } };
   const close = () => { set(false); opener = null; };
 
   // The active app's subthreads, as of now, and the controls of the layout in force.
@@ -103,7 +107,7 @@ function createAssistantPage({ changed = () => {} } = {}) {
     const at = area.rest.indexOf(id);
     if (at === -1) {
       const own = { ...b };
-      for (const g of GESTURES) if (Object.hasOwn(REMAP, b[g])) own[g] = REMAP[b[g]] === 'assistant.chat' && !url ? 'none' : REMAP[b[g]];
+      for (const g of GESTURES) if (Object.hasOwn(REMAP, b[g]) && !(away && PLACED.includes(b[g]))) own[g] = REMAP[b[g]] === 'assistant.chat' && !url ? 'none' : REMAP[b[g]];
       // A key whose press changed shows what it does now, not its own picture or name.
       if (own.single !== b.single && FACES[own.single]) { own.face = FACES[own.single]; delete own.image; delete own.icon; delete own.label; }
       return own;
@@ -120,6 +124,8 @@ function createAssistantPage({ changed = () => {} } = {}) {
     switch (action) {
       case OPEN:
         if (!list) { d.log('assistant: nothing to show in this app'); d.alert(k.index); return true; }
+        // Already open: only the Project key gets here, coming back to the assistant.
+        if (open) { away = false; changed(); d.repaintAll(); return true; }
         opener = k.id;
         area = areaOf(controls, opener);
         set(true);
@@ -148,12 +154,14 @@ function createAssistantPage({ changed = () => {} } = {}) {
 
   // What Needs you goes through on the page: those waiting on you, longest first, then the failed.
   const waiting = () => ['input', 'error'].flatMap(s => (list || []).filter(t => t.state === s).reverse());
+  // The Project key moves on to another place while the page stays.
+  const peek = () => { if (open && !away) { away = true; changed(); } };
   // Whether the page can be opened: there is something to list, and a key of its own for it.
   const canOpen = () => !!list && reachable;
   // The real subthreads that need you, longest wait first. Made-up ones would send a press nowhere.
   const needs = () => (list || []).filter(t => !t.sample && t.url && (t.state === 'input' || t.state === 'error')).sort((a, b) => a.since - b.since);
   const thread = id => (list || []).find(t => t.id === id) || null;
-  return { update, bind, changes, perform, close, canOpen, needs, waiting, summary, thread, isOpen: () => open, page: () => page, pages, perPage };
+  return { update, bind, changes, perform, close, peek, canOpen, needs, waiting, summary, thread, isOpen: () => open, isPlace: () => open && !away, page: () => page, pages, perPage };
 }
 
 // Made-up subthreads, to try the page before an app can supply real ones.

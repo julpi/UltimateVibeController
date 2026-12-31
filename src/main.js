@@ -426,7 +426,7 @@ function liveFace(b) {
       const i = name ? st.projects.findIndex(p => p.name.toLowerCase() === name.toLowerCase()) : -1;
       const here = st.needsMe(true).length;
       const elsewhere = st.needsMe(false).length;
-      if (assistantPage.isOpen()) {
+      if (assistantPage.isPlace()) {
         const s = assistantPage.summary();
         return R.projectFace(s.name, 0, 0, s.waiting + s.failed, here + elsewhere, 'ASSISTANT');
       }
@@ -468,7 +468,7 @@ function stripData() {
   const prov = activeProvider();
   const held = picksHeld(prov);
   const effort = effortView(prov);
-  const waiting = assistantPage.isOpen() ? assistantPage.waiting() : A.needsYou(D);
+  const waiting = assistantPage.isPlace() ? assistantPage.waiting() : A.needsYou(D);
   const model = shownModel();
   return {
     tick,
@@ -485,7 +485,7 @@ function stripData() {
     waiting: waiting.length,
     waitingError: waiting.some(s => s.state === 'error'),
     waitingTitle: waiting.length ? waiting[0].title : '',
-    project: assistantPage.isOpen() ? assistantPage.summary().name : st.projectName(),
+    project: assistantPage.isPlace() ? assistantPage.summary().name : st.projectName(),
     page: assistantPage.isOpen() ? assistantPage.page() : page,
     pages: assistantPage.isOpen() ? assistantPage.pages() : pagesShown(),
     overflow: st.overflow,
@@ -987,9 +987,13 @@ const D = {
   // Made-up subthreads must not light Approve: it acts on the real chat on screen.
   assistantWaiting: () => {
     const s = assistantPage.summary();
-    return assistantPage.isOpen() && !s.sample ? s.waiting > 0 : undefined;
+    if (!assistantPage.isOpen() || s.sample) return undefined;
+    return s.waiting > 0 || (assistantPage.isPlace() ? false : undefined);
   },
   assistantIsOpen: () => assistantPage.isOpen(),
+  assistantIsPlace: () => assistantPage.isPlace(),
+  assistantPeek: () => assistantPage.peek(),
+  environmentPeek: () => loadConfig().environmentPeek !== false,
   assistantCanOpen: () => assistantPage.canOpen(),
   assistantClose: () => assistantPage.close(),
   assistantNeeds: () => assistantPage.needs(),
