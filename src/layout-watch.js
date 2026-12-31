@@ -12,14 +12,14 @@ function createLayoutWatch({ file, loadConfig, configError, resolve, stamp = nul
   // The layout in force: input and drawing both read it, and it changes only in check(), right
   // before the repaint, so a key never acts on a binding its face does not show yet.
   let last = null;
-  let shown = null;  // JSON of the layouts (common and per app) last announced, to repaint only on real changes
+  let shown = null;  // JSON of the layouts (common and per app, with their pages) last announced, to repaint only on real changes
   let reported = '[]'; // JSON of the problems last logged, to log each new set once
   let failed = null;  // why the default layout stands in for the file's, while it does
   let seen = null;    // stamp() of the config.json last checked
   let timer = null;
   let watcher = null;
 
-  const picture = r => JSON.stringify([r.controls, r.apps]);
+  const picture = r => JSON.stringify([r.controls, r.pages, r.apps]);
 
   function current() {
     return last || (last = resolve(loadConfig()));

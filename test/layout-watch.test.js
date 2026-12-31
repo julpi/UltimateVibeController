@@ -162,6 +162,28 @@ test('a start on a broken config repaints when the first good save brings a diff
   assert.equal(repaints, 1);
 });
 
+test('a change of only the number of pages is a changed layout: it is logged and drawn', () => {
+  let cfg = { layout: { version: 1, pages: 3 } };
+  const lines = [];
+  let repaints = 0;
+  const w = createLayoutWatch({
+    file: CONFIG_FILE, loadConfig: () => cfg, configError: () => null, resolve,
+    log: m => lines.push(m), repaint: () => { repaints++; },
+  });
+  w.check();
+  assert.equal(w.current().pages, 3);
+  cfg = { layout: { version: 1, pages: 2 } };
+  assert.equal(w.check('config.json changed'), true);
+  assert.equal(w.current().pages, 2);
+  assert.equal(repaints, 1);
+  assert.match(lines.at(-1), /^layout reloaded/);
+  // The same for one app's own pages, and nothing for a save that changes nothing.
+  cfg = { layout: { version: 1, pages: 2, apps: { codex: { pages: 4 } } } };
+  assert.equal(w.check(), true);
+  assert.equal(w.check(), false);
+  assert.equal(repaints, 2);
+});
+
 test('a watch that cannot start is tried again, then the config is read', async () => {
   const dir = path.join(home, 'later');
   const lines = [];
