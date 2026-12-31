@@ -59,7 +59,7 @@ The same, with each app's keystrokes (regenerate the picture with `node tools/ch
 | **Reject** | Deny it (Claude/Codex: `Esc`, Antigravity: `Alt+Shift+Backspace`) | Clear the message box |
 | **Ship** | Types `push` | |
 | **Needs you** | Jump to whoever has waited longest (optional scroll to the bottom: set a key in `claudeShortcuts.bottom`) | |
-| **Project** | Next of your 5 recent projects | Back to all projects |
+| **Project** | Next of your 5 recent projects (and your assistant, where the app has one) | Back to all projects |
 | **Model** | Cycle models (Claude / Codex) or open model selector (Antigravity: `Ctrl+/`) | Back to default model |
 | **Plan** | Types `/plan` | `/code-review` (Claude), `/review` (Codex), `/boost` (Antigravity) |
 | **Page** | Next page of sessions (1-6, 7-12) | Cycle auto → Claude → Codex → Antigravity → remote PCs (only apps that are running) |
@@ -417,8 +417,10 @@ The deck picks up a saved change at once; no restart.
   that need you first, and Page turns their pages. The other keys keep
   their place, but only the ones that mean something to an assistant work: New becomes Chat, which
   opens the assistant's own chat, Needs you opens the subthread that has waited longest, and
-  Approve, Reject, Stop, Voice and the knob act on the chat on screen, as always. Ship, Plan, Model
-  and Project go dark. A layout with no Page control turns the page with its last session key, and
+  Approve, Reject, Stop, Voice and the knob act on the chat on screen, as always. Ship, Plan and
+  Model go dark. Project goes through all, the assistant and each project in turn, so it opens and
+  leaves this page too, and shows how many wait elsewhere; held, it goes back to all. On all, Needs
+  you counts the subthreads with your sessions. A layout with no Page control turns the page with its last session key, and
   one with fewer than three such keys, counting the assistant's own, uses the whole grid. It closes by itself when the deck changes app.
   **There is no real data behind it yet**: set `"assistantSample": true` next to `layout` to try it
   in Codex with made-up subthreads, marked SAMPLE. Without that, and in the other apps, the key
@@ -451,8 +453,8 @@ The old names from the `gestures` setting, such as `model` or `page`, still work
 | `voice.hold` | As a long press on a key or round button: dictate while it is down, let go to send. On any other gesture, or on the knob, it is the same as Voice. | voice |
 | `model.next` | Next model. | model |
 | `model.default` | Back to the app's default model. | model |
-| `next` | Jump to the session that has waited longest on you, then scroll to the bottom. | next |
-| `project.next` | Next recent project: New opens there, and the slots show only its sessions. | project |
+| `next` | Jump to what has waited longest on you, in the chosen project or anywhere on All, then scroll to the bottom. | next |
+| `project.next` | Next place to look: all, your assistant if the app has one, then each recent project. The slots, Needs you and New follow it. | project |
 | `project.all` | Back to every project. | project |
 | `page.toggle` | Next page of sessions; after the last one, back to the first. | page |
 | `page.prev` | Previous page of sessions; before the first one, the last. | page |

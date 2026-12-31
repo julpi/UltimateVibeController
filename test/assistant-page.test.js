@@ -54,11 +54,11 @@ test('open: Back on key1, a subthread on each session key, and nothing reaches a
 test('open: what means something to an assistant stays, New and Needs you are about it, the rest is dark', () => {
   const { at, press } = setup(make(20));
   press('key1');
-  for (const id of ['key8', 'key9', 'round1', 'round2', 'knob', 'strip1', 'strip2', 'strip3']) assert.deepEqual(at(id), LAYOUT.controls[id], id);
+  for (const id of ['key8', 'key9', 'key12', 'round1', 'round2', 'knob', 'strip1', 'strip2', 'strip3']) assert.deepEqual(at(id), LAYOUT.controls[id], id);
   assert.deepEqual(at('key7'), { face: 'assistant.chat', single: 'assistant.chat' });
   assert.deepEqual(at('key11'), { face: 'assistant.waiting', single: 'assistant.waiting' });
   assert.deepEqual(at('key15'), { ...LAYOUT.controls.key15, single: 'assistant.next' });
-  for (const id of ['key10', 'key12', 'key13', 'key14']) {
+  for (const id of ['key10', 'key13', 'key14']) {
     const b = at(id);
     assert.equal(b.face, 'blank', id);
     for (const g of ['single', 'double', 'triple', 'long']) assert.ok(!b[g] || b[g] === 'none', id);
@@ -170,7 +170,7 @@ test('another control that turns pages leaves every session key to the subthread
 test('changes: which controls do something else once it opens', () => {
   const { v } = setup(make(3));
   const ids = C.PRESSABLE.filter(c => v.changes(c.id, LAYOUT.controls[c.id] || {})).map(c => c.id);
-  assert.deepEqual(ids, ['key1', 'key2', 'key3', 'key4', 'key5', 'key6', 'key7', 'key10', 'key11', 'key12', 'key13', 'key14', 'key15']);
+  assert.deepEqual(ids, ['key1', 'key2', 'key3', 'key4', 'key5', 'key6', 'key7', 'key10', 'key11', 'key13', 'key14', 'key15']);
   setup(null).v.changes('key2', {});
 });
 

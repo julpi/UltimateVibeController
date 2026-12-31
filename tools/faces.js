@@ -110,6 +110,10 @@ function liveFace(b) {
     case 'project': {
       const name = st.projectName();
       const i = name ? st.projects.findIndex(p => p.name.toLowerCase() === name.toLowerCase()) : -1;
+      if (assistantPage.isOpen()) {
+        const s = assistantPage.summary();
+        return R.projectFace(s.name, 0, 0, s.waiting + s.failed, st.needsMe(true).length + st.needsMe(false).length, 'ASSISTANT');
+      }
       return R.projectFace(name, Math.max(0, i), st.projects.length, st.needsMe(true).length, st.needsMe(false).length);
     }
     default: return R.frame('');

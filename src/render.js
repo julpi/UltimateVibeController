@@ -336,13 +336,13 @@ function pageFace(page, pages, overflow, source, perPage = 6) {
 }
 
 // Project filter key. name '' = all projects.
-function projectFace(name, index, total, needsHere, needsElsewhere) {
+function projectFace(name, index, total, needsHere, needsElsewhere, caption = `PROJECT ${index + 1}/${total}`) {
   const all = !name;
   let inner = icon('folder', 46, 10, 52, '#1c1d21', 1.8);
   const label = all ? 'ALL' : name;
   const size = label.length > 11 ? 16 : label.length > 8 ? 19 : 23;
   inner += `<text x="72" y="90" text-anchor="middle" font-size="${size}" font-weight="700" fill="#1c1d21">${esc(label.slice(0, 15))}</text>`;
-  inner += `<text x="72" y="114" text-anchor="middle" font-size="14" font-weight="600" fill="#5d6068" letter-spacing="1">${all ? 'PROJECTS' : `PROJECT ${index + 1}/${total}`}</text>`;
+  inner += `<text x="72" y="114" text-anchor="middle" font-size="14" font-weight="600" fill="#5d6068" letter-spacing="1">${all ? 'PROJECTS' : caption}</text>`;
   if (needsHere) {
     inner += `<circle cx="118" cy="26" r="17" fill="${COLORS.input}"/><text x="118" y="33" text-anchor="middle" font-size="19" font-weight="700" fill="#111">${needsHere}</text>`;
   }

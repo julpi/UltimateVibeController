@@ -26,6 +26,13 @@ const typed = (label, description, face, cmd) => ({
 
 const anyState = (d, state) => [...d.store().all.values()].some(s => s.state === state);
 // Something waits for an answer: a session, or a subthread while the assistant's page is open.
+// What waits on you where the deck looks now, longest wait first: the sessions of the chosen project,
+// or on All every session and the assistant's subthreads. (On the assistant's own page Needs you is
+// that page's.)
+function needsYou(d) {
+  const list = d.store().needsMe();
+  return d.store().projectName() ? list : [...list, ...d.assistantNeeds()].sort((a, b) => a.since - b.since);
+}
 const canAnswer = d => (d.assistantWaiting && d.assistantWaiting()) ?? anyState(d, 'input');
 
 // The session a slot key points at, on the page shown.
@@ -114,14 +121,16 @@ const ACTIONS = {
     run: (d, k) => d.model(k.index, true),
   },
   next: {
-    label: 'Needs you', description: 'Jump to the session that has waited longest on you, then scroll to the bottom.', face: 'next',
-    available: d => d.store().needsMe().length > 0,
+    label: 'Needs you', description: 'Jump to what has waited longest on you, in the chosen project or anywhere on All, then scroll to the bottom.', face: 'next',
+    available: d => needsYou(d).length > 0,
     run(d, k) {
       if (stillOpening(d, k, 'next')) return;
       const prov = d.provider();
       const pid = prov.id;
       const host = d.host();
-      const list = d.store().needsMe();
+      const list = needsYou(d);
+      // A subthread of the assistant has a link instead of a session.
+      if (list.length && list[0].url && !list[0].key) { d.openUrl(list[0].url); d.ok(k.index); return; }
       // Jump to whoever waited longest, if anyone, then scroll the chat on screen to the bottom
       // (where the waiting message is), after the jump has had time to land.
       if (list.length) d.jump(list[0], k.index); else d.ok(k.index);
@@ -130,14 +139,29 @@ const ACTIONS = {
     },
   },
   'project.next': {
-    label: 'Project', description: 'Next recent project: New opens there, and the slots show only its sessions.', face: 'project',
-    available: d => d.store().projects.length > 0,
-    run: (d, k) => project(d, k, st => st.cycleProject()),
+    label: 'Project', description: 'Next place to look: all, your assistant if the app has one, then each recent project. The slots, Needs you and New follow it.', face: 'project',
+    available: d => d.store().projects.length > 0 || d.assistantCanOpen(),
+    run(d, k) {
+      const st = d.store();
+      if (!d.assistantIsOpen() && !st.projectName() && d.assistantCanOpen()) { d.assistantOpen(k); d.ok(k.index); return; }
+      project(d, k, s => {
+        if (!d.assistantIsOpen()) { s.cycleProject(); return; }
+        d.assistantClose();
+        // On to the first project, whichever one the assistant's own key was pressed from.
+        if (s.projectName()) s.clearProject();
+        if (s.projects.length) s.cycleProject();
+      });
+    },
   },
   'project.all': {
     label: 'All projects', description: 'Back to every project.', face: 'project',
-    available: d => d.store().projects.length > 0,
-    run: (d, k) => project(d, k, st => st.clearProject()),
+    available: d => d.store().projects.length > 0 || d.assistantCanOpen(),
+    run: (d, k) => project(d, k, st => {
+      const wasOpen = d.assistantIsOpen();
+      d.assistantClose();
+      // Clearing gives the sessions new keys, so only when there is a project to clear.
+      if (st.projectName() || !wasOpen) st.clearProject();
+    }),
   },
   'page.toggle': {
     label: 'Page', description: 'Next page of sessions; after the last one, back to the first.', face: 'page',
@@ -265,4 +289,4 @@ function catalogue() {
   }));
 }
 
-module.exports = { ACTIONS, LEGACY, action, actionName, available, perform, catalogue };
+module.exports = { needsYou, ACTIONS, LEGACY, action, actionName, available, perform, catalogue };

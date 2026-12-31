@@ -48,11 +48,12 @@ function arrange(threads) {
 // the subthreads, and New, of which an assistant has none, opens its chat. What only makes sense in
 // a coding session is off: Ship, Plan and Model type into the message box, so in the assistant's
 // chat they could send "push", "/plan" or a model's name as a message. The rest (Approve, Reject,
-// Stop, Voice, the knob) acts on the chat on screen, as always.
+// Stop, Voice, the knob) acts on the chat on screen, as always. Project stays too: the assistant is
+// one of the places it goes through (actions.js), so it leads out of the page.
 const REMAP = {
   'page.toggle': 'assistant.next', 'page.prev': 'assistant.prev', [OPEN]: 'assistant.back',
   new: 'assistant.chat', next: 'assistant.waiting',
-  'slot.jump': 'none', 'slot.hide': 'none', 'project.next': 'none', 'project.all': 'none',
+  'slot.jump': 'none', 'slot.hide': 'none',
   ship: 'none', plan: 'none', 'code-review': 'none', 'model.next': 'none', 'model.default': 'none',
 };
 const FACES = { 'assistant.chat': 'assistant.chat', 'assistant.waiting': 'assistant.waiting', none: 'blank' };
@@ -66,6 +67,7 @@ function createAssistantPage({ changed = () => {} } = {}) {
   let list = null; // null: no source
   let controls = {};   // the layout in force
   let opener = null;   // the control that opened the page
+  let reachable = false; // some control opens the page
   let area = areaOf(controls);
 
   const perPage = () => (area.turn && list && list.length > area.rest.length ? area.rest.length - 1 : area.rest.length);
@@ -76,7 +78,7 @@ function createAssistantPage({ changed = () => {} } = {}) {
   // The active app's subthreads, as of now, and the controls of the layout in force.
   function update(assistant, config, inForce) {
     controls = inForce;
-    const reachable = Object.values(controls).some(b => GESTURES.some(g => b[g] === OPEN));
+    reachable = Object.values(controls).some(b => GESTURES.some(g => b[g] === OPEN));
     area = areaOf(controls, opener);
     const threads = assistant ? assistant.threads(config) : null;
     name = assistant ? assistant.name : '';
@@ -131,7 +133,7 @@ function createAssistantPage({ changed = () => {} } = {}) {
         return true;
       // The subthread that has waited longest on you, else the one that failed first.
       case 'assistant.waiting': {
-        const t = (list || []).filter(x => x.state === 'input').pop() || (list || []).filter(x => x.state === 'error').pop();
+        const t = waiting()[0];
         if (!t) d.ok(k.index); else if (t.url) { d.openUrl(t.url); d.ok(k.index); } else { d.log('assistant: this subthread has nothing to open'); d.alert(k.index); }
         return true;
       }
@@ -144,8 +146,14 @@ function createAssistantPage({ changed = () => {} } = {}) {
     }
   }
 
+  // What Needs you goes through on the page: those waiting on you, longest first, then the failed.
+  const waiting = () => ['input', 'error'].flatMap(s => (list || []).filter(t => t.state === s).reverse());
+  // Whether the page can be opened: there is something to list, and a key of its own for it.
+  const canOpen = () => !!list && reachable;
+  // The real subthreads that need you, longest wait first. Made-up ones would send a press nowhere.
+  const needs = () => (list || []).filter(t => !t.sample && t.url && (t.state === 'input' || t.state === 'error')).sort((a, b) => a.since - b.since);
   const thread = id => (list || []).find(t => t.id === id) || null;
-  return { update, bind, changes, perform, close, summary, thread, isOpen: () => open, page: () => page, pages, perPage };
+  return { update, bind, changes, perform, close, canOpen, needs, waiting, summary, thread, isOpen: () => open, page: () => page, pages, perPage };
 }
 
 // Made-up subthreads, to try the page before an app can supply real ones.

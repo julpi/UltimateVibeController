@@ -412,7 +412,7 @@ function liveFace(b) {
     case 'model': return R.modelFace(shownModel(), picksHeld(prov) ? heldLabel(prov) : !!modelPick, prov);
     case 'effort': { const e = effortView(prov); return R.effortFace(e.level, e.pending, tick, e.efforts); }
     case 'next': {
-      const list = st.needsMe();
+      const list = A.needsYou(D);
       const err = list.some(s => s.state === 'error');
       return R.commandFace('next', list.length ? 'Needs you' : 'All clear',
         list.length ? { accent: err ? R.COLORS.error : R.COLORS.input, badge: String(list.length) } : {});
@@ -424,7 +424,14 @@ function liveFace(b) {
     case 'project': {
       const name = st.projectName();
       const i = name ? st.projects.findIndex(p => p.name.toLowerCase() === name.toLowerCase()) : -1;
-      return R.projectFace(name, Math.max(0, i), st.projects.length, st.needsMe(true).length, st.needsMe(false).length);
+      const here = st.needsMe(true).length;
+      const elsewhere = st.needsMe(false).length;
+      if (assistantPage.isOpen()) {
+        const s = assistantPage.summary();
+        return R.projectFace(s.name, 0, 0, s.waiting + s.failed, here + elsewhere, 'ASSISTANT');
+      }
+      const threads = assistantPage.needs().length;
+      return R.projectFace(name, Math.max(0, i), st.projects.length, here + (name ? 0 : threads), elsewhere + (name ? threads : 0));
     }
     default: return null;
   }
@@ -461,7 +468,7 @@ function stripData() {
   const prov = activeProvider();
   const held = picksHeld(prov);
   const effort = effortView(prov);
-  const waiting = st.needsMe();
+  const waiting = assistantPage.isOpen() ? assistantPage.waiting() : A.needsYou(D);
   const model = shownModel();
   return {
     tick,
@@ -478,7 +485,7 @@ function stripData() {
     waiting: waiting.length,
     waitingError: waiting.some(s => s.state === 'error'),
     waitingTitle: waiting.length ? waiting[0].title : '',
-    project: st.projectName(),
+    project: assistantPage.isOpen() ? assistantPage.summary().name : st.projectName(),
     page: assistantPage.isOpen() ? assistantPage.page() : page,
     pages: assistantPage.isOpen() ? assistantPage.pages() : pagesShown(),
     overflow: st.overflow,
@@ -982,6 +989,10 @@ const D = {
     const s = assistantPage.summary();
     return assistantPage.isOpen() && !s.sample ? s.waiting > 0 : undefined;
   },
+  assistantIsOpen: () => assistantPage.isOpen(),
+  assistantCanOpen: () => assistantPage.canOpen(),
+  assistantClose: () => assistantPage.close(),
+  assistantNeeds: () => assistantPage.needs(),
   assistantReady: () => assistantPage.summary().ready,
   assistantOpen: k => assistantPage.perform(D, OPEN_ASSISTANT, k),
   openUrl: url => openUrl(url),
