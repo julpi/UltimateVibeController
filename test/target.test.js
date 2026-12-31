@@ -27,19 +27,8 @@ test('no target while the app is still opening a chat, has none open, or does no
   assert.equal(T.targetOf({ store: store([chat('a', { onScreen: undefined })]) }), null);
 });
 
-test('the mark goes on the session key, or on the key that leads to it', () => {
-  const t = chat('b', { onScreen: true });
-  const st = store([chat('a'), t]);
-  assert.equal(T.markOn({ target: t, store: st, shown: ['a', 'b'] }), 'slot');
-  assert.equal(T.markOn({ target: t, store: st, shown: ['a'] }), 'page');
-  st.sessions.delete('b'); st.slots = ['a'];
-  assert.equal(T.markOn({ target: t, store: st, shown: ['a'] }), 'project');
-  assert.equal(T.markOn({ target: null, store: st, shown: [] }), null);
-});
-
-test('no key leads to a session that has no slot', () => {
-  const t = chat('b', { onScreen: true });
-  assert.equal(T.markOn({ target: t, store: store([chat('a'), t], ['a']), shown: ['a'] }), null);
+test('no target once the Claude app is closed, though its log still names the last chat', () => {
+  assert.equal(T.targetOf({ store: store([chat('b', { onScreen: true })]), closed: true }), null);
 });
 
 test('markTarget draws a white border around the face, which keeps its content', () => {
@@ -49,21 +38,4 @@ test('markTarget draws a white border around the face, which keeps its content',
   assert.ok(svg.endsWith(`${MARK}</svg>`));
   assert.ok(svg.includes('Chat a'));
   assert.doesNotThrow(() => R.toPng(svg));
-});
-
-test('Approve and Reject name the session they answer', () => {
-  for (const name of ['approve', 'reject']) {
-    const svg = R.commandFace(name, name, { tag: { number: 2, title: 'API <push>' } });
-    assert.ok(svg.includes('>2</text>') && svg.includes('API &lt;push&gt;') && svg.includes(name.toUpperCase()));
-    assert.ok(!R.commandFace(name, name).includes('<circle cx="24"'));
-  }
-  const long = R.commandFace('approve', 'Approve', { tag: { number: 12, title: 'Port the whole deck to raw HID' } });
-  assert.ok(long.includes('…') && !long.includes('raw HID'));
-  assert.ok(R.pictureFace('data:image/png;base64,AA==', 'Yes', { name: 'approve', tag: { number: 3, title: 'Docs' } }).includes('Docs'));
-  assert.ok(R.askFace('approve', { title: 'Docs', number: 3, tool: 'Bash', text: 'ls' }).includes('>3</text>'));
-});
-
-test('a session without a key is named without a number', () => {
-  const svg = R.commandFace('approve', 'Approve', { tag: { number: null, title: 'Docs' } });
-  assert.ok(svg.includes('Docs') && !svg.includes('null'));
 });

@@ -15,7 +15,7 @@
 
   "holdCancelMs": 5000,
   "tapWindowMs": 350,
-  "dimUnavailable": 0,
+  "dimUnavailable": 0.6,
   "pageCycle": "all",
   "effortApplyMs": 700,
   "voiceSendMs": 1000,

@@ -116,6 +116,33 @@ test('Approve and Reject light only while the chat with the card is on screen', 
   }
 });
 
+test('with no chat open, or the app closed, the keys that act on a chat are dim and send nothing', () => {
+  const hooks = [hook('local_a', 'input'), hook('local_b', 'working')];
+  const names = ['approve', 'reject', 'stop', 'ship', 'plan', 'code-review'];
+  const none = deck({ ...both, hooks, openChat: null });
+  // The log keeps the last chat's name when the app quits.
+  const closed = [deck({ ...both, hooks, openChat: 'local_a' }, { appClosed: () => true }), deck({ ...both, hooks }, { appClosed: () => true })];
+  for (const k of [none, ...closed]) {
+    for (const n of names) {
+      assert.equal(k.on(n), false, n);
+      assert.deepEqual(k.press(n), ['alert'], n);
+    }
+    assert.equal(k.on('next'), true);
+    assert.equal(k.on('new'), true);
+  }
+});
+
+test('Ship and Plan stay lit on any open chat, listed here or not, and when the app does not tell', () => {
+  for (const openChat of ['local_a', 'session_01X', undefined]) {
+    for (const n of ['ship', 'plan', 'code-review']) assert.equal(deck({ ...both, openChat }).on(n), true, `${n}, ${openChat}`);
+  }
+});
+
+test('a chosen rc session keeps Ship and Plan lit with the app closed', () => {
+  const k = deck({ ...both, openChat: null }, { appClosed: () => true, aimed: () => ({ key: 'rc_1', state: 'idle' }) });
+  for (const n of ['ship', 'plan', 'code-review']) assert.equal(k.on(n), true, n);
+});
+
 test('Stop lights only while the chat that works is on screen', () => {
   const hooks = [hook('local_a', 'working'), hook('local_b', 'stopped')];
   for (const [openChat, lit] of [['local_a', true], ['local_b', false], [null, false], [undefined, true]]) {

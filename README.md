@@ -50,11 +50,9 @@ nine controls.
 <img src="docs/cheatsheet.png" width="600" alt="Cheat sheet: what a press and a hold do on every key, round button and the knob, in the default layout">
 
 A thick white border marks the session the keys act on: the chat on screen in the Claude app, or the
-`claude rc` session you chose. It is on the Page key when that session is on another page, and on the
-Project key when it is in another project. While Approve and Reject can act, they show the number and
-name of the session they answer. There is no border while no listed chat is open, while the app is
-still opening one, or when the app does not tell which one is on screen (always so in Codex and
-Antigravity).
+`claude rc` session you chose. No key has it when that session is on another page or not listed, when
+no chat is open, while the app is still opening one, or when the app does not tell which one is on
+screen (always so in Codex and Antigravity).
 
 The same, with each app's keystrokes (regenerate the picture with `node tools/cheatsheet.js`):
 
@@ -344,7 +342,7 @@ changing a setting.
   again past this time (default `5000`); releasing after that does nothing, so a long press
   is a way to change your mind.
 - **`dimUnavailable`**: draw keys that can do nothing right now under a black veil of this
-  opacity, from 0 to 1 (try `0.6`); 0 or unset turns it off. They follow what
+  opacity, from 0 to 1 (default `0.6`); 0 turns it off. They follow what
   the keys act on, and change with it, whether you move on the pad or in the app:
   - Approve and Reject light while the chat on screen in the Claude app has an open card (a
     permission or a plan), and Stop while that chat is working. A question with choices lights only
@@ -354,6 +352,8 @@ changing a setting.
   - Once the keys drive a `claude rc` session (you tapped it, Needs you took you there, or it is the
     only one and the Claude app is closed), its own permission request or turn decides. Opening a
     chat in the app, or going to the app, hands the keys back to the chat on screen.
+  - Ship, Plan and Review dim with Approve, Reject and Stop when no chat is open in the Claude app,
+    or the app is closed, and no `claude rc` session is chosen. Then none of them sends anything.
   - Needs you dims when nothing needs you, and Project when there are no projects.
 
   Which chat is on screen comes from the Claude app's log (`main.log`). When that does not tell, and
