@@ -32,7 +32,9 @@ const aimed = d => (d.aimed ? d.aimed() : null);
 const answer = behavior => (d, k, s) => d.answer(s, behavior, k.index);
 const tell = cmd => (d, k, s) => d.tell(s, cmd, k.index);
 
-const anyState = (d, state) => [...d.store().all.values()].some(s => s.state === state);
+// Approve, Reject and Stop type into the app in front, so with no rc session chosen only that app's
+// own sessions count (`inApp`), not one in a terminal or under `claude rc`.
+const anyInApp = (d, test) => [...d.store().all.values()].some(s => s.inApp && test(s));
 // What waits on you where the deck looks now, longest wait first: the sessions of the chosen project,
 // or on All every session and the assistant's subthreads. (On the assistant's own page Needs you is
 // that page's.)
@@ -40,8 +42,9 @@ function needsYou(d) {
   const list = d.store().needsMe();
   return d.store().projectName() ? list : [...list, ...d.assistantNeeds()].sort((a, b) => a.since - b.since);
 }
-// Something waits for an answer: a session, or a subthread while the assistant's page is open.
-const canAnswer = d => (d.assistantWaiting && d.assistantWaiting()) ?? anyState(d, 'input');
+// Something waits for a yes or no: an open card, or a subthread while the assistant's page is open.
+// Not a chat whose turn is over and that waits for your next message: that has no card to answer.
+const canAnswer = d => (d.assistantWaiting && d.assistantWaiting()) ?? anyInApp(d, s => s.card);
 
 // The session a slot key points at, on the page shown.
 // k.stride: the page offset when the press began, so a layout reload mid-press cannot shift it.
@@ -100,7 +103,7 @@ const ACTIONS = {
   'composer.clear': typed('Clear', 'Clear the message box.', 'reject', p => p.actions.reject(true)),
   stop: {
     ...typed('Stop', 'Stop the agent.', 'stop', p => p.actions.stop(), tell({ op: 'stop' })),
-    available: d => (aimed(d) ? ['working', 'input'].includes(aimed(d).state) : anyState(d, 'working')),
+    available: d => (aimed(d) ? ['working', 'input'].includes(aimed(d).state) : anyInApp(d, s => s.state === 'working')),
   },
   ship: typed('Ship', 'Type "push" and send it.', 'ship', p => p.actions.ship(), tell({ op: 'prompt', text: 'push' })),
   // A session with no terminal has no /plan command, so an rc session is asked in words.

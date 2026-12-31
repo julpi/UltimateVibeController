@@ -338,8 +338,13 @@ changing a setting.
   is a way to change your mind.
 - **`dimUnavailable`**: draw keys that can do nothing right now under a black veil of this
   opacity, from 0 to 1 (try `0.6`); 0 or unset turns it off. Approve and Reject dim when no
-  session is waiting on you, Stop when none is working, Needs you when nothing needs you, and
-  Project when there are no projects. Dimmed keys still respond to presses.
+  session of the app has an open card (a permission, a plan or a question); a chat that ended its
+  turn and waits for your reply lights only Needs you. Stop dims when none of the app's sessions is
+  working, Needs you when nothing needs you, and Project when there are no projects. Sessions in a
+  terminal or under `claude rc` do not count for Approve, Reject and Stop, which act on the app,
+  until the keys drive one of the `claude rc` ones (you tapped it, or it is the only one and the
+  Claude app is closed): then its own permission request or turn decides. Dimmed keys still respond
+  to presses.
 - **`pageCycle`**: which apps holding Page cycles through. `"all"` (the default) offers every
   supported app; `"running"` offers only the ones that are open (on macOS the list follows apps
   opening and quitting; on Windows it is checked once a minute). On a closed app (macOS), New opens
