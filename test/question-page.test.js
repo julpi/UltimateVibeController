@@ -327,3 +327,15 @@ test('the knob reads the question and each choice in full, and never picks', () 
   r.press(r.option('Postgres')); // reading one choice does not change what another key does
   assert.equal(r.sent[0][1][long.question], 'Postgres (Recommended)');
 });
+
+test('opened over another page, the choices are on top and none of its keys act', () => {
+  const controls = DEFAULT.controls;
+  const under = { [at(controls, 'new')]: { face: 'chat', single: 'under.chat' }, [at(controls, 'page.toggle')]: { face: 'page', single: 'under.next' }, key1: { face: 'back', single: 'under.back' } };
+  const page = createQuestionPage({ base: id => under[id] || controls[id] || {}, controls: () => controls });
+  page.update({ session: 'a', questions: [DB] });
+  assert.deepEqual(page.bind('key1'), under.key1);
+  const approve = page.bind(at(controls, 'approve'));
+  page.perform({ ok() {}, repaintAll() {} }, 'question.open', { ...approve, index: 0 });
+  for (const c of C.PRESSABLE) for (const g of C.GESTURES.concat(C.TURNS)) assert.doesNotMatch(page.bind(c.id)[g] || '', /^under/, c.id);
+  assert.equal(page.bind(at(controls, 'page.toggle')).single, 'question.page');
+});

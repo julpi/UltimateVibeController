@@ -153,7 +153,8 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
   }
 
   function bind(id) {
-    const b = base(id);
+    // Open, it lies over any other page: what counts is the layout, not what that page made of it.
+    const b = open ? controls()[id] || {} : base(id);
     if (!ask) return b;
     const on = { on: st.id };
     const turns = Object.fromEntries(C.TURNS.filter(g => b[g]).map(g => [g, b[g]]));
