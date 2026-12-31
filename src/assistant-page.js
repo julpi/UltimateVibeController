@@ -1,6 +1,7 @@
-// The assistant page: a page over the whole key grid that lists the subthreads of an assistant
-// the app runs for you (Codex: your Dot). One key anywhere in the layout opens it (the
-// "assistant.open" action); key1 is then Back, and every other key one subthread.
+// The assistant page: a page over the session keys that lists the subthreads of an assistant the
+// app runs for you (Codex: your Dot). One key anywhere in the layout opens it (the
+// "assistant.open" action); that key is then Back, and every session key one subthread. The other
+// keys (New, Approve, Model...) stay as they are: they act on the chat in front, page or no page.
 //
 // An app offers it by having `assistant: { name, threads(config) }` in its provider. threads()
 // returns null when there is no source, else a list of
@@ -8,16 +9,27 @@
 // state: working, done, input (needs you) or error; since: ms; url: what a press opens, if any;
 // and `sample: true` on made-up ones. Nothing here knows which app it is.
 //
-// While the page is open it replaces each control's whole binding (bind()), so what is drawn and
-// what a press does cannot differ, and a hold on a subthread cannot reach the session under it.
+// While the page is open it replaces each session key's whole binding (bind()), so what is drawn
+// and what a press does cannot differ, and a hold on a subthread cannot reach the session under it.
 // Kept apart from main.js so it can be tested without a pad.
 const C = require('./controls');
 
 const OPEN = 'assistant.open';
 const ORDER = { input: 0, error: 1, working: 2, done: 3 };
-const BACK = C.KEYS[0].id;
-const REST = C.KEYS.slice(1).map(k => k.id);  // the keys after Back
-const TURN = REST[REST.length - 1];           // turns the page, when one page is not enough
+const GESTURES = ['single', 'double', 'triple', 'long', 'left', 'right'];
+
+// The keys the page takes, in a layout: `back`, the `rest` in key order, and `turn`, the one of
+// them that turns the page when one page is not enough (null when a Page key stays to do it).
+function areaOf(controls) {
+  const has = (k, test) => test(controls[k.id] || {});
+  let keys = C.KEYS.filter(k => has(k, b => b.face === 'slot' || b.single === OPEN || /^slot\./.test(b.single || '')));
+  // Too few to list anything on: the whole grid.
+  if (keys.length < 3) keys = C.KEYS;
+  const back = (keys.find(k => has(k, b => b.single === OPEN)) || keys[0]).id;
+  const rest = keys.map(k => k.id).filter(id => id !== back);
+  const pageKey = C.KEYS.some(k => !keys.includes(k) && has(k, b => b.single === 'page.toggle'));
+  return { back, rest, turn: pageKey ? null : rest[rest.length - 1] };
+}
 
 // Emoji have no glyph in the deck's font and would draw as boxes.
 const clean = s => String(s || '').replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\u{1F1E6}-\u{1F1FF}\u200d\ufe0f\u20e3]/gu, '').replace(/\s+/g, ' ').trim();
@@ -30,10 +42,9 @@ function arrange(threads) {
     .sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.since - a.since);
 }
 
-// What buttons without a screen may still do while the page is open: things that act on the chat in
-// front, or on the deck. Anything else (a new action too) could act on what the page hides.
-const LIVE = new Set(['voice.toggle', 'voice.send-slow', 'voice.call', 'voice.hold', 'stop', 'model.next', 'model.default', 'effort.down', 'effort.up', 'effort.apply', 'app.cycle', 'fireworks', 'none']);
-const REMAP = { 'page.toggle': 'assistant.next', 'page.prev': 'assistant.prev', [OPEN]: 'assistant.back' };
+// What the controls beside the page do differently while it is open: the ones that turn the pages
+// of sessions turn this one, and nothing acts on a session the page hides.
+const REMAP = { 'page.toggle': 'assistant.next', 'page.prev': 'assistant.prev', [OPEN]: 'assistant.back', 'slot.jump': 'none', 'slot.hide': 'none' };
 
 // `changed()`: called when the page opens or closes.
 function createAssistantPage({ changed = () => {} } = {}) {
@@ -41,14 +52,17 @@ function createAssistantPage({ changed = () => {} } = {}) {
   let page = 0;
   let name = '';
   let list = null; // null: no source
+  let area = areaOf({});
 
-  const perPage = () => (list && list.length > REST.length ? REST.length - 1 : REST.length);
+  const perPage = () => (area.turn && list && list.length > area.rest.length ? area.rest.length - 1 : area.rest.length);
   const pages = () => Math.max(1, Math.ceil((list ? list.length : 0) / perPage()));
   const set = v => { page = 0; if (open !== v) { open = v; changed(); } };
   const close = () => set(false);
 
-  // The active app's subthreads, as of now. `reachable`: some control can still open the page.
-  function update(assistant, config, reachable) {
+  // The active app's subthreads, as of now, and the controls of the layout in force.
+  function update(assistant, config, controls) {
+    const reachable = Object.values(controls).some(b => GESTURES.some(g => b[g] === OPEN));
+    area = areaOf(controls);
     const threads = assistant ? assistant.threads(config) : null;
     name = assistant ? assistant.name : '';
     list = Array.isArray(threads) ? arrange(threads) : null;
@@ -65,16 +79,15 @@ function createAssistantPage({ changed = () => {} } = {}) {
   // What a control does and shows now: `b`, its own binding, unless the page is open.
   function bind(id, b) {
     if (!open) return b;
-    const kind = C.BY_ID[id].kind;
-    if (kind === 'strip') return b;
-    if (kind !== 'key') {
-      const over = {};
-      for (const g of C.fieldsFor(id)) if (b[g]) over[g] = REMAP[b[g]] || (LIVE.has(b[g]) ? b[g] : 'none');
+    if (id === area.back) return { face: 'assistant.back', single: 'assistant.back' };
+    const at = area.rest.indexOf(id);
+    if (at === -1) {
+      const over = { ...b };
+      for (const g of GESTURES) if (Object.hasOwn(REMAP, b[g])) over[g] = REMAP[b[g]];
       return over;
     }
-    if (id === BACK) return { face: 'assistant.back', single: 'assistant.back' };
-    if (id === TURN && pages() > 1) return { face: 'assistant.next', single: 'assistant.next' };
-    const t = list[page * perPage() + REST.indexOf(id)];
+    if (id === area.turn && pages() > 1) return { face: 'assistant.next', single: 'assistant.next' };
+    const t = list[page * perPage() + at];
     return t ? { face: 'assistant.thread', single: 'assistant.thread', thread: t.id } : { face: 'assistant.empty' };
   }
 
@@ -91,6 +104,8 @@ function createAssistantPage({ changed = () => {} } = {}) {
       case 'assistant.back': close(); d.repaintAll(); return true;
       case 'assistant.next': turn(1); return true;
       case 'assistant.prev': turn(-1); return true;
+      // These change which sessions the keys show, so the sessions come back.
+      case 'project.next': case 'project.all': close(); return false;
       case 'assistant.thread': {
         const t = (list || []).find(x => x.id === k.thread);
         if (t && t.url) { d.openUrl(t.url); d.ok(k.index); } else { d.log('assistant: this subthread has nothing to open'); d.alert(k.index); }
@@ -101,7 +116,7 @@ function createAssistantPage({ changed = () => {} } = {}) {
   }
 
   const thread = id => (list || []).find(t => t.id === id) || null;
-  return { update, bind, perform, close, summary, thread, isOpen: () => open, page: () => page, pages };
+  return { update, bind, perform, close, summary, thread, isOpen: () => open, page: () => page, pages, perPage };
 }
 
 // Made-up subthreads, to try the page before an app can supply real ones.

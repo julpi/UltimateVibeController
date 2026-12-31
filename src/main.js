@@ -361,12 +361,11 @@ function usePictures() {
   const all = layoutWatch.current();
   pictures.use([all, ...Object.values(all.apps)].flatMap(l => Object.values(l.controls)));
 }
-// The page of the assistant's subthreads lies over the layout while it is open (assistant-page.js).
+// The page of the assistant's subthreads lies over the session keys while it is open (assistant-page.js).
 const assistantPage = createAssistantPage({ changed: () => dropTaps() });
 const bind = id => assistantPage.bind(id, layout().controls[id] || {});
 function updateAssistant() {
-  const reachable = Object.values(layout().controls).some(b => Object.values(b).includes(OPEN_ASSISTANT));
-  assistantPage.update(activeHost() === 'local' ? activeProvider().assistant : null, loadConfig(), reachable);
+  assistantPage.update(activeHost() === 'local' ? activeProvider().assistant : null, loadConfig(), layout().controls);
 }
 const slotsPerPage = () => layout().slotsPerPage;
 // The pages worth turning to: up to the last one holding a session, and always the second when the
@@ -419,7 +418,9 @@ function liveFace(b) {
         list.length ? { accent: err ? R.COLORS.error : R.COLORS.input, badge: String(list.length) } : {});
     }
     case 'assistant': return R.assistantFace(assistantPage.summary());
-    case 'page': return R.pageFace(page, pagesShown(), st.overflow, sourceInfo(), slotsPerPage());
+    case 'page': return assistantPage.isOpen()
+      ? R.pageFace(assistantPage.page(), assistantPage.pages(), 0, sourceInfo(), assistantPage.perPage())
+      : R.pageFace(page, pagesShown(), st.overflow, sourceInfo(), slotsPerPage());
     case 'project': {
       const name = st.projectName();
       const i = name ? st.projects.findIndex(p => p.name.toLowerCase() === name.toLowerCase()) : -1;

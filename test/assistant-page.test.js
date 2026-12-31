@@ -11,14 +11,14 @@ const { createAssistantPage, sampleThreads, OPEN } = require('../src/assistant-p
 const LAYOUT = resolve({ layout: { version: 1, controls: { key1: { single: OPEN } } } });
 const make = (n, state = 'working') => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, state, title: `T${i}`, since: 1000 - i }));
 
-function setup(threads, reachable = true) {
+function setup(threads, layout = LAYOUT) {
   const calls = [];
   const rec = n => (...a) => calls.push([n, ...a]);
   const d = { ok: rec('ok'), alert: rec('alert'), openUrl: rec('openUrl'), log: () => {}, repaintAll: () => {} };
   const v = createAssistantPage();
-  const set = (t, r = true) => v.update(t === undefined ? null : { name: 'Dot', threads: () => t }, {}, r);
-  set(threads, reachable);
-  const at = id => v.bind(id, LAYOUT.controls[id] || {});
+  const set = (t, controls = layout.controls) => v.update(t === undefined ? null : { name: 'Dot', threads: () => t }, {}, controls);
+  set(threads);
+  const at = id => v.bind(id, layout.controls[id] || {});
   const press = id => { const b = at(id); return v.perform(d, b.single, { id, index: 0, thread: b.thread }); };
   const shown = () => C.KEYS.map(k => at(k.id).thread).filter(Boolean);
   return { v, set, at, press, shown, calls };
@@ -35,7 +35,7 @@ test('closed, every control keeps its own binding', () => {
   for (const c of C.ALL) assert.equal(at(c.id), LAYOUT.controls[c.id]);
 });
 
-test('open: Back on key1, a subthread per key, no hold and no session action anywhere', () => {
+test('open: Back on key1, a subthread on each session key, and nothing reaches a hidden session', () => {
   const { v, at, press, shown } = setup(make(3));
   press('key1');
   assert.ok(v.isOpen());
@@ -44,39 +44,77 @@ test('open: Back on key1, a subthread per key, no hold and no session action any
   for (const c of C.PRESSABLE) {
     const b = at(c.id);
     for (const g of ['single', 'double', 'triple', 'long']) assert.doesNotMatch(b[g] || '', /^(slot|page)\./, c.id);
-    if (c.kind === 'key') assert.equal(b.long, undefined, c.id);
   }
-  assert.equal(at('key5').single, undefined, 'an empty key does nothing');
+  for (const id of ['key2', 'key3', 'key4']) assert.equal(at(id).long, undefined, id);
+  assert.deepEqual(at('key5'), { face: 'assistant.empty' }, 'an empty key does nothing');
   press('key1');
   assert.equal(v.isOpen(), false);
 });
 
-test('page sizes: 0, 1, a full page, one over, many', () => {
-  for (const [n, pages, first] of [[0, 1, 0], [1, 1, 1], [14, 1, 14], [15, 2, 13], [26, 2, 13], [27, 3, 13], [200, 16, 13]]) {
-    const { v, at, press, shown } = setup(make(n));
-    press('key1');
-    assert.equal(v.pages(), pages, `${n} subthreads`);
-    assert.equal(shown().length, first, `${n} subthreads`);
-    const seen = new Set(shown());
-    for (let i = 1; i < pages; i++) { press('key15'); shown().forEach(id => seen.add(id)); }
-    assert.equal(seen.size, n, 'every subthread is reachable');
-    if (pages > 1) { press('key15'); assert.equal(v.page(), 0, 'round to the first'); }
-    else assert.notEqual(at('key15').single, 'assistant.next');
-  }
+test('open: every key that is not a session key stays exactly as it was, but for Page', () => {
+  const { at, press } = setup(make(20));
+  press('key1');
+  for (const c of C.ALL.filter(x => !/^key[1-6]$/.test(x.id) && x.id !== 'key15')) assert.deepEqual(at(c.id), LAYOUT.controls[c.id], c.id);
+  assert.deepEqual(at('key15'), { ...LAYOUT.controls.key15, single: 'assistant.next' });
+  assert.equal(at('key15').long, 'app.cycle');
+});
+
+// Every subthread can be reached, `first` of them on the first page, turning with `turn`.
+function walk(layout, n, pages, first, turn) {
+  const { v, press, shown } = setup(make(n), layout);
+  v.perform({ repaintAll() {}, ok() {}, log() {} }, OPEN, { index: 0 });
+  assert.equal(v.pages(), pages, `${n} subthreads`);
+  assert.equal(shown().length, first, `${n} subthreads`);
+  const seen = new Set(shown());
+  for (let i = 1; i < pages; i++) { press(turn); shown().forEach(id => seen.add(id)); }
+  assert.equal(seen.size, n, 'every subthread is reachable');
+  if (pages > 1) { press(turn); assert.equal(v.page(), 0, 'round to the first'); }
+}
+
+test('page sizes: 0, 1, a full page, one over, many; the Page key turns them', () => {
+  for (const [n, pages, first] of [[0, 1, 0], [1, 1, 1], [5, 1, 5], [6, 2, 5], [10, 2, 5], [11, 3, 5], [200, 40, 5]]) walk(LAYOUT, n, pages, first, 'key15');
+});
+
+test('with no Page key, the last session key turns the page once there is a second one', () => {
+  const l = resolve({ layout: { controls: { key1: { single: OPEN }, key15: null } } });
+  for (const [n, pages, first] of [[5, 1, 5], [6, 2, 4], [8, 2, 4], [9, 3, 4]]) walk(l, n, pages, first, 'key6');
+});
+
+test('with fewer than two session keys the page takes the whole grid', () => {
+  const none = Object.fromEntries(['key2', 'key3', 'key4', 'key5'].map(k => [k, null]));
+  const l = resolve({ layout: { controls: { key1: { single: OPEN }, ...none } } });
+  assert.equal(l.slotsPerPage, 1);
+  for (const [n, pages, first] of [[14, 1, 14], [15, 2, 13]]) walk(l, n, pages, first, 'key15');
+});
+
+test('Back is the key that opened the page, wherever it is', () => {
+  const l = resolve({ layout: { controls: { key9: { single: OPEN } } } });
+  const { at, press, shown } = setup(make(9), l);
+  press('key9');
+  assert.equal(at('key9').single, 'assistant.back');
+  assert.equal(shown().length, 6);
+  assert.equal(at('key8').single, 'approve');
 });
 
 test('buttons without a screen turn this page and cannot touch the hidden sessions', () => {
   const { v } = setup(make(20));
   v.perform({ repaintAll() {}, ok() {}, log() {} }, OPEN, { index: 0 });
   assert.deepEqual(v.bind('round1', { face: 'page', single: 'page.toggle', double: 'page.prev', long: 'slot.hide' }),
-    { single: 'assistant.next', double: 'assistant.prev', long: 'none' });
-  for (const a of ['next', 'project.next', 'project.all', 'ship', 'slot.jump', 'some.new-action']) assert.equal(v.bind('knob', { single: a }).single, 'none', a);
-  assert.equal(v.bind('round2', { single: 'stop' }).single, 'stop');
-  assert.equal(v.bind('knob', { left: 'effort.down' }).left, 'effort.down');
+    { face: 'page', single: 'assistant.next', double: 'assistant.prev', long: 'none' });
+  assert.equal(v.bind('round2', { single: 'stop', double: OPEN }).double, 'assistant.back');
+});
+
+test('changing the project brings the sessions back, and still changes it', () => {
+  for (const a of ['project.next', 'project.all']) {
+    const { v, press } = setup(make(3));
+    press('key1');
+    assert.equal(v.perform({}, a, { index: 11 }), false, 'left to the action itself');
+    assert.equal(v.isOpen(), false);
+  }
 });
 
 test('it closes when the source goes, the app has none, or no control opens it any more', () => {
-  for (const leave of [s => s.set(null), s => s.set(undefined), s => s.set(make(3), false), s => s.v.close()]) {
+  for (const leave of [s => s.set(null), s => s.set(undefined), s => s.set(make(3), resolve({}).controls), s => s.v.close()]) {
     const s = setup(make(3));
     s.press('key1');
     leave(s);
@@ -133,7 +171,7 @@ test('Codex offers made-up subthreads only when asked, marked as such; other app
 test('it says when it opens and closes, once each', () => {
   let n = 0;
   const v = createAssistantPage({ changed: () => n++ });
-  v.update({ name: 'Dot', threads: () => make(2) }, {}, true);
+  v.update({ name: 'Dot', threads: () => make(2) }, {}, LAYOUT.controls);
   v.close();
   assert.equal(n, 0);
   v.perform({ repaintAll() {} }, OPEN, {});

@@ -31,7 +31,7 @@ pictures.use(LAYOUT.controls);
 pictures.stop();
 // --assistant: the page of the assistant's subthreads, open (made-up ones with --demo).
 const assistantPage = createAssistantPage();
-assistantPage.update(demo && prov.assistant ? { ...prov.assistant, threads: () => sampleThreads() } : prov.assistant, loadConfig(), true);
+assistantPage.update(demo && prov.assistant ? { ...prov.assistant, threads: () => sampleThreads() } : prov.assistant, loadConfig(), LAYOUT.controls);
 if (process.argv.includes('--assistant')) assistantPage.perform({ log: console.log, alert() {}, repaintAll() {} }, 'assistant.open', {});
 
 const KEY_PX = 112;
@@ -101,10 +101,11 @@ function liveFace(b) {
     }
     case 'page': {
       const total = st.slots.filter(Boolean).length;
-      return R.pageFace(0, total > LAYOUT.slotsPerPage ? 2 : 1, st.overflow, {
+      const open = assistantPage.isOpen();
+      return R.pageFace(0, open ? assistantPage.pages() : total > LAYOUT.slotsPerPage ? 2 : 1, open ? 0 : st.overflow, {
         label: 'THIS PC', remote: false, forced: false, online: true,
         providerLabel: prov.label, providerAccent: prov.accent, providerForced: false,
-      }, LAYOUT.slotsPerPage);
+      }, open ? assistantPage.perPage() : LAYOUT.slotsPerPage);
     }
     case 'project': {
       const name = st.projectName();

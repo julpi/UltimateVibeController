@@ -412,9 +412,12 @@ The deck picks up a saved change at once; no restart.
   An app that is misspelled or cannot be read is ignored and named in `deck.log`; that app keeps
   the common layout.
 - **`assistant.open`** on a key shows how your
-  assistant's subthreads are doing: in Codex, your Dot's. Pressing it turns the whole grid into
-  their page: `key1` is Back, every other key one subthread, those that need you first, and
-  `key15` turns the page when there are more than 14. It closes by itself when the deck changes app.
+  assistant's subthreads are doing: in Codex, your Dot's. Pressing it turns the
+  session keys into their page: the same key is Back, each session key is one subthread, those
+  that need you first, and Page turns their pages. The other keys stay as they are and act on the
+  chat on screen, as always; Project also closes the page, since it changes which sessions show.
+  A layout with no Page key turns the page with its last session key, and one with fewer than two
+  session keys uses the whole grid. It closes by itself when the deck changes app.
   **There is no real data behind it yet**: set `"assistantSample": true` next to `layout` to try it
   in Codex with made-up subthreads, marked SAMPLE. Without that, and in the other apps, the key
   is dim and does nothing. Put it under `apps`, `codex`, so it takes a session key only there.
@@ -451,7 +454,7 @@ The old names from the `gestures` setting, such as `model` or `page`, still work
 | `project.all` | Back to every project. | project |
 | `page.toggle` | Next page of sessions; after the last one, back to the first. | page |
 | `page.prev` | Previous page of sessions; before the first one, the last. | page |
-| `assistant.open` | Open the page of your assistant's subthreads (Codex: your Dot); key1 is then Back. | assistant |
+| `assistant.open` | Open the page of your assistant's subthreads (Codex: your Dot); its key is then Back. | assistant |
 | `app.cycle` | Which app and PC the deck drives: auto (the app in front), each app, each remote PC. | page |
 | `effort.down` | One reasoning level down; applied once the knob rests. | effort |
 | `effort.up` | One reasoning level up; applied once the knob rests. | effort |

@@ -146,7 +146,7 @@ const ACTIONS = {
     run: (d, k) => turnPage(d, k, -1),
   },
   'assistant.open': {
-    label: 'Assistant', description: "Open the page of your assistant's subthreads (Codex: your Dot); key1 is then Back.", face: 'assistant',
+    label: 'Assistant', description: "Open the page of your assistant's subthreads (Codex: your Dot); its key is then Back.", face: 'assistant',
     available: d => d.assistantReady(),
     run: (d, k) => d.assistantOpen(k),
   },
