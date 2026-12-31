@@ -155,7 +155,8 @@ function createAssistantPage({ changed = () => {} } = {}) {
   // What Needs you goes through on the page: those waiting on you, longest first, then the failed.
   const waiting = () => ['input', 'error'].flatMap(s => (list || []).filter(t => t.state === s).reverse());
   // The Project key moves on to another place while the page stays.
-  const peek = () => { if (open && !away) { away = true; changed(); } };
+  // changed() first, so changes() still says that New and Needs you do something else here.
+  const peek = () => { if (open && !away) { changed(); away = true; } };
   // Whether the page can be opened: there is something to list, and a key of its own for it.
   const canOpen = () => !!list && reachable;
   // The real subthreads that need you, longest wait first. Made-up ones would send a press nowhere.

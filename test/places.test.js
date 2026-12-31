@@ -194,3 +194,17 @@ test('the page closing by itself forgets the peeking', () => {
   s.press(OPEN, K1);
   assert.equal(s.at(), 'Dot');
 });
+
+test('peeking: moving on and coming back both say that New and Needs you change, Approve not', () => {
+  const { controls } = resolve({ layout: { controls: { key1: { single: OPEN } } } });
+  const seen = [];
+  const page = createAssistantPage({ changed: () => seen.push(['key7', 'key11', 'key8'].map(id => page.changes(id, controls[id]))) });
+  page.update({ name: 'Dot', url: 'x:dot', threads: () => DOT }, {}, controls);
+  const d = { repaintAll() {}, ok() {} };
+  page.perform(d, OPEN, K1);
+  page.peek();
+  page.perform(d, OPEN, ENV);
+  page.peek();
+  page.close();
+  assert.deepEqual(seen, Array(5).fill([true, true, false]));
+});
