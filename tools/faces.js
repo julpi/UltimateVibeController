@@ -9,14 +9,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const R = require('../src/render');
 const C = require('../src/controls');
-const { resolve, LIVE_FACES } = require('../src/layout');
+const { resolve, forApp, LIVE_FACES } = require('../src/layout');
 const { createPictures } = require('../src/pictures');
 const { loadConfig, DECK_DIR } = require('../src/store');
-const LAYOUT = resolve(loadConfig());
-for (const p of LAYOUT.problems) console.log(`layout: ${p}`);
-const pictures = createPictures({ dir: DECK_DIR, log: m => console.log(m) });
-pictures.use(LAYOUT.controls);
-pictures.stop();
+const ALL = resolve(loadConfig());
+const { createAssistantPage, sampleThreads } = require('../src/assistant-page');
+for (const p of ALL.problems) console.log(`layout: ${p}`);
 const { Store, snapshot } = require('../src/store');
 const { getProvider } = require('../src/providers');
 
@@ -27,6 +25,14 @@ const providerId = provIdx !== -1 && process.argv[provIdx + 1]
   : (process.argv.includes('--codex') ? 'codex'
     : (process.argv.includes('--antigravity') || process.argv.includes('--agy') ? 'antigravity' : 'claude'));
 const prov = getProvider(providerId);
+const LAYOUT = forApp(ALL, prov.id);
+const pictures = createPictures({ dir: DECK_DIR, log: m => console.log(m) });
+pictures.use(LAYOUT.controls);
+pictures.stop();
+// --assistant: the page of the assistant's subthreads, open (made-up ones with --demo).
+const assistantPage = createAssistantPage();
+assistantPage.update(demo && prov.assistant ? { ...prov.assistant, threads: () => sampleThreads() } : prov.assistant, loadConfig(), LAYOUT.controls);
+if (process.argv.includes('--assistant')) assistantPage.perform({ log: console.log, alert() {}, repaintAll() {} }, 'assistant.open', {});
 
 const KEY_PX = 112;
 R.setKeySize(KEY_PX);
@@ -71,6 +77,8 @@ const efforts = prov.effortsFor(model);
 
 const NAMES = { new: 'New', approve: 'Approve', reject: 'Reject', ship: 'Ship', plan: 'Plan', voice: 'Voice', stop: 'Stop' };
 function faceFor(b) {
+  const over = R.assistantPageFace(b, assistantPage, tick);
+  if (over) return over;
   const image = pictures.get('image', b.image);
   if (LIVE_FACES.includes(b.face)) return image ? R.behindFace(liveFace(b), image) : liveFace(b);
   const label = b.label ?? NAMES[b.face] ?? '';
@@ -82,6 +90,7 @@ function faceFor(b) {
 function liveFace(b) {
   switch (b.face) {
     case 'slot': return R.slotFace(st.slot(b.slot - 1), tick);
+    case 'assistant': return R.assistantFace(assistantPage.summary());
     case 'model': return R.modelFace(model, false, prov);
     case 'effort': return R.effortFace(effort, false, tick, efforts);
     case 'next': {
@@ -92,14 +101,19 @@ function liveFace(b) {
     }
     case 'page': {
       const total = st.slots.filter(Boolean).length;
-      return R.pageFace(0, total > LAYOUT.slotsPerPage ? 2 : 1, st.overflow, {
+      const open = assistantPage.isOpen();
+      return R.pageFace(0, open ? assistantPage.pages() : total > LAYOUT.slotsPerPage ? 2 : 1, open ? 0 : st.overflow, {
         label: 'THIS PC', remote: false, forced: false, online: true,
         providerLabel: prov.label, providerAccent: prov.accent, providerForced: false,
-      }, LAYOUT.slotsPerPage);
+      }, open ? assistantPage.perPage() : LAYOUT.slotsPerPage);
     }
     case 'project': {
       const name = st.projectName();
       const i = name ? st.projects.findIndex(p => p.name.toLowerCase() === name.toLowerCase()) : -1;
+      if (assistantPage.isOpen()) {
+        const s = assistantPage.summary();
+        return R.projectFace(s.name, 0, 0, s.waiting + s.failed, st.needsMe(true).length + st.needsMe(false).length, 'ASSISTANT');
+      }
       return R.projectFace(name, Math.max(0, i), st.projects.length, st.needsMe(true).length, st.needsMe(false).length);
     }
     default: return R.frame('');
@@ -110,7 +124,7 @@ const img = svg => `<img src="${R.toDataUrl(svg)}" width="${KEY_PX}" height="${K
 
 const rows = Array.from({ length: C.ROWS }, (_, r) =>
   `<div class="row">${C.KEYS.filter(k => k.row === r).map(k => {
-    const b = LAYOUT.controls[k.id] || {};
+    const b = assistantPage.bind(k.id, LAYOUT.controls[k.id] || {});
     return `<div class="key">${img(faceFor(b))}<span>${b.single || b.face || 'blank'}${b.face === 'slot' ? ` ${b.slot}` : ''}</span></div>`;
   }).join('')}</div>`).join('\n');
 

@@ -249,6 +249,33 @@ test('a gesture with nothing bound does nothing', () => {
   assert.deepEqual(ran, []);
 });
 
+test('reset drops a run that has not acted, and keeps absorbing extra taps of one that has', () => {
+  cfg.layout = { version: 1, controls: { key7: { single: 'new', double: 'ship' } } };
+  const waiting = { id: 'key7', index: 6 };
+  const acted = { id: 'key8', index: 7 };
+  g.tap(waiting);
+  g.tap(acted);
+  assert.deepEqual(ran, ['approve']);
+  g.reset();
+  g.tap(acted);
+  clock.tick(WINDOW * 3);
+  assert.deepEqual(ran, ['approve']);
+});
+
+test('reset keeps the run of a control that still does the same', () => {
+  cfg.layout = { version: 1, controls: { key7: { single: 'new', double: 'ship' }, key8: { single: 'approve', double: 'ship' } } };
+  g.tap({ id: 'key7', index: 6 });
+  g.tap({ id: 'key8', index: 7 });
+  g.reset(id => id === 'key8');
+  clock.tick(WINDOW * 2);
+  assert.deepEqual(ran, ['approve']);
+});
+
+test('a long press bound to nothing is no hold', () => {
+  cfg.layout = { version: 1, controls: { key7: { single: 'new', long: 'none' } } };
+  assert.equal(g.hasHold('key7'), false);
+});
+
 // Voice: single starts dictation, double starts a call, and a press that must not wait does not.
 const voice = { id: 'round1', index: -1, slot: null };
 

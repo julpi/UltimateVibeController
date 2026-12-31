@@ -1,4 +1,5 @@
 // OpenAI Codex Desktop provider: SQLite thread records, hook states, deep links, models, keystrokes.
+const { sampleThreads } = require('../assistant-page');
 const fs = require('fs');
 const os = require('node:os');
 const path = require('path');
@@ -426,6 +427,9 @@ module.exports = {
   diagnose,
   jumpUrl: s => (s && s.hostId ? `codex://threads/${encodeURIComponent(s.hostId)}` : null),
   newUrl: folder => (folder ? `codex://threads/new?path=${encodeURIComponent(cleanPath(folder))}` : 'codex://threads/new'),
+  // Your Dot's subthreads. There is no supported way to read the real ones yet, so the page only
+  // has made-up ones, and only when config.json "assistantSample" is on.
+  assistant: { name: 'Dot', url: 'codex://dots', threads: cfg => (cfg.assistantSample ? sampleThreads() : null) },
   actions: {
     jump: s => (s && s.hostId ? [{ op: 'open', url: `codex://threads/${encodeURIComponent(s.hostId)}` }] : null),
     newSession: folder => [{ op: 'open', url: folder ? `codex://threads/new?path=${encodeURIComponent(cleanPath(folder))}` : 'codex://threads/new' }],

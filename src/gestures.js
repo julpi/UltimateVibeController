@@ -33,7 +33,7 @@ function createGestures({ loadConfig, bindings, run, log = () => {}, where = () 
   const bound = id => bindings(id) || {};
 
   // Whether a control has a long press.
-  const hasHold = id => !!bound(id).long;
+  const hasHold = id => !!bound(id).long && bound(id).long !== 'none';
 
   // `b`: the binding to use, when it must be the one the press started with.
   function fire(k, gesture, b = bound(k.id)) {
@@ -90,6 +90,13 @@ function createGestures({ loadConfig, bindings, run, log = () => {}, where = () 
     tap(k, b);
   }
 
+  // Forgets the runs of taps that have not acted yet: what the controls do has just changed. A run
+  // that has acted stays, so its extra taps are still absorbed. `same(id)`: this control still does
+  // what it did, so its run goes on.
+  function reset(same = () => false) {
+    for (const [id, t] of taps) if (!t.fired && !same(id)) { clearTimeout(t.timer); taps.delete(id); }
+  }
+
   // Whether a control's run of taps is still open: one more tap now would join it.
   const counting = id => taps.has(id);
 
@@ -99,7 +106,7 @@ function createGestures({ loadConfig, bindings, run, log = () => {}, where = () 
   // Drops a run without running anything.
   const forget = id => { pause(id); taps.delete(id); };
 
-  return { hasHold, counting, pause, forget, fire, tap, release, holdCancelMs, tapWindow };
+  return { reset, hasHold, counting, pause, forget, fire, tap, release, holdCancelMs, tapWindow };
 }
 
 module.exports = { createGestures, tapGesture, TAP_NAMES };

@@ -25,6 +25,15 @@ const typed = (label, description, face, cmd) => ({
 });
 
 const anyState = (d, state) => [...d.store().all.values()].some(s => s.state === state);
+// Something waits for an answer: a session, or a subthread while the assistant's page is open.
+// What waits on you where the deck looks now, longest wait first: the sessions of the chosen project,
+// or on All every session and the assistant's subthreads. (On the assistant's own page Needs you is
+// that page's.)
+function needsYou(d) {
+  const list = d.store().needsMe();
+  return d.store().projectName() ? list : [...list, ...d.assistantNeeds()].sort((a, b) => a.since - b.since);
+}
+const canAnswer = d => (d.assistantWaiting && d.assistantWaiting()) ?? anyState(d, 'input');
 
 // The session a slot key points at, on the page shown.
 // k.stride: the page offset when the press began, so a layout reload mid-press cannot shift it.
@@ -62,6 +71,7 @@ const ACTIONS = {
     run(d, k) {
       const st = d.store();
       const prov = d.provider();
+      leaveAssistant(d);
       if (d.appClosed(prov.id, d.host())) { d.startWithPicks(prov, st, false); d.ok(k.index); return; }
       const cmds = prov.actions.newSession
         ? prov.actions.newSession(st.projectFolder(), st.projectName())
@@ -73,11 +83,11 @@ const ACTIONS = {
   },
   approve: {
     ...typed('Approve', 'Approve the open card.', 'approve', p => p.actions.approve()),
-    available: d => anyState(d, 'input'),
+    available: d => canAnswer(d),
   },
   reject: {
     ...typed('Reject', 'Deny the open card.', 'reject', p => p.actions.reject(false)),
-    available: d => anyState(d, 'input'),
+    available: d => canAnswer(d),
   },
   'composer.clear': typed('Clear', 'Clear the message box.', 'reject', p => p.actions.reject(true)),
   stop: {
@@ -112,30 +122,48 @@ const ACTIONS = {
     run: (d, k) => d.model(k.index, true),
   },
   next: {
-    label: 'Needs you', description: 'Jump to the session that has waited longest on you, then scroll to the bottom.', face: 'next',
-    available: d => d.store().needsMe().length > 0,
+    label: 'Needs you', description: 'Jump to what has waited longest on you, in the chosen project or anywhere on All, then scroll to the bottom.', face: 'next',
+    available: d => needsYou(d).length > 0,
     run(d, k) {
       if (stillOpening(d, k, 'next')) return;
       const prov = d.provider();
       const pid = prov.id;
       const host = d.host();
-      const list = d.store().needsMe();
+      const list = needsYou(d);
+      // A subthread of the assistant has a link instead of a session.
+      if (list.length && list[0].url && !list[0].key) { d.openUrl(list[0].url); d.ok(k.index); return; }
       // Jump to whoever waited longest, if anyone, then scroll the chat on screen to the bottom
       // (where the waiting message is), after the jump has had time to land.
-      if (list.length) d.jump(list[0], k.index); else d.ok(k.index);
+      if (list.length) { leaveAssistant(d); d.jump(list[0], k.index); } else d.ok(k.index);
       const cmds = prov.actions.scrollBottom && prov.actions.scrollBottom();
       if (cmds) d.after(() => d.send(cmds, pid, host), list.length ? 600 : 0);
     },
   },
   'project.next': {
-    label: 'Project', description: 'Next recent project: New opens there, and the slots show only its sessions.', face: 'project',
-    available: d => d.store().projects.length > 0,
-    run: (d, k) => project(d, k, st => st.cycleProject()),
+    label: 'Project', description: 'Next place to look: all, your assistant if the app has one, then each recent project. The slots, Needs you and New follow it.', face: 'project',
+    available: d => d.store().projects.length > 0 || d.assistantCanOpen(),
+    run(d, k) {
+      const st = d.store();
+      const onAssistant = d.assistantIsPlace();
+      if (!onAssistant && !st.projectName() && d.assistantCanOpen()) { d.assistantOpen(k); d.ok(k.index); return; }
+      project(d, k, s => {
+        moveOn(d);
+        if (!onAssistant) { s.cycleProject(); return; }
+        // On to the first project, whichever one the assistant's own key was pressed from.
+        if (s.projectName()) s.clearProject();
+        if (s.projects.length) s.cycleProject();
+      });
+    },
   },
   'project.all': {
     label: 'All projects', description: 'Back to every project.', face: 'project',
-    available: d => d.store().projects.length > 0,
-    run: (d, k) => project(d, k, st => st.clearProject()),
+    available: d => d.store().projects.length > 0 || d.assistantCanOpen(),
+    run: (d, k) => project(d, k, st => {
+      const wasOpen = d.assistantIsOpen();
+      moveOn(d);
+      // Clearing gives the sessions new keys, so only when there is a project to clear.
+      if (st.projectName() || !wasOpen) st.clearProject();
+    }),
   },
   'page.toggle': {
     label: 'Page', description: 'Next page of sessions; after the last one, back to the first.', face: 'page',
@@ -144,6 +172,11 @@ const ACTIONS = {
   'page.prev': {
     label: 'Previous page', description: 'Previous page of sessions; before the first one, the last.', face: 'page',
     run: (d, k) => turnPage(d, k, -1),
+  },
+  'assistant.open': {
+    label: 'Assistant', description: "Open the page of your assistant's subthreads (Codex: your Dot); its key is then Back.", face: 'assistant',
+    available: d => d.assistantReady(),
+    run: (d, k) => d.assistantOpen(k),
   },
   'app.cycle': {
     label: 'App', description: 'Which app and PC the deck drives: auto (the app in front), each app, each remote PC.', face: 'page',
@@ -185,6 +218,17 @@ function turnPage(d, k, step) {
   d.setPage((Math.min(d.page(), n - 1) + step + n) % n);
   d.repaintAll();
   d.ok(k.index);
+}
+
+// The Project key goes from the assistant to another place: with "environmentPeek" its page stays
+// and only the keys below follow, without it the page closes.
+const moveOn = d => (d.environmentPeek() ? d.assistantPeek() : d.assistantClose());
+
+// Off to a session, so the pad shows the sessions again.
+function leaveAssistant(d) {
+  if (!d.assistantIsOpen()) return;
+  d.assistantClose();
+  d.repaintAll();
 }
 
 function project(d, k, change) {
@@ -258,4 +302,4 @@ function catalogue() {
   }));
 }
 
-module.exports = { ACTIONS, LEGACY, action, actionName, available, perform, catalogue };
+module.exports = { needsYou, ACTIONS, LEGACY, action, actionName, available, perform, catalogue };

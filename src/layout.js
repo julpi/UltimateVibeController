@@ -1,11 +1,13 @@
 // The layout: which action each control runs for each gesture, and what each key shows.
 //
-// Three layers, later ones winning:
+// Four layers, later ones winning:
 //   1. default-layout.json, the shipped pad;
 //   2. config.json "gestures", the older per-action setting, folded into every control showing
 //      that face (and the knob), except the controls the layout section sets;
 //   3. config.json "layout": { "version": 1, "controls": { "<control id>": { ... } } }. A control
-//      listed there replaces that control's default as a whole; every other control stays default.
+//      listed there replaces that control's default as a whole; every other control stays default;
+//   4. config.json "layout": { "apps": { "<app id>": { "pages": ..., "controls": { ... } } } }: the
+//      same again for one app, over the layout all apps share.
 //
 // A resolved binding, per control id (controls.js):
 //   { face, slot, image, icon, label, span, single, double, triple, long, left, right }
@@ -22,11 +24,13 @@ const { ACTIONS, actionName } = require('./actions');
 const DEFAULT = require('./default-layout.json');
 
 const VERSION = 1;
-const KEY_FACES = ['slot', 'new', 'approve', 'reject', 'ship', 'plan', 'voice', 'stop', 'model', 'effort', 'next', 'page', 'project', 'blank'];
+const KEY_FACES = ['slot', 'new', 'approve', 'reject', 'ship', 'plan', 'voice', 'stop', 'model', 'effort', 'next', 'page', 'project', 'assistant', 'blank'];
 const STRIP_FACES = ['voice', 'stop', 'effort', 'model', 'next', 'project', 'page', 'sessions', 'blank'];
 // Faces that show something live. A picture sits dimmed behind them and never replaces them.
-const LIVE_FACES = ['slot', 'model', 'effort', 'next', 'page', 'project'];
+const LIVE_FACES = ['slot', 'model', 'effort', 'next', 'page', 'project', 'assistant'];
 const MAX_PAGES = 10;
+// The apps that can have a layout of their own: the providers' ids (providers/index.js).
+const APPS = ['claude', 'codex', 'antigravity'];
 const OFF = { face: 'blank' };
 
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -59,8 +63,7 @@ function foldGestures(controls, gestures, skip, problems) {
 
 // One control's entry from the layout section, checked. An entry that cannot be mapped turns the
 // whole control off: half a control would do something other than what was written.
-function control(id, entry, problems) {
-  const where = `layout.controls.${id}`;
+function control(id, entry, problems, where) {
   const c = C.BY_ID[id];
   // The knob has no face; off, it is a control with nothing bound.
   const off = () => (c.kind === 'knob' ? {} : { ...OFF });
@@ -174,31 +177,27 @@ function placeStrips(controls, own, problems) {
   }
 }
 
-function build(cfg = {}) {
-  const problems = [];
-  const controls = clone(DEFAULT.controls);
-  const own = new Set();
-  const layout = cfg.layout;
-  let error = null;
-  let maxPages = DEFAULT.pages;
-  if (layout !== undefined && layout !== null) {
-    if (!isObject(layout)) error = 'layout: not an object';
-    else if (layout.controls !== undefined && !isObject(layout.controls)) error = 'layout.controls: not an object';
-    else {
-      if ('version' in layout && layout.version !== VERSION) problems.push(`layout.version: ${JSON.stringify(layout.version)}, this deck reads version ${VERSION}; read as ${VERSION}`);
-      for (const k of Object.keys(layout)) if (!['version', 'pages', 'controls'].includes(k)) problems.push(`layout.${k}: unknown; ignored`);
-      if ('pages' in layout) {
-        if (Number.isInteger(layout.pages) && layout.pages >= 1 && layout.pages <= MAX_PAGES) maxPages = layout.pages;
-        else problems.push(`layout.pages: ${JSON.stringify(layout.pages)} is not a number from 1 to ${MAX_PAGES}; ${maxPages} used`);
-      }
-      for (const [id, entry] of Object.entries(layout.controls || {})) {
-        if (!Object.hasOwn(C.BY_ID, id)) { problems.push(`layout.controls.${id}: no such control; ignored`); continue; }
-        controls[id] = control(id, entry, problems);
-        own.add(id);
-      }
-    }
+// One "controls and pages" section, checked and laid over what is there: the layout section itself,
+// or one app's part of it. `where`: its path, for the log.
+function applySection(section, where, into, problems) {
+  if ('pages' in section) {
+    if (Number.isInteger(section.pages) && section.pages >= 1 && section.pages <= MAX_PAGES) into.maxPages = section.pages;
+    else problems.push(`${where}.pages: ${JSON.stringify(section.pages)} is not a number from 1 to ${MAX_PAGES}; ${into.maxPages} used`);
   }
-  foldGestures(controls, cfg.gestures, own, problems);
+  for (const [id, entry] of Object.entries(section.controls || {})) {
+    if (!Object.hasOwn(C.BY_ID, id)) { problems.push(`${where}.controls.${id}: no such control; ignored`); continue; }
+    into.controls[id] = control(id, entry, problems, `${where}.controls.${id}`);
+    into.own.add(id);
+  }
+}
+
+// The default layout with these sections laid over it in turn: [{ section, where }].
+function assemble(sections, gestures) {
+  const problems = [];
+  const into = { controls: clone(DEFAULT.controls), own: new Set(), maxPages: DEFAULT.pages };
+  for (const { section, where } of sections) applySection(section, where, into, problems);
+  const { controls, own, maxPages } = into;
+  foldGestures(controls, gestures, own, problems);
   dropDuplicates(controls, problems);
   placeStrips(controls, own, problems);
   const slotsPerPage = numberSlots(controls);
@@ -207,8 +206,59 @@ function build(cfg = {}) {
   const pages = slotsPerPage && turns ? maxPages : 1;
   // The session positions the pages reach (0-based): sessions are only placed where a key shows them.
   const reach = Array.from({ length: pages * slotsPerPage }, (_, i) => i);
-  return { controls, slotsPerPage, pages, reach, problems, error };
+  return { controls, slotsPerPage, pages, reach, problems };
 }
+
+// The apps' own parts: { <app id>: section }, without the ones that cannot be read.
+function appSections(apps, problems) {
+  const good = {};
+  if (apps === undefined || apps === null) return good;
+  if (!isObject(apps)) { problems.push('layout.apps: not an object; ignored'); return good; }
+  for (const [app, section] of Object.entries(apps)) {
+    const where = `layout.apps.${app}`;
+    if (!APPS.includes(app)) problems.push(`${where}: no such app (${APPS.join(', ')}); ignored`);
+    else if (section === null) continue;
+    else if (!isObject(section)) problems.push(`${where}: not an object; ignored`);
+    else if (section.controls !== undefined && !isObject(section.controls)) problems.push(`${where}.controls: not an object; ${app} keeps the common layout`);
+    else {
+      for (const k of Object.keys(section)) if (!['pages', 'controls'].includes(k)) problems.push(`${where}.${k}: unknown; ignored`);
+      good[app] = section;
+    }
+  }
+  return good;
+}
+
+// The common layout, and under `apps` the full layout of each app that has a part of its own.
+function build(cfg = {}) {
+  const { layout } = cfg;
+  const head = [];
+  let error = null;
+  const sections = [];
+  let own = {};
+  if (layout !== undefined && layout !== null) {
+    if (!isObject(layout)) error = 'layout: not an object';
+    else if (layout.controls !== undefined && !isObject(layout.controls)) error = 'layout.controls: not an object';
+    else {
+      if ('version' in layout && layout.version !== VERSION) head.push(`layout.version: ${JSON.stringify(layout.version)}, this deck reads version ${VERSION}; read as ${VERSION}`);
+      for (const k of Object.keys(layout)) if (!['version', 'pages', 'controls', 'apps'].includes(k)) head.push(`layout.${k}: unknown; ignored`);
+      sections.push({ section: layout, where: 'layout' });
+      own = appSections(layout.apps, head);
+    }
+  }
+  const common = assemble(sections, cfg.gestures);
+  const problems = [...head, ...common.problems];
+  const apps = {};
+  for (const [app, section] of Object.entries(own)) {
+    const { problems: found, ...r } = assemble([...sections, { section, where: `layout.apps.${app}` }], cfg.gestures);
+    apps[app] = r;
+    // Mistakes in the common part are named once; one the two parts make together names the app.
+    for (const p of found) if (!common.problems.includes(p)) problems.push(p.startsWith(`layout.apps.${app}.`) ? p : `${app}: ${p}`);
+  }
+  return { ...common, apps, problems, error };
+}
+
+// The layout one app uses: its own if it has one, else the common one.
+const forApp = (r, app) => (r.apps && Object.hasOwn(r.apps, app) ? r.apps[app] : r);
 
 // Resolved once per config object: loadConfig() hands back the same object until the file changes.
 const cache = new WeakMap();
@@ -218,4 +268,4 @@ function resolve(config = {}) {
   return r;
 }
 
-module.exports = { resolve, DEFAULT, VERSION, MAX_PAGES, KEY_FACES, STRIP_FACES, LIVE_FACES };
+module.exports = { resolve, forApp, APPS, DEFAULT, VERSION, MAX_PAGES, KEY_FACES, STRIP_FACES, LIVE_FACES };

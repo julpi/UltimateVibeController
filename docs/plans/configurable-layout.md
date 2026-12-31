@@ -149,7 +149,8 @@ last good binding.
 - **D3. Pages:** configurable, up to 10. Sessions per page equal the number of session keys in
   the layout: 6 keys give 6 per page, 5 keys give 5. At 10 pages that is up to 10 x keys
   reachable sessions (50 with 5 session keys).
-- **D4. Per-app layouts:** later. One layout for all apps now; the format leaves room for it.
+- **D4. Per-app layouts:** `layout.apps.<app>` holds the controls (and `pages`) that differ in that
+  app, over the common layout. An unknown app, or a part that is no object, is ignored and logged.
 - **D5. Errors:** a control that cannot be mapped is turned off and logged. If the layout cannot
   be loaded at all (invalid JSON, wrong types), the deck uses the default layout and the menu bar
   shows the error: a red overlay on the menu bar icon, with the problem in its menu.
@@ -180,7 +181,7 @@ last good binding.
 | Knob `left`/`right` rebound off effort | the strip shows whatever strip widgets the layout places | decided (D2) |
 | File changes while a hold is armed | the press finishes with the old binding | none |
 | Pages | up to 10 pages, each as large as the number of session keys | decided (D3) |
-| Per-app layouts (Claude vs Codex) | one layout for all | later (D4) |
+| Per-app layouts (Claude vs Codex) | `layout.apps.<app>` over the common layout | decided (D4) |
 | Custom picture missing, unreadable or over 2 MB | normal face, logged; scaled to the key | decided (D6) |
 | Custom picture on a live key (slot, model) | dimmed behind the live face | decided (D6) |
 
