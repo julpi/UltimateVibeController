@@ -6,6 +6,7 @@
 //   protocol.js     the byte layouts (the only file that cares about the wire format)
 //   controls.js     the physical pad: keys, round buttons, knob, strip screens
 //   layout.js       what each control does and shows (default-layout.json + config.json)
+//   locale.js       every text, in the language chosen (lang/), and number and date formats
 //   actions.js      everything the deck can do, by name
 //   pictures.js     your own pictures on keys, loaded once and watched
 //   gestures.js     single, double, triple and long press
@@ -24,6 +25,8 @@ const path = require('node:path');
 const http = require('node:http');
 const { spawn, execFile } = require('node:child_process');
 
+const L = require('./locale');
+const { t } = L;
 const R = require('./render');
 const { createShow } = require('./easter-egg');
 const C = require('./controls');
@@ -32,6 +35,7 @@ const Layout = require('./layout');
 const { Deck, isPresent } = require('./device');
 const { Store, loadConfig, configError, configStamp, DECK_DIR, STATE_DIR, CONFIG_FILE, readJson } = require('./store');
 const { createLayoutWatch } = require('./layout-watch');
+const { saveSetting } = require('./config-edit');
 const { createPictures } = require('./pictures');
 const { writeEditorFiles } = require('./editor-files');
 const { getProvider, listProviders, matchProvider } = require('./providers');
@@ -375,7 +379,7 @@ function sourceInfo() {
   const prov = activeProvider();
   const st = active();
   return {
-    label: host === 'local' ? 'THIS PC' : host,
+    label: host === 'local' ? t('page.thisPc') : host,
     remote: host !== 'local',
     forced: mode !== 'auto' && !isProviderMode(mode),
     online: st.online,
@@ -395,10 +399,15 @@ const layoutWatch = createLayoutWatch({
     updateAssistant();
     repaintAll();
   },
-  onError: e => { layoutError = e; tellMenubar(); },
+  onConfig: cfg => {
+    const { changed, problems } = L.apply(cfg);
+    for (const p of problems) log(p);
+    if (changed) localeChanged();
+  },
+  onError: (e, unreadable) => { layoutError = e && { text: e, unreadable }; tellMenubar(); },
 });
 let menubar = null;     // the menu bar helper's process (startMenubar)
-let layoutError = null; // why the default layout stands in for the one in config.json
+let layoutError = null; // { text, unreadable }: why the default layout stands in for the one in config.json
 const pictures = createPictures({ dir: DECK_DIR, log, changed: () => repaintAll() });
 const layout = () => Layout.forApp(layoutWatch.current(), activeProviderId());
 // The assistant of an app on a PC, if it has one (assistant-page.js). It has a key on the first page
@@ -430,9 +439,6 @@ const pageCount = () => Math.min(layout().pages, Math.max(2, pagesInUse()));
 // The session a slot face shows, on the page shown.
 const slotFor = b => (b.face === 'slot' ? active().slot(b.slot - 1 + page * slotsPerPage()) : null);
 
-// What the keys with a fixed face are called.
-const FACE_NAMES = { new: 'New', approve: 'Approve', reject: 'Reject', ship: 'Ship', plan: 'Plan', voice: 'Voice', stop: 'Stop' };
-
 // The session the keys act on, whose key gets the white border. Worked out once per redraw.
 let target = null;
 function updateTarget() {
@@ -458,7 +464,7 @@ function faceFor(b) {
     const svg = liveFace(b);
     return svg && image ? R.behindFace(svg, image) : svg;
   }
-  const label = b.label ?? FACE_NAMES[b.face] ?? '';
+  const label = b.label ?? R.faceName(b.face);
   // Approve and Reject glow while the key's own single press can act.
   const inactive = unavailable(b.single);
   if (image) return R.pictureFace(image, label, { name: b.face, inactive });
@@ -483,9 +489,7 @@ function liveFace(b) {
     case 'effort': { const e = effortView(prov); return R.effortFace(e.level, e.pending, tick, e.efforts, layout().effortColors); }
     case 'next': {
       const list = A.needsYou(D);
-      const err = list.some(s => s.state === 'error');
-      return R.commandFace('next', list.length ? 'Needs you' : 'All clear',
-        list.length ? { accent: err ? R.COLORS.error : R.COLORS.input, badge: String(list.length) } : {});
+      return R.nextFace(list.length, list.some(s => s.state === 'error'));
     }
     case 'assistant': return R.assistantFace(assistantPage.summary());
     case 'page': return assistantPage.isOpen()
@@ -498,7 +502,7 @@ function liveFace(b) {
       const elsewhere = st.needsMe(false).length;
       if (assistantPage.isPlace()) {
         const s = assistantPage.summary();
-        return R.projectFace(s.name, 0, 0, s.waiting + s.failed, here + elsewhere, 'ASSISTANT');
+        return R.projectFace(s.name, 0, 0, s.waiting + s.failed, here + elsewhere, t('project.assistant'));
       }
       const threads = assistantPage.needs().length;
       return R.projectFace(name, Math.max(0, i), st.projects.length, here + (name ? 0 : threads), elsewhere + (name ? threads : 0));
@@ -1293,7 +1297,7 @@ function wire(d) {
     if (!c) return;
     const snap = snapshot(c);
     downBinding.set(c.id, snap);
-    // The hold mark's light and cancel time do not apply to push-to-talk: its strip says LISTENING.
+    // The hold mark's light and cancel time do not apply to push-to-talk: its strip says that it listens.
     if (!talk.press(snap.k, snap.b)) holdStart(c.id);
   });
   d.on('up', (kind, index) => {
@@ -1423,19 +1427,42 @@ setInterval(() => {
 }, 600);
 setInterval(refreshAndDraw, 1500);
 
+// ---------- language and region ----------
+// Every text is read as it is drawn, so drawing shows a new language, on the keys where it differs.
+// Session names are made when the sessions are read, which the refresh after it does.
+function localeChanged() {
+  log(`language ${L.language()}, region ${L.region()}`);
+  draw();
+  tellMenubar();
+  refreshAndDraw();
+}
+// A choice in the menu goes into config.json, and is in force and drawn before the next press.
+function setLocale(key, value) {
+  if (!L.offers(key, value)) { log(`menubar: ${key} ${value} is not on the menu`); return; }
+  try { saveSetting(CONFIG_FILE, key, value); } catch (e) { log(`${key} not changed: config.json: ${e.message}`); return; }
+  layoutWatch.check(`${key} chosen in the menu`);
+}
+L.readSystem();
+
 // ---------- layout reload ----------
 layoutWatch.start();
 usePictures();
 
 // ---------- menu bar (macOS) ----------
 // A small Swift helper shows the deck's icon in the menu bar, with launch at login, the config
-// file and quit. It is built from src/menubar/DeckMenu.swift on first run (and whenever the
+// file, language, region and quit. It is built from src/menubar/DeckMenu.swift on first run (and whenever the
 // source is newer), and lives as long as the deck: it quits when its stdin closes.
-// The helper reads one line per change: "error <why>" turns the icon red and names the problem in
-// the menu, "ok" puts it back.
+// The helper reads one line per change: "menu <json>" is all it shows, in the language in force,
+// with the Language and Region menus; "error <why>" turns the icon red, "ok" puts it back. It writes
+// "set <language|region> <value>" for a choice, "system changed" when the Mac's own changes, and
+// "quit". An older helper skips the lines it does not know.
 function tellMenubar() {
   if (!menubar) return;
-  try { menubar.stdin.write(layoutError ? `error ${layoutError.replace(/\s+/g, ' ')}\n` : 'ok\n'); } catch (e) { log(`menubar: ${e.message}`); }
+  const why = layoutError && (layoutError.unreadable
+    ? t('error.unreadable', { why: layoutError.unreadable })
+    : t('error.notObject', { where: layoutError.text.split(':')[0] })).replace(/\s+/g, ' ');
+  const menu = { texts: L.menuTexts(), menus: L.menus(), error: why ? t('menu.layoutError', { why }) : '' };
+  try { menubar.stdin.write(`menu ${JSON.stringify(menu)}\n${why ? `error ${why}` : 'ok'}\n`); } catch (e) { log(`menubar: ${e.message}`); }
 }
 function startMenubar() {
   if (process.platform !== 'darwin' || loadConfig().menubar === false) return;
@@ -1451,13 +1478,18 @@ function startMenubar() {
     const label = process.env.XPC_SERVICE_NAME === 'com.vibecontroller.deck' ? ['--label', 'com.vibecontroller.deck'] : [];
     menubar = spawn(bin, ['--config', path.join(DECK_DIR, 'config.json'), '--example', example, ...label], { stdio: ['pipe', 'pipe', 'pipe'] });
     menubar.stdout.on('data', d => {
-      for (const line of String(d).split('\n')) if (line.trim() === 'quit') quitAll();
+      for (const line of String(d).split('\n').map(l => l.trim())) {
+        const [, key, value] = /^set (\w+) ([\w-]+)$/.exec(line) || [];
+        if (line === 'quit') quitAll();
+        else if (key) setLocale(key, value);
+        else if (line === 'system changed') L.rereadSystem(changed => { if (changed) localeChanged(); });
+      }
     });
     menubar.stderr.on('data', d => log(`menubar err: ${String(d).trim()}`));
     menubar.on('error', e => log(`menubar failed: ${e.message}`));
     menubar.on('exit', c => { if (!shuttingDown) log(`menubar exit ${c}`); menubar = null; });
     menubar.stdin.on('error', e => log(`menubar: ${e.message}`));
-    if (layoutError) tellMenubar();
+    tellMenubar();
     log('menubar started');
   };
   if (!stale()) return launch();

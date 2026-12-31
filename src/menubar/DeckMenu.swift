@@ -4,11 +4,15 @@
 //   DeckMenu --config <config.json> [--example <sample.json>] [--label <launchd label>]
 //   DeckMenu --render-icon <out.png> [--error]                    draw the icon, for checking
 //
-// The deck writes one line to stdin when its layout breaks or is fixed: "error <why>" turns the
-// icon red and shows why in the menu, "ok" puts both back.
+// The deck writes one line to stdin per change:
+//   menu <json>    every text here in the deck's language, and the menus to choose from (Language,
+//                  Region): { texts, menus: [{ key, title, items: [{ value, title, example, on }] }], error }
+//   error <why>    its layout is broken: the icon turns red and the menu says why; "ok" puts both back
 //
 // Menu: launch at login (launchctl enable/disable of the deck's LaunchAgent), open the config
-// file in its default app, and quit (prints "quit" so the deck shuts everything down).
+// file in its default app, the deck's menus (a choice prints "set <key> <value>"; the deck saves it
+// and answers with a new "menu" line), and quit (prints "quit" so the deck shuts everything down).
+// Prints "system changed" when the Mac's own language or region changes.
 import AppKit
 
 let args = CommandLine.arguments
@@ -71,22 +75,52 @@ func run(_ path: String, _ arguments: [String]) -> (status: Int32, output: Strin
   return (p.terminationStatus, String(data: data, encoding: .utf8) ?? "")
 }
 
+// What a "menu" line holds. A menu's key and values are the deck's business: a new menu there needs
+// no change here.
+struct Content: Decodable {
+  struct Item: Decodable { let value: String; let title: String; let example: String?; let on: Bool }
+  struct Choice: Decodable { let key: String; let title: String; let items: [Item] }
+  let texts: [String: String]
+  let menus: [Choice]
+  let error: String
+}
+
+func tell(_ line: String) {
+  print(line)
+  fflush(stdout)
+}
+
 final class Menu: NSObject, NSApplicationDelegate {
+  // Shown until the deck sends its own, and with an older deck, which sends none.
+  var texts: [String: String] = [
+    "running": "Vibe Controller is running",
+    "login": "Launch at Login",
+    "config": "Open Config File",
+    "sample": "Open Sample Config",
+    "quit": "Quit Vibe Controller",
+  ]
+  func text(_ name: String) -> String { texts[name] ?? "" }
   let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
   let configPath = arg("--config") ?? ""
   let examplePath = arg("--example")
   let label = arg("--label")
   let errorItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-  let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: "")
+  let titleItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+  let loginItem = NSMenuItem(title: "", action: #selector(toggleLogin), keyEquivalent: "")
+  let configItem = NSMenuItem(title: "", action: #selector(openConfig), keyEquivalent: ",")
+  let sampleItem = NSMenuItem(title: "", action: #selector(openSample), keyEquivalent: "")
+  let quitItem = NSMenuItem(title: "", action: #selector(quitAll), keyEquivalent: "q")
+  let choicesEnd = NSMenuItem.separator()  // the deck's menus go right above it
+  var choiceItems: [NSMenuItem] = []
+  var layoutError: String?  // the deck's own sentence for the error, when it sends one
   var domain: String { "gui/\(getuid())" }
 
   func applicationDidFinishLaunching(_ note: Notification) {
     item.button?.image = deckIcon()
     item.button?.toolTip = "Vibe Controller"
     let menu = NSMenu()
-    let title = NSMenuItem(title: "Vibe Controller is running", action: nil, keyEquivalent: "")
-    title.isEnabled = false
-    menu.addItem(title)
+    titleItem.isEnabled = false
+    menu.addItem(titleItem)
     errorItem.isEnabled = false
     errorItem.isHidden = true
     menu.addItem(errorItem)
@@ -94,20 +128,20 @@ final class Menu: NSObject, NSApplicationDelegate {
     loginItem.target = self
     // Launch at login needs the LaunchAgent; run by hand, there is nothing to switch.
     if label != nil { menu.addItem(loginItem) }
-    let open = NSMenuItem(title: "Open Config File", action: #selector(openConfig), keyEquivalent: ",")
-    open.target = self
-    menu.addItem(open)
-    if examplePath != nil {
-      let sample = NSMenuItem(title: "Open Sample Config", action: #selector(openSample), keyEquivalent: "")
-      sample.target = self
-      menu.addItem(sample)
-    }
-    menu.addItem(.separator())
-    let quit = NSMenuItem(title: "Quit Vibe Controller", action: #selector(quitAll), keyEquivalent: "q")
-    quit.target = self
-    menu.addItem(quit)
+    configItem.target = self
+    menu.addItem(configItem)
+    sampleItem.target = self
+    if examplePath != nil { menu.addItem(sampleItem) }
+    menu.addItem(choicesEnd)
+    quitItem.target = self
+    menu.addItem(quitItem)
+    showTexts()
     menu.delegate = self
     item.menu = menu
+
+    NotificationCenter.default.addObserver(forName: NSLocale.currentLocaleDidChangeNotification, object: nil, queue: .main) { _ in
+      tell("system changed")
+    }
 
     // The deck holds our stdin; when it goes away, so do we.
     DispatchQueue.global().async {
@@ -118,13 +152,66 @@ final class Menu: NSObject, NSApplicationDelegate {
     }
   }
 
+  func showTexts() {
+    titleItem.title = text("running")
+    loginItem.title = text("login")
+    configItem.title = text("config")
+    sampleItem.title = text("sample")
+    quitItem.title = text("quit")
+  }
+
+  func show(content: Content) {
+    texts.merge(content.texts) { _, new in new }
+    layoutError = content.error.isEmpty ? nil : content.error
+    showTexts()
+    guard let menu = item.menu else { return }
+    for old in choiceItems { menu.removeItem(old) }
+    choiceItems = []
+    for choice in content.menus {
+      let sub = NSMenu()
+      for (i, option) in choice.items.enumerated() {
+        let entry = NSMenuItem(title: option.title, action: #selector(choose), keyEquivalent: "")
+        entry.target = self
+        entry.state = option.on ? .on : .off
+        entry.representedObject = "set \(choice.key) \(option.value)"
+        if let example = option.example { entry.attributedTitle = withExample(option.title, example) }
+        sub.addItem(entry)
+        // The first one follows the system; the rest is the list to choose from.
+        if i == 0 { sub.addItem(.separator()) }
+      }
+      let parent = NSMenuItem(title: choice.title, action: nil, keyEquivalent: "")
+      parent.submenu = sub
+      menu.insertItem(parent, at: menu.index(of: choicesEnd))
+      choiceItems.append(parent)
+    }
+  }
+
+  // A name, and its example in grey, in a column of their own.
+  func withExample(_ name: String, _ example: String) -> NSAttributedString {
+    let columns = NSMutableParagraphStyle()
+    columns.tabStops = [NSTextTab(textAlignment: .left, location: 270)]
+    let base: [NSAttributedString.Key: Any] = [.font: NSFont.menuFont(ofSize: 0), .paragraphStyle: columns]
+    let out = NSMutableAttributedString(string: name, attributes: base)
+    out.append(NSAttributedString(string: "\t\(example)", attributes: base.merging([.foregroundColor: NSColor.secondaryLabelColor]) { $1 }))
+    return out
+  }
+
+  @objc func choose(_ sender: NSMenuItem) {
+    if let line = sender.representedObject as? String { tell(line) }
+  }
+
   func show(status line: String) {
+    if line.hasPrefix("menu ") {
+      if let content = try? JSONDecoder().decode(Content.self, from: Data(line.dropFirst("menu ".count).utf8)) { show(content: content) }
+      return
+    }
     let failed = line.hasPrefix("error ")
     guard failed || line == "ok" else { return }
     let why = failed ? String(line.dropFirst("error ".count)) : ""
     item.button?.image = deckIcon(error: failed)
     item.button?.toolTip = failed ? "Vibe Controller: \(why)" : "Vibe Controller"
-    errorItem.title = failed ? "Default layout in use: \(why.count > 90 ? String(why.prefix(89)) + "…" : why)" : ""
+    let full = layoutError ?? why
+    errorItem.title = failed ? (full.count > 115 ? String(full.prefix(114)) + "…" : full) : ""
     errorItem.isHidden = !failed
   }
 
@@ -158,8 +245,7 @@ final class Menu: NSObject, NSApplicationDelegate {
   }
 
   @objc func quitAll() {
-    print("quit")
-    fflush(stdout)
+    tell("quit")
   }
 }
 
