@@ -15,6 +15,7 @@
 //   providers/      session readers, deep links, models, keystroke maps per app
 //   link.js         the line to `claude rc` sessions (the deck-link plugin, plugin/)
 //   aim.js          which rc session the action keys drive
+//   open-chat.js    which chat the Claude app has on screen
 //   store.js        builds the session list from a provider's snapshot (sticky slots, projects)
 //   render.js       draws each key face and rasterises it
 //   sendkeys.ps1    detects front app, focuses the target app, and sends keystrokes (sendkeys-mac.js on macOS)
@@ -40,6 +41,7 @@ const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
 const { createLink } = require('./link');
 const { createAim } = require('./aim');
+const { createArrival } = require('./open-chat');
 const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
 const { createPushToTalk } = require('./push-to-talk');
 
@@ -257,6 +259,7 @@ const aim = createAim({
   visible: key => getStore('claude', 'local').all.has(key),
   alone: () => appClosed('claude', 'local'),
 });
+const arrival = createArrival(); // the desktop chat the pad last opened
 // The rc session the action keys drive now, with what was set from here on top, or null.
 function aimed() {
   if (activeProviderId() !== 'claude' || activeHost() !== 'local') return null;
@@ -770,6 +773,7 @@ function jump(s, i) {
   }
   if (s) { aim.clear(); checkActiveTarget(); }
   const prov = activeProvider();
+  if (s && s.hostId && prov.openChat && activeHost() === 'local') arrival.go(s.hostId);
   const cmds = prov.actions.jump
     ? prov.actions.jump(s)
     : (prov.jumpUrl(s) ? [{ op: 'open', url: prov.jumpUrl(s) }] : null);
@@ -1058,6 +1062,8 @@ const D = {
   target: () => targetKey(),
   aimed: () => aimed(),
   ask: () => aimedAsk(),
+  // Read again at the press: you may have left the chat a moment ago.
+  arriving: () => active() === getStore('claude', 'local') && (arrival.pending(active().openChat) || openChat() !== active().openChat),
   answer: (s, behavior, i) => answerAsk(s, behavior, i),
   tell: (s, cmd, i) => tellSession(s, cmd, i),
   log: m => log(m),
@@ -1107,6 +1113,11 @@ const D = {
 // Runs one action for a pressed control k ({ id, index, slot }), then refreshes the session
 // state soon after, so the keys catch up with what the press did.
 function perform(name, k) {
+  // You opened a chat since the deck last looked, which took the keys: the press was for the session
+  // they were on, so it goes nowhere.
+  const was = targetKey();
+  followChat();
+  if (targetKey() !== was) { log(`${name}: not sent, the keys just moved to another chat`); return showAlert(k.index); }
   if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
   if (A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
 }
@@ -1144,6 +1155,22 @@ function effortStep(delta) {
   if (effortPick && ms > 0) effortTimer = setTimeout(() => { if (effortPick) applyEffort(); }, ms);
   draw();
 }
+
+// ---------- the chat on screen in the Claude app ----------
+// Approve, Reject and Stop go to that chat, so they follow it as soon as it changes (open-chat.js).
+const { openChat } = getProvider('claude');
+let lastOpenChat = openChat();
+function followChat() {
+  const id = openChat();
+  if (id === lastOpenChat) return;
+  lastOpenChat = id;
+  log(`chat on screen: ${id === undefined ? 'unknown' : id || 'none'}`);
+  // Opening a chat in the app hands the keys back to it, like going to the app does.
+  if (id && !arrival.mine(id)) aim.clear();
+  checkActiveTarget();
+  refreshAndDraw();
+}
+setInterval(followChat, 300);
 
 // ---------- foreground-driven switching ----------
 let lastTarget = targetKey();

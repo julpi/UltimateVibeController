@@ -12,10 +12,12 @@ const ROAMING = IS_MAC ? LOCAL : (process.env.APPDATA || '');
 
 const DECK_DIR = path.join(LOCAL, 'ClaudeDeck');
 const CLAUDE_HOME = path.join(HOME, '.claude');
+// The Claude app's own logs.
+const CLAUDE_LOGS = IS_MAC ? path.join(HOME, 'Library', 'Logs', 'Claude') : path.join(ROAMING, 'Claude', 'logs');
 
 const FONT_DIR = IS_MAC ? '/System/Library/Fonts' : path.join(process.env.WINDIR || 'C:\\Windows', 'Fonts');
 const FONT_FILES = (IS_MAC ? ['HelveticaNeue.ttc'] : ['segoeui.ttf', 'seguisb.ttf', 'segoeuib.ttf'])
   .map(f => path.join(FONT_DIR, f)).filter(f => fs.existsSync(f));
 const FONT_FAMILY = IS_MAC ? 'Helvetica Neue' : 'Segoe UI';
 
-module.exports = { IS_MAC, HOME, LOCAL, ROAMING, DECK_DIR, CLAUDE_HOME, FONT_FILES, FONT_FAMILY };
+module.exports = { IS_MAC, HOME, LOCAL, ROAMING, DECK_DIR, CLAUDE_HOME, CLAUDE_LOGS, FONT_FILES, FONT_FAMILY };
