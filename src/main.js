@@ -37,6 +37,7 @@ const { createGestures } = require('./gestures');
 const { createLink } = require('./link');
 const { createAim } = require('./aim');
 const { createQuestionPage } = require('./question-page');
+const { createAllowPage } = require('./allow-page');
 const { createAskText } = require('./ask-text');
 const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
 const { createPushToTalk } = require('./push-to-talk');
@@ -269,6 +270,12 @@ function answerQuestion(ask, behavior, answers) {
   log(`link: question ${behavior === 'allow' ? 'answered' : 'skipped'} on rc_${ask.session}${why ? `: not sent, ${why}` : ''}`);
   return why;
 }
+// The same for a permission request, with one of its other choices or a note (allow-page.js).
+function answerRequest(ask, behavior, { choice, note } = {}) {
+  const why = link.asksOf(ask.session)[0] === ask ? link.answer(ask.session, behavior, aim.since(), null, { choice, note }) : 'the request is gone';
+  log(`link: ${behavior}${choice ? ` (${choice})` : ''}${note ? ' with a note' : ''} on rc_${ask.session}${why ? `: not sent, ${why}` : ''}`);
+  return why;
+}
 function answerAsk(s, behavior, i) {
   const why = link.answer(s.cliSessionId, behavior, aim.since());
   log(`link: ${behavior} on ${s.key}${why ? `: not sent, ${why}` : ''}`);
@@ -423,9 +430,22 @@ const questionPage = createQuestionPage({
   canType: () => process.platform === 'darwin',
   changed: same => dropTaps(same),
 });
-const bind = id => questionPage.bind(id);
-const updateQuestion = () => questionPage.update(aimedAsk(), { title: (aimed() || {}).title });
-// The window for "Other". It comes to the front, and closing it brings the app from before back: that
+// Approve held on a permission request: its other choices (allow-page.js). A request is a question or
+// not, so only one of the two pages is ever in play.
+const allowPage = createAllowPage({
+  base: id => questionPage.bind(id),
+  controls: () => controls(),
+  canType: () => process.platform === 'darwin',
+  changed: same => dropTaps(same),
+});
+const bind = id => allowPage.bind(id);
+function updateQuestion() {
+  const ask = aimedAsk();
+  const info = { title: (aimed() || {}).title };
+  questionPage.update(ask, info);
+  allowPage.update(ask, info);
+}
+// The window for "Other", and for a note. It comes to the front, and closing it brings the app from before back: that
 // is not you going to that app (see watchFrontmost).
 const askText = createAskText({ spawn: (...a) => spawn(...a), log });
 let askWindows = 0;
@@ -467,7 +487,8 @@ function faceFor(b) {
     });
   }
   if (b.face === 'question.page') return R.pageFace(questionPage.page(), questionPage.pages(), 0, sourceInfo(), questionPage.perPage());
-  const over = R.questionFace(b, questionPage.show(b)) || R.assistantPageFace(b, assistantPage, tick);
+  if (b.face === 'allow.page') return R.pageFace(0, 1, 0, sourceInfo(), slotsPerPage());
+  const over = R.questionFace(b, questionPage.show(b)) || R.allowFace(b, allowPage.show(b)) || R.assistantPageFace(b, assistantPage, tick);
   if (over) return over;
   const image = pictures.get('image', b.image);
   if (Layout.LIVE_FACES.includes(b.face)) {
@@ -558,7 +579,7 @@ function stripData() {
   const model = shownModel();
   return {
     tick,
-    question: questionPage.strip(),
+    question: questionPage.strip() || allowPage.strip(),
     providerAccent: prov.accent,
     providerLabel: prov.label,
     level: effort.level,
@@ -1087,6 +1108,8 @@ const D = {
   answer: (s, behavior, i) => answerAsk(s, behavior, i),
   tell: (s, cmd, i) => tellSession(s, cmd, i),
   answerQuestion: (ask, behavior, answers) => answerQuestion(ask, behavior, answers),
+  draw: () => draw(),
+  answerRequest: (ask, behavior, more) => answerRequest(ask, behavior, more),
   typeAnswer: (opts, done) => typeAnswer(opts, done),
   log: m => log(m),
   send: (cmds, pid, host) => runAction(cmds, pid, host),
@@ -1135,7 +1158,7 @@ const D = {
 // Runs one action for a pressed control k ({ id, index, slot }), then refreshes the session
 // state soon after, so the keys catch up with what the press did.
 function perform(name, k) {
-  if (questionPage.perform(D, name, k)) return;
+  if (questionPage.perform(D, name, k) || allowPage.perform(D, name, k)) return;
   if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
   if (A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
 }

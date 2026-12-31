@@ -218,6 +218,44 @@ function questionFace(b, v) {
   }
 }
 
+// ---------- the other choices of a permission request ----------
+// The faces of allow-page.js. Amber: it reaches further than this one request, and the chip says how far.
+const DOUBLE_CHECK = '<path d="M2.5 12.5l4 4 8-9M10.5 15l1.5 1.5 8.5-9"/>';
+const FAST_FORWARD = '<path d="M4 5l7 7-7 7zM12.5 5l7 7-7 7z"/>';
+const chipAt = (text, fill, ink) => `<rect x="10" y="116" width="124" height="22" rx="11" fill="${fill}"/>` +
+  `<text x="72" y="131.5" text-anchor="middle" font-size="12" font-weight="700" fill="${ink}" letter-spacing="0.8">${esc(text)}</text>`;
+const mark = (path, color) => `<g transform="translate(12 10) scale(1.35)" fill="none" stroke="${color}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${path}</g>`;
+
+function allowFace(b, v) {
+  const amber = COLORS.input;
+  switch (b.face) {
+    case 'allow.once': return commandFace('approve', 'Approve');
+    case 'allow.reject': return commandFace('reject', 'Reject');
+    case 'allow.card': return questionFace({ face: 'question.card' }, v);
+    case 'allow.choice': {
+      let inner = choiceCap(false, amber, 5) + mark(v.id === 'auto' ? FAST_FORWARD : DOUBLE_CHECK, amber);
+      if (v.reading) inner += '<rect x="8" y="8" width="128" height="128" rx="12" fill="none" stroke="#fff" stroke-width="3"/>';
+      const name = wrap(v.label, 11, 2);
+      name.forEach((l, i) => { inner += textAt(14, 64 + i * 21, l, 19, '#fff', 700); });
+      if (v.detail) inner += textAt(14, 106, cut(v.detail, 16), 13, '#9ea2ad');
+      return frame(inner + chipAt(v.chip, amber, '#1c1d21'));
+    }
+    case 'allow.note': {
+      const on = !!v.text && !v.waiting;
+      let inner = v.waiting ? choiceCap(false, amber, 5) : choiceCap(on, undefined, 3, ' stroke-dasharray="7 6"');
+      inner += `<g transform="translate(12 12) scale(1.35)" fill="none" stroke="${v.waiting ? amber : on ? '#1c1d21' : '#e9eaee'}" stroke-width="1.9" stroke-linejoin="round">${PEN}</g>`;
+      if (on) {
+        wrap(`"${v.text}"`, 15, 3).forEach((l, i) => { inner += textAt(14, 65 + i * 18, l, 15, '#1c1d21'); });
+        return frame(inner + chipAt('WITH REJECT', '#5d6068', '#fff'));
+      }
+      inner += textAt(14, 68, v.waiting ? 'On your Mac' : 'Add note', 19, '#fff', 700);
+      wrap(v.waiting ? 'type or dictate, then Return' : 'type or dictate on your Mac', 17, 3).forEach((l, i) => { inner += textAt(14, 89 + i * 16, l, 13.5, '#9ea2ad'); });
+      return frame(inner);
+    }
+    default: return null;
+  }
+}
+
 // The knob's screen while it reads: what it is on, and how far along that is.
 function readFace({ label, at, of }, bar) {
   return frame(`${bar}${captionText(72, 40, 'READ')}${textAt(72, 92, label, 44, '#fff', 700, 'middle')}` +
@@ -519,7 +557,7 @@ function stripFace(action, data = {}) {
   // While Voice is opening a closed app, before dictation can start.
   const opening = action === 'voice' && !live && data.opening;
   const tint = live ? '#ef4444' : opening ? COLORS.input : ({ voice: '#38bdf8', stop: '#ef4444' }[action] || '#c7c9d1');
-  const label = live ? 'LISTENING' : opening ? 'OPENING' : ({ voice: data.question ? 'OTHER' : 'VOICE', stop: 'STOP' }[action] || '');
+  const label = live ? 'LISTENING' : opening ? 'OPENING' : ({ voice: data.question ? data.question.voice || 'OTHER' : 'VOICE', stop: 'STOP' }[action] || '');
   let inner = bar;
   if (live) inner += `<rect width="144" height="144" fill="${tint}" opacity="${data.tick % 2 ? 0.22 : 0.1}"/>`;
   inner += icon(action, 36, 18, 72, tint, 2.1);
@@ -543,7 +581,7 @@ function readout(face, d) {
   const accent = d.providerAccent || '#c7c9d1';
   switch (face) {
     case 'effort': return { caption: 'EFFORT', value: d.level || '?', color: effortColor(d.level, levelsOf(d), d.effortColors) };
-    case 'voice': return { caption: d.question ? 'OTHER' : 'VOICE', value: d.listening ? 'LISTENING' : d.opening ? 'OPENING' : 'ready', color: d.listening ? COLORS.error : d.opening ? COLORS.input : '#38bdf8' };
+    case 'voice': return { caption: d.question ? d.question.voice || 'OTHER' : 'VOICE', value: d.listening ? 'LISTENING' : d.opening ? 'OPENING' : 'ready', color: d.listening ? COLORS.error : d.opening ? COLORS.input : '#38bdf8' };
     case 'stop': return { caption: 'STOP', value: d.working ? `${d.working} working` : 'idle', color: COLORS.error };
     case 'model': return { caption: 'MODEL', value: d.model || '?', color: d.modelPending ? COLORS.input : accent };
     case 'next': return { caption: 'NEEDS YOU', value: d.waiting ? String(d.waiting) : 'none', color: d.waiting ? (d.waitingError ? COLORS.error : COLORS.input) : '#8a8e99', detail: d.waitingTitle };
@@ -724,7 +762,7 @@ function assistantPageFace(b, view, tick) {
 }
 
 module.exports = {
-  assistantFace, assistantPageFace, questionFace,
+  assistantFace, assistantPageFace, questionFace, allowFace,
   pictureFace, behindFace, shrinkPicture, stripWidget,
   slotFace, commandFace, askFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
   toRgba, toPng, toJpeg, encodeJpeg, toDataUrl,

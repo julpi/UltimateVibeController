@@ -109,6 +109,28 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await sleep(500);
   await key(9);
   out.answersAfter = { ...answers };
+  // Approve held on a request of the session the keys drive: its other choices, and one press sends one.
+  const allowed = [];
+  write('a', 'input', 'PermissionRequest');
+  connect({ type: 'permission', session: 'a', tool: 'Bash', summary: 'rm made.txt', choices: [{ id: 'always', scope: 'acceptEdits', detail: '' }, { id: 'auto', scope: 'session', detail: '' }] }, m => allowed.push(m));
+  await sleep(1300);
+  // Lets a key go and waits for `there()`: how long the pad took to show it.
+  const timed = async (n, held, there) => {
+    pad.emit('down', 'key', n - 1);
+    await sleep(held);
+    const t = performance.now();
+    pad.emit('up', 'key', n - 1);
+    while (!there() && performance.now() - t < 2000) await sleep(2);
+    return performance.now() - t;
+  };
+  const opened = await timed(8, 700, () => faces[1].includes('ACCEPT EDITS'));
+  out.allow = { page: faces[0].includes('rm made.txt') && faces[2].includes('WHOLE SESSION') && faces[3].includes('>Add note<') && faces[7].includes('>APPROVE<') };
+  await sleep(700);
+  const closed = await timed(3, 30, () => !faces[1].includes('ACCEPT EDITS'));
+  await sleep(100);
+  out.allow.sent = allowed;
+  out.allow.ms = [Math.round(opened), Math.round(closed)];
+  await sleep(800); // the last press's flash is over
   // A question to the session the keys drive: nothing but Approve and Reject changes until Answer.
   const wait = async () => { await sleep(800); };
   const has = (n, t) => faces[n - 1].includes(t);

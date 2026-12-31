@@ -12,7 +12,7 @@ const SETTLE_MS = 500;
 function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
   const file = path.join(dir, 'link.sock');
   const sessions = new Map(); // session id -> its command connection
-  const asks = [];            // waiting requests, oldest first: { session, tool, summary, questions, at, sock }
+  const asks = [];            // waiting requests, oldest first: { session, tool, summary, questions, choices, at, sock }
   const waiting = new Map();  // command id -> callback(ok, message)
   const models = new Map();   // session id -> the model it last said it uses
   // session id -> { level, was }: effort set from here. Claude Code only tells its hooks the effort,
@@ -60,7 +60,7 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
       log(`link: session ${m.session} connected`);
     } else if (m.type === 'permission' && m.session) {
       const questions = Array.isArray(m.questions) && m.questions.length ? m.questions : null; // a question with choices
-      sock.ask = { session: m.session, tool: String(m.tool || 'tool'), summary: String(m.summary || ''), questions, at: now(), sock };
+      sock.ask = { session: m.session, tool: String(m.tool || 'tool'), summary: String(m.summary || ''), questions, choices: Array.isArray(m.choices) ? m.choices : null, at: now(), sock };
       asks.push(sock.ask);
       log(`link: ${m.session} asks to use ${sock.ask.tool}`);
     } else if (m.type === 'ack') {
@@ -148,14 +148,16 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
 
   // Answers the request the keys show for this session (its oldest). `shownSince`: when the keys
   // turned to this session. `answers`: for a question, its text -> the chosen label, a list of
-  // them, or your own words.
-  function answer(session, behavior, shownSince = 0, answers = null) {
+  // them, or your own words. `choice`: with allow, the id of one of the request's `choices`.
+  // `note`: with deny, your words for Claude.
+  function answer(session, behavior, shownSince = 0, answers = null, { choice, note } = {}) {
     const a = asksOf(session)[0];
     if (!a) return 'nothing to answer';
     if (a.questions && behavior === 'allow' && !answers) return 'a question needs an answer';
+    if (choice && !(a.choices || []).some(c => c && c.id === choice)) return 'that choice is not offered';
     if (now() - Math.max(a.at, a.shownAt || 0, shownSince) < SETTLE_MS) return 'the request only just appeared';
     asks.splice(asks.indexOf(a), 1);
-    say(a.sock, { behavior, ...(answers && { answers }) });
+    say(a.sock, { behavior, ...(answers && { answers }), ...(choice && { choice }), ...(note && { note }) });
     const next = asksOf(session)[0];
     if (next) next.shownAt = now();
     settle(session);

@@ -1,6 +1,6 @@
 {
   "name": "deck-link",
-  "version": "0.2.0",
-  "description": "Lets the Vibe Controller deck show and drive `claude rc` sessions on this Mac: status, approve, reject, answers to questions, stop, model, effort and prompts, sent to one exact session.",
+  "version": "0.3.0",
+  "description": "Lets the Vibe Controller deck show and drive `claude rc` sessions on this Mac: status, approve and its other choices, reject, answers to questions, stop, model, effort and prompts, sent to one exact session.",
   "license": "MIT"
 }

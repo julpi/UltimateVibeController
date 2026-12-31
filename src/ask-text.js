@@ -7,7 +7,7 @@ const SCRIPT = path.join(__dirname, 'ask-text-mac.jxa');
 function createAskText({ spawn, log }) {
   // Opens it. done(text), or done(null) when it was cancelled or could not open. Returns what
   // closes it, after which done is not called.
-  return function ask({ title, question, ticked = [], text = '' }, done) {
+  return function ask({ title, question, ticked = [], text = '', button }, done) {
     const p = spawn('osascript', ['-l', 'JavaScript', SCRIPT], { stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
@@ -26,7 +26,7 @@ function createAskText({ spawn, log }) {
     p.stdin.end(JSON.stringify({
       title: title ? `${title} asks` : 'Claude asks',
       message: question + (ticked.length ? `\n\nAlso ticked on the pad: ${ticked.join(', ')}` : ''),
-      text,
+      text, button,
     }));
     return () => { over = true; p.kill(); };
   };

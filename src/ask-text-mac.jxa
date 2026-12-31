@@ -1,5 +1,5 @@
 // The window "Other" opens (ask-text.js): a system dialog with a text field, in front of what is on
-// screen. Takes { title, message, text } as JSON on stdin; prints { text } or { cancelled: true }.
+// screen. Takes { title, message, text, button } as JSON on stdin; prints { text } or { cancelled: true }.
 ObjC.import('Foundation');
 function run() {
   const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
@@ -7,9 +7,10 @@ function run() {
   const app = Application.currentApplication();
   app.includeStandardAdditions = true;
   app.activate();
+  const use = ask.button || 'Use this answer';
   try {
     const r = app.displayDialog(ask.message, {
-      withTitle: ask.title, defaultAnswer: ask.text, buttons: ['Cancel', 'Use this answer'], defaultButton: 'Use this answer', cancelButton: 'Cancel',
+      withTitle: ask.title, defaultAnswer: ask.text, buttons: ['Cancel', use], defaultButton: use, cancelButton: 'Cancel',
     });
     return JSON.stringify({ text: r.textReturned });
   } catch (e) {

@@ -186,6 +186,13 @@ but its keys only flash an alert. Restart `claude rc` to drive it.
   that one request, and you can still answer it on the phone instead: the first answer counts. Long
   commands are cut on the key; the phone shows them whole. Plans only show as "needs you":
   answer those on the phone.
+- **Hold Approve** for the request's other choices, on the session keys: **Always allow**, **Allow,
+  then Auto**, and **Add note**. Only what the request offers comes up, and a choice acts at once.
+  Amber means it reaches further than this one request, and the chip says how far: the whole session,
+  Accept edits for the session, this project, or everywhere. Where Always allow switches the session
+  to Accept edits, it does only that and saves no rule. A note goes to Claude when you press
+  **Reject**; an approval cannot carry one. The first key leads back to your sessions. A hold you set
+  yourself on Approve stays yours. This needs version 0.3.0 of the plugin.
 - A **question with choices** turns those two keys into **Answer** and **Skip** (hold it), and changes
   nothing else. **Answer** puts the choices on the session keys. A press chooses, or ticks on a
   pick-many question, and nothing goes out until **Send**. Several questions come one after the
