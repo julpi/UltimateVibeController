@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { LOCAL, ROAMING: APPDATA, DECK_DIR } = require('./platform');
+const { groupsOf, itemsOf, keepPlaces } = require('./project-groups');
 const STATE_DIR = path.join(DECK_DIR, 'state');
 const CONFIG_FILE = path.join(DECK_DIR, 'config.json');
 const DAY = 86400 * 1000;
@@ -20,6 +21,7 @@ const DEFAULT_CONFIG = {
   projectDays: 7,         // the Project key cycles through projects active in the last N days
   projectCount: 5,        // ... at most this many, most recent first
   environmentPeek: true,  // Project pressed on the assistant's page leaves the page open
+  groupProjects: true,    // the sessions of a Claude project share one key (project-groups.js)
   blockedState: 'input',  // desktop "blocked" (waiting on your word) -> input (yellow) or error (red)
   workingFallbackSec: 20, // no hook data: treat a session as working if its transcript changed this recently
   remotes: {},            // { "<rdp host name>": { "url": "http://<tailscale ip>:47615", "token": "..." } }
@@ -163,6 +165,7 @@ class Store {
     }
     this.all = new Map();      // every visible session, all projects
     this.sessions = new Map(); // visible sessions in the chosen project
+    this.items = new Map();    // what the keys show of them: sessions, and groups in place of theirs
     this.projects = [];        // [{ root, name, lastActivity }] most recent first; root = newest folder
     this.overflow = 0;
     this.focused = null;
@@ -250,7 +253,7 @@ class Store {
         project: base(r.root || r.cwd), root: r.root, effort: r.effort,
         model: (hook && hook.model && hook.at >= r.lastActivityAt) ? hook.model : (r.model || (hook && hook.model) || ''),
         lastActivity: Math.max(r.lastActivityAt, hook ? hook.at : 0),
-        lastFocusedAt: r.lastFocusedAt, ...res,
+        lastFocusedAt: r.lastFocusedAt, claudeProject: r.claudeProject || null, startedAt: r.createdAt, ...res,
       });
     }
     // CLI sessions (terminal) and desktop sessions whose record we have not seen yet.
@@ -277,19 +280,22 @@ class Store {
     const sessions = new Map([...all].filter(([, s]) => !this.project || sameProject(s.root, this.project)));
     this.sessions = sessions;
 
+    const items = this.cfg.groupProjects === false ? sessions : itemsOf(sessions, groupsOf(all));
+    this.items = items;
+
     // Sticky slots: a session keeps its key until it leaves; new ones take the first free slot.
     // Only the slots a key can show take sessions: the layout sets how many there are.
     const reach = this.reach && this.reach();
     const open = reach || [...this.slots.keys()];
     const usable = new Set(open);
-    let changed = false;
+    let changed = keepPlaces(this.slots, items, sessions, all);
     if (reach) while (this.slots.length <= Math.max(-1, ...reach)) this.slots.push(null);
     for (let i = 0; i < this.slots.length; i++) {
-      if (this.slots[i] && (!sessions.has(this.slots[i]) || !usable.has(i))) { this.slots[i] = null; changed = true; }
+      if (this.slots[i] && (!items.has(this.slots[i]) || !usable.has(i))) { this.slots[i] = null; changed = true; }
     }
     if (reach) this.slots.length = Math.max(-1, ...reach) + 1;
     const placed = new Set(this.slots.filter(Boolean));
-    const waiting = [...sessions.values()].filter(s => !placed.has(s.key)).sort((a, b) => b.lastActivity - a.lastActivity);
+    const waiting = [...items.values()].filter(s => !placed.has(s.key)).sort((a, b) => b.lastActivity - a.lastActivity);
     for (const s of waiting) {
       const free = open.find(i => !this.slots[i]);
       if (free === undefined) break;
@@ -300,14 +306,14 @@ class Store {
       if (placed.has(s.key) || !(s.state === 'input' || s.state === 'error' || s.state === 'working')) continue;
       let victim = -1; let oldest = Infinity;
       open.forEach(i => {
-        const o = sessions.get(this.slots[i]);
+        const o = items.get(this.slots[i]);
         if (o && (o.state === 'seen' || o.state === 'idle' || o.state === 'done') && o.lastActivity < oldest) { oldest = o.lastActivity; victim = i; }
       });
       if (victim === -1) break;
       placed.delete(this.slots[victim]);
       this.slots[victim] = s.key; placed.add(s.key); changed = true;
     }
-    this.overflow = [...sessions.keys()].filter(k => !placed.has(k)).length;
+    this.overflow = [...items.keys()].filter(k => !placed.has(k)).length;
     if (changed) this.save();
 
     // The session open in the app: explicit `focused` flag wins, else the one focused most recently.
@@ -321,7 +327,7 @@ class Store {
   slot(i) {
     const k = this.slots[i];
     if (!k) return null;
-    const s = this.sessions.get(k);
+    const s = this.items.get(k);
     return s ? { ...s, since: s.since + this.clockSkew, index: i } : null;
   }
 
