@@ -245,27 +245,24 @@ function slotFace(slot, tick) {
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 // One colour scale for effort in every app: grey, green, then hotter up to red. A level keeps its
-// colour whichever app it is in, except the top one a model offers, which is always purple.
-const EFFORT_COLORS = {
-  none: '#6f7380', minimal: '#6f7380', low: '#a3a7b3', medium: '#22c55e',
-  high: '#f59e0b', xhigh: '#ef4444', max: '#e11d74',
-};
-const EFFORT_TOP = '#a855f7';
-const EFFORT_RAMP = ['low', 'medium', 'high', 'xhigh'].map(l => EFFORT_COLORS[l]);
+// colour whichever app it is in, except the top one a model offers, which is always purple. That is
+// the default; config.json can change it (layout.js, effortColors), and `scale` is what it resolved to.
+const EFFORT_SCALE = { colors: require('./default-layout.json').effortColors, named: [] };
+const EFFORT_RAMP = ['low', 'medium', 'high', 'xhigh'];
 
-function effortColor(level, efforts = EFFORTS) {
+function effortColor(level, efforts = EFFORTS, { colors, named } = EFFORT_SCALE) {
   const i = efforts.indexOf(level);
-  if (i > 0 && i === efforts.length - 1) return EFFORT_TOP;
-  if (Object.hasOwn(EFFORT_COLORS, level)) return EFFORT_COLORS[level];
+  if (i > 0 && i === efforts.length - 1 && !named.includes(level)) return colors.top;
+  if (Object.hasOwn(colors, level)) return colors[level];
   // Not a level at all: the knob's steps ("+2") or "+/-", when the level in force is not known.
   if (i < 0) return '#ffffff';
   // A level name we don't know yet: coloured by where it sits in the list.
-  return EFFORT_RAMP[Math.round((i / Math.max(1, efforts.length - 1)) * (EFFORT_RAMP.length - 1))];
+  return colors[EFFORT_RAMP[Math.round((i / Math.max(1, efforts.length - 1)) * (EFFORT_RAMP.length - 1))]];
 }
 
 // Bars on a common baseline, growing to the right, each in its own level's colour up to the
 // current one. A pick not applied yet is drawn hollow, so its colours still show while turning.
-function effortBars(list, level, pending, { baseline, w, gap }) {
+function effortBars(list, level, pending, scale, { baseline, w, gap }) {
   const n = list.length;
   const idx = list.indexOf(level); // no bar lit when the level is not known
   const step = w + gap;
@@ -275,7 +272,7 @@ function effortBars(list, level, pending, { baseline, w, gap }) {
     const h = 10 + i * grow;
     const x = start + i * step;
     const y = baseline - h;
-    const c = effortColor(l, list);
+    const c = effortColor(l, list, scale);
     if (i <= idx && pending) {
       return `<rect x="${x + 1.5}" y="${y + 1.5}" width="${w - 3}" height="${h - 3}" rx="2" fill="${c}" fill-opacity="0.25" stroke="${c}" stroke-width="3"/>`;
     }
@@ -283,11 +280,11 @@ function effortBars(list, level, pending, { baseline, w, gap }) {
   }).join('');
 }
 
-function effortFace(level, pending, tick, efforts = EFFORTS) {
+function effortFace(level, pending, tick, efforts = EFFORTS, scale = EFFORT_SCALE) {
   const list = Array.isArray(efforts) && efforts.length ? efforts : EFFORTS;
   let inner = `<text x="72" y="30" text-anchor="middle" font-size="15" font-weight="600" fill="#8a8e99" letter-spacing="2">REASONING</text>`;
-  inner += `<text x="72" y="76" text-anchor="middle" font-size="${String(level || '').length > 5 ? 30 : 34}" font-weight="700" fill="${effortColor(level, list)}">${esc(level || '?')}</text>`;
-  inner += effortBars(list, level, pending, { baseline: 112, w: list.length > 5 ? 12 : 14, gap: 6 });
+  inner += `<text x="72" y="76" text-anchor="middle" font-size="${String(level || '').length > 5 ? 30 : 34}" font-weight="700" fill="${effortColor(level, list, scale)}">${esc(level || '?')}</text>`;
+  inner += effortBars(list, level, pending, scale, { baseline: 112, w: list.length > 5 ? 12 : 14, gap: 6 });
   if (pending) {
     inner += `<text x="72" y="134" text-anchor="middle" font-size="14" font-weight="600" fill="${COLORS.input}" opacity="${tick % 2 ? 1 : 0.45}">NOT SET YET</text>`;
   } else {
@@ -409,9 +406,9 @@ function stripFace(action, data = {}) {
     const level = data.level || 'high';
     let inner = bar;
     inner += `<text x="72" y="38" text-anchor="middle" font-size="19" font-weight="600" fill="#8a8e99" letter-spacing="1">EFFORT</text>`;
-    inner += `<text x="72" y="86" text-anchor="middle" font-size="${level.length > 5 ? 32 : 38}" font-weight="700" fill="${effortColor(level, list)}">${esc(level)}</text>`;
+    inner += `<text x="72" y="86" text-anchor="middle" font-size="${level.length > 5 ? 32 : 38}" font-weight="700" fill="${effortColor(level, list, data.effortColors)}">${esc(level)}</text>`;
     const many = list.length > 5;
-    inner += effortBars(list, level, data.pending, { baseline: 128, w: many ? 14 : 16, gap: many ? 4 : 6 });
+    inner += effortBars(list, level, data.pending, data.effortColors, { baseline: 128, w: many ? 14 : 16, gap: many ? 4 : 6 });
     return frame(inner);
   }
   // Voice goes red and says LISTENING while dictation is running, so the state is visible
@@ -443,7 +440,7 @@ const levelsOf = d => (Array.isArray(d.efforts) && d.efforts.length ? d.efforts 
 function readout(face, d) {
   const accent = d.providerAccent || '#c7c9d1';
   switch (face) {
-    case 'effort': return { caption: 'EFFORT', value: d.level || '?', color: effortColor(d.level, levelsOf(d)) };
+    case 'effort': return { caption: 'EFFORT', value: d.level || '?', color: effortColor(d.level, levelsOf(d), d.effortColors) };
     case 'voice': return { caption: 'VOICE', value: d.listening ? 'LISTENING' : d.opening ? 'OPENING' : 'ready', color: d.listening ? COLORS.error : d.opening ? COLORS.input : '#38bdf8' };
     case 'stop': return { caption: 'STOP', value: d.working ? `${d.working} working` : 'idle', color: COLORS.error };
     case 'model': return { caption: 'MODEL', value: d.model || '?', color: d.modelPending ? COLORS.input : accent };
@@ -514,7 +511,7 @@ function stripWidget(face, data = {}, span = 1) {
         // current level could fall into a gap.
         const list = levelsOf(data);
         const many = list.length > 5;
-        inner += `<g transform="translate(${cellX(span - 1)} 0)">${effortBars(list, data.level, data.pending, { baseline: span === 3 ? 92 : 128, w: many ? 14 : 16, gap: many ? 4 : 6 })}</g>`;
+        inner += `<g transform="translate(${cellX(span - 1)} 0)">${effortBars(list, data.level, data.pending, data.effortColors, { baseline: span === 3 ? 92 : 128, w: many ? 14 : 16, gap: many ? 4 : 6 })}</g>`;
       }
     }
   }

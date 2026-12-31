@@ -417,7 +417,7 @@ function liveFace(b) {
       return R.slotFace(slotFor(b), tick);
     }
     case 'model': return R.modelFace(shownModel(), picksHeld(prov) ? heldLabel(prov) : !!modelPick, prov);
-    case 'effort': { const e = effortView(prov); return R.effortFace(e.level, e.pending, tick, e.efforts); }
+    case 'effort': { const e = effortView(prov); return R.effortFace(e.level, e.pending, tick, e.efforts, layout().effortColors); }
     case 'next': {
       const list = A.needsYou(D);
       const err = list.some(s => s.state === 'error');
@@ -484,6 +484,7 @@ function stripData() {
     level: effort.level,
     pending: effort.pending || held,
     efforts: effort.efforts,
+    effortColors: layout().effortColors,
     listening: isListening(),
     opening: opening.has(prov.id),
     working: [...st.all.values()].filter(s => s.state === 'working').length,

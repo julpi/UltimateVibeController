@@ -65,7 +65,7 @@ The same, with each app's keystrokes (regenerate the picture with `node tools/ch
 | **Page** | Next page of sessions (1-6, 7-12) | Cycle auto → Claude → Codex → Antigravity → remote PCs (only apps that are running) |
 | **Voice** (round) | Tap to start talking, tap again to send (Claude: `Ctrl+D`, Codex: `Ctrl+Shift+D`, Antigravity: `Ctrl+M`). Tap twice for a [voice call](#voice-calls) (Claude on macOS) | Push-to-talk: talk while it is down, let go to send. While already listening: send, with extra time to finish |
 | **Stop** (round) | Halt the agent (Claude: `Esc`, Codex: double `Esc`, Antigravity: `Ctrl+D`) | |
-| **Knob** | Turn: reasoning low → max (Claude/Codex), applied once the knob rests (`effortApplyMs`). Same colours in every app: grey, green, amber, red, and purple for the model's top level; hollow bars mean not applied yet · Press: nothing for now | |
+| **Knob** | Turn: reasoning low → max (Claude/Codex), applied once the knob rests (`effortApplyMs`). Same colours in every app: grey, green, amber, red, and purple for the model's top level (yours: [`effortColors`](#layout)); hollow bars mean not applied yet · Press: nothing for now | |
 
 ## Setup
 
@@ -385,6 +385,20 @@ The deck picks up a saved change at once; no restart.
   10 pages reach 60 sessions. `page.toggle` and `page.prev` turn the page and skip empty pages
   past the second; without either on some control there is one page. Sessions that fit nowhere
   count as overflow on the Page key.
+- **`effortColors`**: the colour of each effort level, as `#rgb` or `#rrggbb`, the same in every app.
+  List only the ones to change:
+
+  ```json
+  "layout": {
+    "version": 1,
+    "effortColors": { "medium": "#3b82f6", "top": "#ffffff" }
+  }
+  ```
+
+  The names are `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`, any other level an app
+  offers, and `top`: the highest level the model offers, whatever it is called. A level you colour
+  shows its colour even where it is the highest, unless you set `top` too. A value that is not a
+  colour is named in `deck.log`, and the default stays.
 - **Strip widgets**: each strip screen's `face` is one of `effort`, `voice`, `stop`, `model`,
   `next` (how many sessions need you), `project`, `page`, `sessions` (a dot per session, in its
   state's colour) or `blank`, whatever the control below it does. `"span": 2` or `3` makes a widget
