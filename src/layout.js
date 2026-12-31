@@ -9,6 +9,8 @@
 //   4. config.json "layout": { "apps": { "<app id>": { "pages": ..., "controls": { ... } } } }: the
 //      same again for one app, over the layout all apps share.
 //
+// "effortColors" in the layout section sets the colours of the effort levels, the same in every app.
+//
 // A resolved binding, per control id (controls.js):
 //   { face, slot, image, icon, label, span, single, double, triple, long, left, right }
 // face: what the key draws (render.js), by default the face of its single action; slot: 1-based
@@ -32,6 +34,8 @@ const MAX_PAGES = 10;
 // The apps that can have a layout of their own: the providers' ids (providers/index.js).
 const APPS = ['claude', 'codex', 'antigravity'];
 const OFF = { face: 'blank' };
+// Colours go into the drawings as they are, so nothing but hex is let through.
+const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const ASSISTANT = 'assistant.open';
 
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -274,6 +278,23 @@ function appSections(apps, problems) {
   return good;
 }
 
+// The colours of the effort levels, for render.js effortColor(): the default ones with the section's
+// own over them. `named`: the levels the section colours by name; such a level shows its own colour
+// even where it is the highest one offered, unless the section sets "top" as well.
+function effortColors(own, problems) {
+  const colors = { ...DEFAULT.effortColors };
+  if (own === undefined || own === null) return { colors, named: [] };
+  if (!isObject(own)) { problems.push('layout.effortColors: not an object; ignored'); return { colors, named: [] }; }
+  const good = Object.entries(own).filter(([level, value]) => {
+    if (typeof value === 'string' && HEX_COLOR.test(value)) return true;
+    problems.push(`layout.effortColors.${level}: ${JSON.stringify(value)} is not a colour (#rgb or #rrggbb); ignored`);
+    return false;
+  });
+  Object.assign(colors, Object.fromEntries(good));
+  const levels = good.map(([level]) => level);
+  return { colors, named: levels.includes('top') ? [] : levels };
+}
+
 // The common layout, and under `apps` the full layout of each app that has a part of its own.
 function build(cfg = {}) {
   const { layout } = cfg;
@@ -281,26 +302,29 @@ function build(cfg = {}) {
   let error = null;
   const sections = [];
   let own = {};
+  let scale;
   if (layout !== undefined && layout !== null) {
     if (!isObject(layout)) error = 'layout: not an object';
     else if (layout.controls !== undefined && !isObject(layout.controls)) error = 'layout.controls: not an object';
     else {
       if ('version' in layout && layout.version !== VERSION) head.push(`layout.version: ${JSON.stringify(layout.version)}, this deck reads version ${VERSION}; read as ${VERSION}`);
-      for (const k of Object.keys(layout)) if (!['version', 'pages', 'controls', 'apps'].includes(k)) head.push(`layout.${k}: unknown; ignored`);
+      for (const k of Object.keys(layout)) if (!['version', 'pages', 'controls', 'effortColors', 'apps'].includes(k)) head.push(`layout.${k}: unknown; ignored`);
       sections.push({ section: layout, where: 'layout' });
+      scale = layout.effortColors;
       own = appSections(layout.apps, head);
     }
   }
+  const colors = effortColors(scale, head);
   const common = assemble(sections, cfg.gestures);
   const problems = [...head, ...common.problems];
   const apps = {};
   for (const [app, section] of Object.entries(own)) {
     const { problems: found, ...r } = assemble([...sections, { section, where: `layout.apps.${app}` }], cfg.gestures);
-    apps[app] = r;
+    apps[app] = { ...r, effortColors: colors };
     // Mistakes in the common part are named once; one the two parts make together names the app.
     for (const p of found) if (!common.problems.includes(p)) problems.push(p.startsWith(`layout.apps.${app}.`) ? p : `${app}: ${p}`);
   }
-  return { ...common, apps, problems, error };
+  return { ...common, effortColors: colors, apps, problems, error };
 }
 
 // The layout one app uses: its own if it has one, else the common one.
@@ -314,4 +338,4 @@ function resolve(config = {}) {
   return r;
 }
 
-module.exports = { resolve, forApp, assistantControls, controlsOn, reachWith, APPS, DEFAULT, VERSION, MAX_PAGES, KEY_FACES, STRIP_FACES, LIVE_FACES };
+module.exports = { resolve, forApp, assistantControls, controlsOn, reachWith, APPS, DEFAULT, VERSION, MAX_PAGES, HEX_COLOR, KEY_FACES, STRIP_FACES, LIVE_FACES };

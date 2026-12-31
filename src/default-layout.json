@@ -1,6 +1,10 @@
 {
   "version": 1,
   "pages": 2,
+  "effortColors": {
+    "none": "#6f7380", "minimal": "#6f7380", "low": "#a3a7b3", "medium": "#22c55e",
+    "high": "#f59e0b", "xhigh": "#ef4444", "max": "#e11d74", "top": "#a855f7"
+  },
   "controls": {
     "key1":  { "face": "assistant", "slot": 1, "single": "assistant.open", "long": "slot.hide" },
     "key2":  { "face": "slot", "slot": 2, "single": "slot.jump", "long": "slot.hide" },
