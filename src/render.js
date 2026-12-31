@@ -120,6 +120,15 @@ function holdMark(svg, color = HOLD_GREY, lit = false, rest = HOLD_REST.key) {
   return svg.replace(/<\/svg>$/, `${mark}</svg>`);
 }
 
+// The white border of the session the keys act on, around its whole face. The face shrinks a little
+// to make room.
+const TARGET_RING = `<rect x="7" y="7" width="${U - 14}" height="${U - 14}" rx="17" fill="none" stroke="#ffffff" stroke-width="12"/>`;
+function markTarget(svg) {
+  const k = 0.88;
+  const at = (U / 2) * (1 - k);
+  return svg.replace(/(<svg [^>]*><rect [^>]*\/>)([\s\S]*)<\/svg>$/, (_, ground, face) => `${ground}<g transform="translate(${at} ${at}) scale(${k})">${face}</g>${TARGET_RING}</svg>`);
+}
+
 // Light keycap face for command keys, like the white Codex Micro keys.
 function commandFace(name, label, opts = {}) {
   const { accent = null, badge = null, dim = false, inactive = false, symbol = null } = opts;
@@ -304,13 +313,12 @@ function slotFace(slot, tick) {
   lines.forEach((ln, i) => {
     inner += `<text x="14" y="${70 + i * 22}" font-size="19" font-weight="600" fill="${titleColor}">${esc(ln)}</text>`;
   });
-  // A `claude rc` session: tagged, and ringed in white while the action keys drive it.
+  // A `claude rc` session: tagged, in white while the action keys drive it.
   // Only an outline: it runs without the deck-link plugin, so the keys cannot reach it.
   if (slot.linked) {
     inner += `<rect x="52" y="19" width="34" height="22" rx="11" ${slot.connected === false ? 'fill="none" stroke="#6f7380" stroke-width="1.5"' : `fill="${slot.aimed ? '#ffffff' : '#3a3d46'}"`}/>` +
       `<text x="69" y="35" text-anchor="middle" font-size="14" font-weight="700" fill="${slot.aimed ? '#0d0e10' : '#d5d7de'}">RC</text>`;
   }
-  if (slot.aimed) inner += `<rect x="8" y="8" width="${U - 16}" height="${U - 16}" rx="12" fill="none" stroke="#ffffff" stroke-width="3"/>`;
   const foot = st === 'idle' || st === 'seen' ? slot.project : stateName(st);
   inner += `<text x="14" y="${U - 12}" font-size="16" font-weight="600" fill="${st === 'idle' || st === 'seen' ? '#6f7380' : c}">${esc(String(foot || '').slice(0, 16))}</text>`;
   if (slot.index !== undefined) {
@@ -695,7 +703,7 @@ function assistantPageFace(b, view, tick) {
 module.exports = {
   assistantFace, assistantPageFace, faceName, nextFace,
   pictureFace, behindFace, shrinkPicture, stripWidget,
-  slotFace, commandFace, askFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
+  markTarget, slotFace, commandFace, askFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
   toRgba, toPng, toJpeg, encodeJpeg, toDataUrl,
   setKeySize, keySize, icon, frame,
   EFFORTS, effortColor, MODELS, COLORS, ICONS, KEY_BORDERS, HOLD_GREY, HOLD_REST, holdMark, modelFamily, modelLabel,
