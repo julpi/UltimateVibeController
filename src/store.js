@@ -95,7 +95,8 @@ function resolve(rec, hook, cfg, now) {
   let card = false;
   const tm = rec ? rec.tm || 0 : 0;
   // Interrupted, or its card dismissed: none of the deck's hooks tells. A card's hook may end just after that.
-  if (hook && rec && rec.interruptedAt && rec.interruptedAt > hook.at - (hook.state === 'input' ? 2000 : 0)) {
+  const cut = !!(rec && rec.interruptedAt) && (!hook || rec.interruptedAt > hook.at - (hook.state === 'input' ? 2000 : 0));
+  if (cut) {
     hook = { ...hook, state: 'stopped', at: rec.interruptedAt, detail: '' };
   }
   if (hook && (hook.state === 'working' || hook.state === 'input' || hook.state === 'error')) {
@@ -115,7 +116,7 @@ function resolve(rec, hook, cfg, now) {
       state = 'working'; since = rec.rolloutAt || tm || rec.lastActivityAt;
     } else if (rec.rolloutState === 'error' && (!hook || hook.at <= (rec.rolloutAt || tm) + 2000)) {
       state = 'error'; since = rec.rolloutAt || tm || rec.lastActivityAt;
-    } else if ((!hook || hook.state === 'idle' || (hook.state === 'stopped' && tm > hook.at + 3000)) && now - tm < cfg.workingFallbackSec * 1000 && tm > rec.lastActivityAt) {
+    } else if (!cut && (!hook || hook.state === 'idle' || (hook.state === 'stopped' && tm > hook.at + 3000)) && now - tm < cfg.workingFallbackSec * 1000 && tm > rec.lastActivityAt) {
       // No live hook state (session started before the hook was installed): a transcript written
       // in the last few seconds means a turn is running.
       state = 'working'; since = rec.latestUserFrameAt || tm;

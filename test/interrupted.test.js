@@ -30,16 +30,16 @@ const denied = [
 const after_ = [JSON.stringify({ type: 'last-prompt' }), JSON.stringify({ type: 'cost-state' })];
 
 let n = 0;
-async function session({ lines, state = 'input', at = CARD, cwd = '/w/p', originCwd }) {
+async function session({ lines, state = 'input', at = CARD, cwd = '/w/p', originCwd, written = now - 40e3, hooked = true }) {
   const id = `local_s${++n}`;
   const dir = path.join(ROAMING, 'Claude', 'claude-code-sessions');
   fs.rmSync(dir, { recursive: true, force: true });
   put(path.join(dir, 'acc', 'org', `${id}.json`), JSON.stringify({ sessionId: id, cliSessionId: `c${n}`, cwd, originCwd, title: 'Task', createdAt: CARD - 1e5, lastActivityAt: CARD, completedTurns: 1 }));
   fs.rmSync(path.join(DECK_DIR, 'state'), { recursive: true, force: true });
-  put(path.join(DECK_DIR, 'state', `${id}.json`), JSON.stringify({ agent: 'claude', key: id, hostSessionId: id, cliSessionId: `c${n}`, cwd, state, at }));
+  if (hooked) put(path.join(DECK_DIR, 'state', `${id}.json`), JSON.stringify({ agent: 'claude', key: id, hostSessionId: id, cliSessionId: `c${n}`, cwd, state, at }));
   const file = path.join(CLAUDE_HOME, 'projects', String(originCwd || cwd).replace(/[^A-Za-z0-9]/g, '-'), `c${n}.jsonl`);
   put(file, lines.join('\n') + '\n');
-  fs.utimesSync(file, now / 1000 - 40, now / 1000 - 40);
+  fs.utimesSync(file, written / 1000, written / 1000);
   const st = new Store(() => {}, `t${n}`);
   await st.refresh();
   const d = { store: () => st, assistantNeeds: () => [] };
@@ -70,6 +70,26 @@ test('a hook that finished just after the interruption does not reopen the card'
 
 test('an interrupted turn no longer lights Stop', async () => {
   assert.equal((await session({ lines: [line('user', CARD + 9000, text('[Request interrupted by user]'))], state: 'working' })).stop, false);
+});
+
+test('lines Claude adds after the interruption do not make it a running turn', async () => {
+  for (const hooked of [true, false]) {
+    const s = await session({ lines: [ask, ...denied, ...after_], written: now, hooked });
+    assert.deepEqual([s.state, s.stop], ['done', false], hooked ? 'hook' : 'no hook');
+  }
+});
+
+test('a transcript that moves again is found again', () => {
+  const { snapshot } = require('../src/providers/claude');
+  const cfg = { windowHours: 12, projectDays: 7 };
+  const dir = d => path.join(CLAUDE_HOME, 'projects', d);
+  put(path.join(ROAMING, 'Claude', 'claude-code-sessions', 'acc', 'org', 'local_m.json'), JSON.stringify({ sessionId: 'local_m', cliSessionId: 'cm', cwd: '/nowhere', lastActivityAt: CARD }));
+  put(path.join(dir('one'), 'cm.jsonl'), denied.join('\n') + '\n');
+  const at = () => snapshot(cfg).records.find(x => x.id === 'local_m').interruptedAt;
+  assert.ok(at());
+  fs.mkdirSync(dir('two'));
+  fs.renameSync(path.join(dir('one'), 'cm.jsonl'), path.join(dir('two'), 'cm.jsonl'));
+  assert.ok(at());
 });
 
 test('words quoted in a chat are not an interruption', async () => {

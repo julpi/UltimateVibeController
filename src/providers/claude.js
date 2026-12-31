@@ -60,7 +60,7 @@ function transcript(cwd, cliSessionId) {
   const tm = mtime(file);
   if (tm) return { file, tm };
   let hit = movedCache.get(cliSessionId);
-  if (!hit || (!hit.file && Date.now() - hit.at > 60e3)) {
+  if (!hit || (hit.file ? !mtime(hit.file) : Date.now() - hit.at > 60e3)) {
     let dirs = [];
     try { dirs = fs.readdirSync(PROJECTS_DIR); } catch {}
     hit = { file: dirs.map(d => path.join(PROJECTS_DIR, d, name)).find(mtime) || '', at: Date.now() };
