@@ -255,15 +255,17 @@ function effortColor(level, efforts = EFFORTS) {
   const i = efforts.indexOf(level);
   if (i > 0 && i === efforts.length - 1) return EFFORT_TOP;
   if (Object.hasOwn(EFFORT_COLORS, level)) return EFFORT_COLORS[level];
+  // Not a level at all: the knob's steps ("+2") or "+/-", when the level in force is not known.
+  if (i < 0) return '#ffffff';
   // A level name we don't know yet: coloured by where it sits in the list.
-  return EFFORT_RAMP[Math.round((Math.max(0, i) / Math.max(1, efforts.length - 1)) * (EFFORT_RAMP.length - 1))];
+  return EFFORT_RAMP[Math.round((i / Math.max(1, efforts.length - 1)) * (EFFORT_RAMP.length - 1))];
 }
 
 // Bars on a common baseline, growing to the right, each in its own level's colour up to the
 // current one. A pick not applied yet is drawn hollow, so its colours still show while turning.
 function effortBars(list, level, pending, { baseline, w, gap }) {
   const n = list.length;
-  const idx = Math.max(0, list.indexOf(level));
+  const idx = list.indexOf(level); // no bar lit when the level is not known
   const step = w + gap;
   const start = Math.round((U - (n * step - gap)) / 2);
   const grow = n > 5 ? 5 : 6;

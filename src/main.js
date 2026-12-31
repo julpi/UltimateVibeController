@@ -296,15 +296,32 @@ function shownModel() {
 // two). Without it the knob would step from the stale recorded value: medium sent, record still
 // high, one step up lands on xhigh.
 let effortSent = null; // { target, level, at }
+const effortTarget = () => `${targetKey()}/${(active().focused && active().focused.id) || ''}`;
 function currentEffort() {
   const prov = activeProvider();
   if (picksHeld(prov) && (picks[prov.id] || {}).effort) return picks[prov.id].effort;
   const recorded = active().focused && active().focused.effort;
-  if (effortSent && effortSent.target === targetKey()) {
+  if (effortSent && effortSent.target === effortTarget()) {
     if (recorded === effortSent.level || Date.now() - effortSent.at > 10000) effortSent = null;
     else return effortSent.level;
   }
   return recorded || prov.defaultEffort || 'high';
+}
+
+// Apps with stepEffort take relative steps, so the deck only has to know the level to show it. It
+// does when the app says which thread is open; otherwise the strip shows the steps alone.
+let effortDelta = 0;
+const effortSteps = prov => !!prov.actions.stepEffort && !picksHeld(prov);
+function effortView(prov = activeProvider()) {
+  const efforts = prov.effortsFor(picksHeld(prov) ? shownModel() : sessionModel());
+  if (!effortSteps(prov)) return { level: effortPick || currentEffort(), pending: !!effortPick, efforts };
+  const open = active().focused;
+  // Without a recorded level currentEffort() is only a default, so it must not be shown as real.
+  const cur = open && open.focused && open.effort ? efforts.indexOf(currentEffort()) : -1;
+  const level = cur !== -1
+    ? efforts[Math.max(0, Math.min(efforts.length - 1, cur + effortDelta))]
+    : effortDelta ? `${effortDelta > 0 ? '+' : '-'}${Math.abs(effortDelta)}` : '+/-';
+  return { level, cur, known: cur !== -1, pending: effortDelta !== 0, efforts };
 }
 
 function sourceInfo() {
@@ -379,7 +396,7 @@ function liveFace(b) {
       return R.slotFace(slotFor(b), tick);
     }
     case 'model': return R.modelFace(shownModel(), picksHeld(prov) ? heldLabel(prov) : !!modelPick, prov);
-    case 'effort': return R.effortFace(effortPick || currentEffort(), !!effortPick, tick, prov.effortsFor(picksHeld(prov) ? shownModel() : sessionModel()));
+    case 'effort': { const e = effortView(prov); return R.effortFace(e.level, e.pending, tick, e.efforts); }
     case 'next': {
       const list = st.needsMe();
       const err = list.some(s => s.state === 'error');
@@ -426,15 +443,16 @@ function stripData() {
   const st = active();
   const prov = activeProvider();
   const held = picksHeld(prov);
+  const effort = effortView(prov);
   const waiting = st.needsMe();
   const model = shownModel();
   return {
     tick,
     providerAccent: prov.accent,
     providerLabel: prov.label,
-    level: effortPick || currentEffort(),
-    pending: !!effortPick || held,
-    efforts: prov.effortsFor(held ? model : sessionModel()),
+    level: effort.level,
+    pending: effort.pending || held,
+    efforts: effort.efforts,
     listening: isListening(),
     opening: opening.has(prov.id),
     working: [...st.all.values()].filter(s => s.state === 'working').length,
@@ -681,11 +699,29 @@ function applyEffort(i) {
     draw();
     return;
   }
+  if (!prov.actions.applyEffort) return draw(); // picked while the app was closed, and it has opened since
   runAction(prov.actions.applyEffort(level));
-  effortSent = { target: targetKey(), level, at: Date.now() };
+  effortSent = { target: effortTarget(), level, at: Date.now() };
   log(`effort -> ${level} on ${targetKey()}`);
   if (i !== undefined) showOk(i);
   setTimeout(refreshAndDraw, 1500);
+}
+
+// Send the knob's steps to an app that takes relative ones.
+function sendEffortSteps(i) {
+  clearTimeout(effortTimer);
+  const prov = activeProvider();
+  const { level, known } = effortView(prov);
+  const n = effortDelta;
+  effortDelta = 0;
+  const cmds = effortSteps(prov) ? prov.actions.stepEffort(n) : null;
+  if (cmds) {
+    runAction(cmds);
+    if (known) effortSent = { target: effortTarget(), level, at: Date.now() };
+    log(`effort ${n > 0 ? '+' : ''}${n}${known ? ` (${level})` : ''} on ${targetKey()}`);
+    if (i !== undefined) showOk(i);
+  }
+  draw();
 }
 
 function applyModel(next, i) {
@@ -886,6 +922,8 @@ function effortPress(i) {
   if (prov.modelPickerOnly && prov.actions.openModelSelector) {
     runAction(prov.actions.openModelSelector());
     showOk(i);
+  } else if (effortDelta) {
+    sendEffortSteps(i);
   } else if (effortPick) {
     applyEffort(i);
   } else {
@@ -932,6 +970,21 @@ function perform(name, k) {
 function effortStep(delta) {
   const prov = activeProvider();
   if (prov.modelPickerOnly) return;
+  if (effortSteps(prov)) {
+    // The shortcuts are written for this computer: a Mac's do not exist on a Windows PC, where the
+    // arrow key in them could reach the message box.
+    if (process.platform === 'darwin' && activeHost() !== 'local') { log(`effort: no shortcut for ${targetKey()} from a Mac`); return; }
+    // Stop at the ends of a known range, so turning back from the end counts at once.
+    const { cur, efforts: range } = effortView(prov);
+    const [low, high] = cur === -1 ? [-9, 9] : [-cur, range.length - 1 - cur];
+    effortDelta = Math.max(low, Math.min(high, effortDelta + Math.sign(delta)));
+    effortPickAt = Date.now();
+    clearTimeout(effortTimer);
+    const rest = Number(loadConfig().effortApplyMs ?? 700);
+    if (effortDelta && rest > 0) effortTimer = setTimeout(() => sendEffortSteps(), rest);
+    draw();
+    return;
+  }
   const efforts = prov.effortsFor(picksHeld(prov) ? shownModel() : sessionModel());
   const curLevel = effortPick || currentEffort();
   const cur = efforts.indexOf(curLevel);
@@ -958,6 +1011,7 @@ function checkActiveTarget() {
     lastTarget = now;
     page = 0;
     effortPick = null;
+    effortDelta = 0;
     effortDeferred = null;
     clearTimeout(effortTimer);
     modelPick = null;
@@ -1166,6 +1220,7 @@ if (process.platform === 'darwin') {
 setInterval(() => {
   tick++;
   if (effortPick && !effortDeferred && Date.now() - effortPickAt > 15000) effortPick = null;
+  if (effortDelta && Date.now() - effortPickAt > 15000) effortDelta = 0;
   draw();
 }, 600);
 setInterval(refreshAndDraw, 1500);
