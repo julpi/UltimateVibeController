@@ -148,4 +148,4 @@ class Fireworks {
   }
 }
 
-module.exports = { Fireworks, U, GAP };
+module.exports = { Fireworks, U, GAP, STRIP, STRIP_GAP };
