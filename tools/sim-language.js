@@ -65,6 +65,8 @@ const seen = () => ({
 (async () => {
   fs.writeFileSync(CONFIG, '{\n  "brightness": 42\n}\n');
   require('../src/main');
+  // The pad and the menu are up when each has something to show; a busy computer takes its time.
+  while (!told.some(l => l.startsWith('menu ')) || !faces[7] || !strips[0]) await sleep(20);
   await sleep(700);
   const out = { start: seen(), ms: {} };
   const pick = async (key, value) => {
