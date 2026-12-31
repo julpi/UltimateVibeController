@@ -340,7 +340,8 @@ changing a setting.
   opacity, from 0 to 1 (try `0.6`); 0 or unset turns it off. They follow what
   the keys act on, and change with it, whether you move on the pad or in the app:
   - Approve and Reject light while the chat on screen in the Claude app has an open card (a
-    permission, a plan or a question), and Stop while that chat is working. A card in another chat
+    permission or a plan), and Stop while that chat is working. A question with choices lights only
+    Needs you: you answer it in the app. A card in another chat
     lights Needs you, not them: go to it with Needs you or its session key. A chat that ended its
     turn and waits for your reply lights only Needs you.
   - Once the keys drive a `claude rc` session (you tapped it, Needs you took you there, or it is the
