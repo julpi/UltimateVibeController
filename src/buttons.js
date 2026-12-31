@@ -17,6 +17,7 @@
 //   presses  what its presses do until you change them
 const C = require('./controls');
 const { ACTIONS } = require('./actions');
+const { t } = require('./locale');
 
 const ANY = ['key', 'round'];
 const BUTTONS = {
@@ -43,6 +44,8 @@ const WIDGETS = {
 
 const facesOn = kind => (kind === 'strip' ? Object.keys(WIDGETS) : Object.keys(BUTTONS).filter(f => BUTTONS[f].on.includes(kind)));
 const goesOn = (face, kind) => facesOn(kind).includes(face);
+
+const nameOf = face => t(`button.${face}`);
 
 // What a control's entry in the layout may have besides its presses.
 const EXTRAS = { key: ['face', 'slot', 'image', 'icon', 'label'], round: ['face', 'slot'], knob: ['slot'], strip: ['face', 'span'] };
@@ -73,4 +76,4 @@ function optionsOf(kind, face, spans = [1, 2, 3]) {
   return [...presses, ...decorations(face).map(field => ({ field, type: field === 'label' ? 'text' : 'file' }))];
 }
 
-module.exports = { BUTTONS, WIDGETS, EXTRAS, facesOn, goesOn, decorations, fresh, actionsFor, optionsOf };
+module.exports = { BUTTONS, WIDGETS, nameOf, EXTRAS, facesOn, goesOn, decorations, fresh, actionsFor, optionsOf };

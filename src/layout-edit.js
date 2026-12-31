@@ -5,17 +5,19 @@
 //          written out in full. A strip screen under a wide widget is { face: 'blank', covered: <id> }.
 //
 // Every step returns { draft } with a new draft, or { why } when it cannot be done, and then nothing
-// changes. `why` is one of WHY; its words are the text "edit.why.<why>".
+// changes. `why` is one of WHY; its words are the text "refused.<why>".
 // What may go where, and what can be set, is buttons.js.
 const C = require('./controls');
 const B = require('./buttons');
 const { ACTIONS } = require('./actions');
+const { t } = require('./locale');
 const { resolve, VERSION, MAX_PAGES } = require('./layout');
 
 //   needsKey  only a key can show it       screen   a button is no widget, and a widget no button
 //   knob      the knob takes no buttons    used     it is on the pad already, and there is only one
 //   notHere   not something to set there   unknown  no such button
 const WHY = ['needsKey', 'screen', 'knob', 'used', 'notHere', 'unknown'];
+const whyText = why => t(`refused.${why}`);
 
 const PRESSES = [...C.GESTURES, ...C.TURNS];
 const kindOf = id => C.BY_ID[id]?.kind;
@@ -222,4 +224,4 @@ function targets(d) {
   };
 }
 
-module.exports = { WHY, draftOf, layoutOf, settled, move, place, remove, options, set, setPages, palette, targets };
+module.exports = { WHY, whyText, draftOf, layoutOf, settled, move, place, remove, options, set, setPages, palette, targets };

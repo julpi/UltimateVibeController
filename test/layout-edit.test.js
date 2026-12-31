@@ -173,7 +173,8 @@ test('the older "gestures" setting still counts for what was not touched, and mo
 });
 
 test('every refusal has its words', () => {
-  for (const texts of Object.values(require('../src/locale').TEXTS)) for (const w of E.WHY) assert.ok(texts[`edit.why.${w}`], w);
+  for (const texts of Object.values(require('../src/locale').TEXTS)) for (const w of E.WHY) assert.ok(texts[`refused.${w}`], w);
+  for (const w of E.WHY) assert.notEqual(E.whyText(w), `refused.${w}`);
 });
 
 test('any run of edits saves as what the draft shows', () => {
