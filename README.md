@@ -165,15 +165,16 @@ The deck keeps its config and log in `~/Library/Application Support/ClaudeDeck/`
 
 Sessions that `claude rc` starts have no window to type into, so the deck reaches them through a
 Claude Code plugin in this repo, [`plugin/`](plugin): commands go straight to one session, with
-Claude Desktop open or closed. Install it for one project folder:
+Claude Desktop open or closed. Install it for every folder:
 
 ```bash
 claude plugin marketplace add /path/to/UltimateVibeController --scope user
 claude plugin install deck-link@vibe-controller --scope user
 ```
 
-for every folder, or with `--scope local` for the one you are in. In the Claude app's own sessions it passes on
-their questions with choices and nothing else (see below); in other kinds of session it does nothing.
+or with `--scope local` for the one project folder you are in. In the Claude app's own sessions it
+passes on their questions with choices and nothing else (see below); in other kinds of session it
+does nothing.
 
 Every running `claude rc` session is on the deck, with or without the plugin, for as long as it
 runs. The plugin loads when a session starts, so one that was already running, or that runs in a
