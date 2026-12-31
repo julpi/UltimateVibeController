@@ -49,6 +49,8 @@ const { createArrival } = require('./open-chat');
 const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
 const { createPushToTalk } = require('./push-to-talk');
 const { createVirtualPad, page: virtualPadPage } = require('./virtual-pad');
+const { createEditor } = require('./virtual-pad/editor');
+const { draftFaces } = require('./virtual-pad/draft-faces');
 
 let protocol = null;
 try { protocol = require('./protocol'); } catch (e) { protocol = null; }
@@ -316,6 +318,18 @@ const virtual = createVirtualPad({
   texts: () => L.padTexts(),
   log,
 });
+// Its edit mode. Until it is saved, only that window shows the draft.
+const editor = createEditor({
+  file: CONFIG_FILE, log,
+  send: m => { if ('on' in m) virtual.setEditing(m.on); virtual.sendEdit(m); if (m.on === false) draw(); },
+  faces: draft => {
+    pictures.use([...usedPictures(), ...Object.values(draft.controls)]);
+    return draftFaces(draft, { face: faceFor, session: i => active().slot(i), widgets: stripData() });
+  },
+  saved: () => { usePictures(); layoutWatch.check('edited on the virtual pad'); },
+});
+virtual.on('edit', m => editor.receive(m));
+virtual.on('closed', () => editor.closed());
 const drawing = () => !!deck || virtual.isOpen();
 let page = 0;
 let tick = 0;
@@ -435,8 +449,11 @@ const assistantHere = () => assistantOf(activeProviderId(), activeHost());
 const controls = () => Layout.controlsOn(layout(), page, !!assistantHere());
 // The pictures of every app's layout, so switching apps never waits for a file.
 function usePictures() {
+  pictures.use(usedPictures());
+}
+function usedPictures() {
   const all = layoutWatch.current();
-  pictures.use([all, ...Object.values(all.apps)].flatMap(l => Object.values(l.controls)));
+  return [all, ...Object.values(all.apps)].flatMap(l => Object.values(l.controls));
 }
 // The page of the assistant's subthreads lies over the session keys while it is open (assistant-page.js).
 const assistantPage = createAssistantPage({ changed: () => dropTaps(id => !assistantPage.changes(id, controls()[id] || {})) });
@@ -696,6 +713,7 @@ function draw() {
     try { image = protocol.encodeImage(svg); } catch (e) { log(`render key ${k.index}: ${e.message}`); continue; }
     deck.setKeyImage(k.index, image);
   }
+  editor.refresh();
 }
 
 function repaintAll() {
@@ -1460,6 +1478,7 @@ function localeChanged() {
   log(`language ${L.language()}, region ${L.region()}`);
   draw();
   virtual.showTexts();
+  editor.retell();
   tellMenubar();
   refreshAndDraw();
 }

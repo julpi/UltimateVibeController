@@ -1,0 +1,154 @@
+// Edit mode, the deck's side: what the window asks for and what it is told.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const L = require('../src/locale');
+const { createEditor } = require('../src/virtual-pad/editor');
+
+function setup(t, config = {}) {
+  L.apply({ language: 'en' });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deck-edit-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const file = path.join(dir, 'config.json');
+  const write = c => fs.writeFileSync(file, typeof c === 'string' ? c : JSON.stringify(c));
+  write(config);
+  const told = [];
+  let ended = 0;
+  const editor = createEditor({ file, send: m => told.push(m), faces: d => ({ key10: d.controls.key10.face }), saved: () => { ended++; }, log: () => {} });
+  const say = m => { editor.receive({ op: 'edit', ...m }); return told.at(-1); };
+  return { editor, say, told, write, read: () => JSON.parse(fs.readFileSync(file, 'utf8')), ended: () => ended };
+}
+const face = (s, id) => s.controls[id].name;
+
+test('nothing is written before Save, and Cancel forgets it', t => {
+  const { say, read, editor } = setup(t);
+  assert.equal(say({ do: 'start' }).dirty, false);
+  const s = say({ do: 'move', from: 'key10', to: 'key8' });
+  assert.equal(s.dirty, true);
+  assert.deepEqual([face(s, 'key8'), face(s, 'key10')], ['Ship', 'Approve']);
+  assert.deepEqual(read(), {});
+  assert.deepEqual(say({ do: 'cancel' }), { op: 'edit', on: false });
+  assert.equal(editor.on(), false);
+  assert.deepEqual(read(), {});
+  assert.equal(face(say({ do: 'start' }), 'key8'), 'Approve');
+});
+
+test('Save writes the layout and ends', t => {
+  const { say, read, ended } = setup(t, { brightness: 5 });
+  say({ do: 'start' });
+  say({ do: 'move', from: 'key10', to: 'key8' });
+  assert.deepEqual(say({ do: 'save' }), { op: 'edit', on: false });
+  assert.equal(ended(), 1);
+  assert.equal(read().layout.controls.key8.single, 'ship');
+  assert.equal(read().brightness, 5);
+});
+
+test('a step that cannot be done says why, and changes nothing', t => {
+  const { say } = setup(t);
+  const { refused } = say({ do: 'start' });
+  assert.equal(refused.needsKey, 'Only a key can show this');
+  const s = say({ do: 'move', from: 'key2', to: 'round1' });
+  assert.equal(s.said, refused.needsKey);
+  assert.equal(s.dirty, false);
+  assert.equal(s.targets.move.key2.round1, 'needsKey');
+});
+
+test('a save that fails keeps the draft and says why', t => {
+  const { say, write, read, editor, ended } = setup(t);
+  say({ do: 'start' });
+  say({ do: 'remove', id: 'key10' });
+  write({ layout: { controls: { key7: null } } });
+  assert.match(say({ do: 'save' }).said, /changed in config\.json/);
+  assert.ok(editor.on());
+  assert.deepEqual(read(), { layout: { controls: { key7: null } } });
+  write('{ "a": ');
+  assert.match(say({ do: 'save' }).said, /^Not saved/);
+  assert.equal(ended(), 0);
+});
+
+test('a file that cannot be read cannot be edited', t => {
+  const { say, editor } = setup(t, '{ "a": ');
+  const s = say({ do: 'start' });
+  assert.equal(s.on, false);
+  assert.match(s.said, /cannot be read/);
+  assert.equal(editor.on(), false);
+});
+
+test('the menu of the selected button, in words', t => {
+  const { say } = setup(t);
+  say({ do: 'start' });
+  let { selected } = say({ do: 'select', id: 'key14' });
+  assert.equal(selected.name, 'Plan');
+  const hold = selected.options.find(o => o.field === 'long');
+  assert.deepEqual([hold.label, hold.value], ['Hold', 'code-review']);
+  assert.deepEqual(hold.values[0], { value: null, label: 'Nothing' });
+  assert.ok(hold.values.some(v => v.value === 'ship' && v.label === 'Ship'));
+  ({ selected } = say({ do: 'set', id: 'key14', field: 'long', value: 'ship' }));
+  assert.equal(selected.options.find(o => o.field === 'long').value, 'ship');
+  // Moving it takes the selection along; taking it off ends it.
+  assert.equal(say({ do: 'move', from: 'key14', to: 'key10' }).selected.id, 'key10');
+  assert.equal(say({ do: 'remove', id: 'key10' }).selected, null);
+  assert.equal(say({ do: 'select', id: 'knob' }).selected.options.length, 6);
+  assert.equal(say({ do: 'select', id: null }).selected, null);
+});
+
+test('profiles wait for Save too, each with its own edits', t => {
+  const { say, read } = setup(t, { layout: { version: 1, name: 'Everyday' } });
+  say({ do: 'start' });
+  say({ do: 'move', from: 'key10', to: 'key8' });
+  let s = say({ do: 'create' });
+  assert.deepEqual(s.profiles, [{ id: '', name: 'Everyday', on: false }, { id: 'Everyday 2', name: 'Everyday 2', on: true }]);
+  assert.equal(face(s, 'key8'), 'Ship');
+  s = say({ do: 'rename', name: 'Reviews' });
+  assert.equal(s.profiles[1].name, 'Reviews');
+  assert.match(say({ do: 'rename', name: 'everyday' }).said, /taken/);
+  say({ do: 'remove', id: 'key8' });
+  s = say({ do: 'profile', id: '' });
+  assert.equal(face(s, 'key8'), 'Ship');
+  s = say({ do: 'profile', id: 'Reviews' });
+  assert.equal(face(s, 'key8'), 'Empty');
+  assert.deepEqual(read(), { layout: { version: 1, name: 'Everyday' } });
+  say({ do: 'save' });
+  assert.equal(read().profile, 'Reviews');
+  assert.equal(read().layout.controls.key8.single, 'ship');
+  assert.equal(read().profiles.Reviews.controls.key8, null);
+  say({ do: 'start' });
+  s = say({ do: 'delete' });
+  assert.deepEqual(s.profiles.map(p => p.name), ['Everyday']);
+  say({ do: 'save' });
+  assert.deepEqual([read().profile, read().profiles], ['', {}]);
+});
+
+test('undoing by hand leaves nothing to save', t => {
+  const { say, read } = setup(t);
+  say({ do: 'start' });
+  say({ do: 'move', from: 'key10', to: 'key8' });
+  assert.equal(say({ do: 'move', from: 'key10', to: 'key8' }).dirty, false);
+  say({ do: 'save' });
+  assert.deepEqual(read(), {});
+});
+
+test('faces are sent when they change, and an app with buttons of its own is told', t => {
+  const { say, told, editor } = setup(t, { layout: { apps: { codex: { controls: { key7: null } } } } });
+  const s = say({ do: 'start' });
+  assert.match(s.note, /^Codex has/);
+  const faces = () => told.filter(m => m.faces).map(m => m.faces);
+  assert.deepEqual(faces(), [{ key10: 'ship' }]);
+  editor.refresh();
+  assert.equal(faces().length, 1);
+  say({ do: 'remove', id: 'key10' });
+  assert.deepEqual(faces().at(-1), { key10: 'blank' });
+});
+
+test('what makes no sense is ignored', t => {
+  const { say, told, editor } = setup(t);
+  say({ do: 'save' });
+  assert.equal(told.length, 0);
+  say({ do: 'start' });
+  for (const m of [{ do: 'nope' }, { do: 'constructor' }, { do: 'move' }, { do: 'set', id: 'key7', field: 'constructor', value: {} }, { do: 'place', item: null, to: 'key7' }, { do: 'profile', id: 'x' }, { do: 'pages', pages: 'a' }, { do: 'select', id: 'toString' }]) {
+    assert.equal(say(m).dirty, false, JSON.stringify(m));
+  }
+  assert.ok(editor.on());
+});

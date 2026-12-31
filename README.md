@@ -577,6 +577,19 @@ A profile holds the buttons and what is set on them, the strip widgets, `pages`,
 the menu is its `name` ("Standard" without one). A `profile` that is not there is named in `deck.log`,
 and the first one is used.
 
+#### Edit mode
+
+**Edit**, in the virtual pad's window, changes the layout without the file. Drag a button onto another
+and they swap; one that cannot be there goes back, and says why. The palette on the right has every
+button and widget: drag one onto the pad and it takes the place of what is there, or drag one off the
+pad to take it away. Those marked ∞ never run out, the others are there once. Click a button, the knob
+or a screen to set what each press does, and its name, symbol and picture. Profiles are made, renamed
+and deleted at the top.
+
+Nothing changes until **Save**: then `config.json` is written and every pad follows at once. **Cancel**
+forgets it all. If `config.json` was changed meanwhile, it is not written over. It edits the layout all
+apps share, not the parts under `apps`.
+
 #### Buttons
 
 What can be put on the pad. Each is known by its `face`. "One" is how many of it the palette of an
@@ -744,6 +757,7 @@ buttons.js      every button: where it goes, how many, what can be set on it
 default-layout.json  which action each control runs, and what each key shows
 layout.js       resolves the layout in force
 profiles.js     several layouts, one in use
+virtual-pad/editor.js, draft-faces.js  edit mode, the deck's side of it
 layout-edit.js  a draft of the layout: swap, place, remove, set, and what to save
 editor-files.js writes actions.json and layout.schema.json for layout editors
 actions.js      everything the deck can do, by name

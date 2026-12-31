@@ -42,12 +42,13 @@ kbd {
 .turn kbd { left: 50%; top: 30%; transform: translate(-50%, -50%); }
 .keys .turn svg { visibility: hidden; }
 
-#keyboard {
-  left: 50%; bottom: calc(38 * var(--u)); transform: translateX(-50%); display: flex; align-items: center; gap: calc(12 * var(--u)); white-space: nowrap;
+#bar { position: absolute; left: 0; right: 0; bottom: calc(38 * var(--u)); display: flex; justify-content: center; gap: calc(12 * var(--u)); pointer-events: none; }
+#keyboard, #edit {
+  position: static; pointer-events: auto; display: flex; align-items: center; gap: calc(12 * var(--u)); white-space: nowrap;
   height: calc(50 * var(--u)); padding: 0 calc(22 * var(--u)); border-radius: calc(25 * var(--u)); background: #ffffff12; color: #b9bcc4; font-size: max(10px, calc(23 * var(--u)));
 }
-#keyboard:hover { background: #ffffff22; color: #fff; }
-#keyboard svg { height: calc(26 * var(--u)); }
+#keyboard:hover, #edit:hover { background: #ffffff22; color: #fff; }
+#keyboard svg, #edit svg { height: calc(26 * var(--u)); }
 .keys #keyboard { background: #7ab7ff; color: #06121f; }
 #close { left: calc(48 * var(--u)); top: calc(48 * var(--u)); width: calc(40 * var(--u)); height: calc(40 * var(--u)); border-radius: 50%; background: #ffffff12; color: #a4a7af; opacity: .55; }
 #pad:hover #close, #close:focus-visible { opacity: 1; }

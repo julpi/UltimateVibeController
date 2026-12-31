@@ -66,14 +66,22 @@ function remove(cfg, id) {
   return { profiles, ...(chosen(cfg) === id ? { profile: '' } : {}) };
 }
 
-// Writes an edited layout into its profile. `before`: the section the editing began with. If the file
-// has another one by now, someone changed it meanwhile: it is left alone, with the error CHANGED.
-function saveLayout(file, id, before, layout) {
-  const cfg = readSettings(file);
-  if (!has(cfg, id) || JSON.stringify(sectionOf(cfg, id)) !== JSON.stringify(before)) {
+// The settings with another layout in the profile in use.
+function withLayout(cfg, layout) {
+  const id = chosen(cfg);
+  return id === '' ? { ...cfg, layout } : { ...cfg, profiles: { ...others(cfg), [id]: layout } };
+}
+
+// Everything the edit mode can change in config.json.
+const KEYS = ['layout', 'profiles', 'profile'];
+const changes = (before, after) => Object.fromEntries(KEYS.filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k])).map(k => [k, after[k]]));
+// Writes what the editing changed, in one go. `before`: the settings it began with. If the file has
+// other layouts by now, someone changed them meanwhile: it is left alone, with the error CHANGED.
+function save(file, before, after) {
+  if (Object.keys(changes(before, readSettings(file))).length) {
     throw Object.assign(new Error('the layout was changed in config.json meanwhile'), { code: 'CHANGED' });
   }
-  saveSettings(file, id === '' ? { layout } : { profiles: { ...others(cfg), [id]: layout } });
+  saveSettings(file, changes(before, after));
 }
 
 // The menu bar's Profile menu, like those of locale.js, once there is something to choose. Its values
@@ -86,4 +94,4 @@ function menu(cfg) {
 // The profile a choice in the menu stands for, or undefined.
 const fromMenu = (cfg, value) => list(cfg).find(p => toMenu(p.id) === value)?.id;
 
-module.exports = { inForce, chosen, problem, list, choose, create, rename, remove, saveLayout, menu, fromMenu };
+module.exports = { inForce, chosen, problem, list, choose, create, rename, remove, withLayout, changes, save, menu, fromMenu };

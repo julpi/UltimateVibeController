@@ -1,8 +1,7 @@
 // Every thing the deck can do, by name. A layout (layout.js) puts these names on controls and
-// gestures; this file is the one list of them, with what an editor needs to offer them:
+// gestures; this file is the one list of them, with what an editor needs to offer them. Each one's
+// name and one-line description are the texts "action.<name>" and "about.<name>" in src/lang/.
 //
-//   label        short name, as on a key
-//   description  one line
 //   face         the face a key shows when this is its single press (layout default)
 //   needs        what the control must give it: 'slot' (a session slot number)
 //   available    whether it can act right now; a key whose single press cannot is greyed out
@@ -15,12 +14,14 @@
 // and, on a slot key, its 0-based slot. The stateful work (Voice, Model, the knob's effort pick)
 // stays in main.js behind `d`; these are the entry points.
 
+const { t, TEXTS } = require('./locale');
+
 // `linked`: the same thing for a `claude rc` session the keys are aimed at (aim.js), sent over the
 // link to that one session instead of typed into the app in front.
 // `not(d)`: why the key must not be typed now, if it must not: no chat is open, what it is for is in
 // a chat that is not on screen, or the chat on screen has a question open, which these keys are not for.
-const typed = (label, description, face, cmd, linked, not) => ({
-  label, description, face,
+const typed = (face, cmd, linked, not) => ({
+  face,
   run(d, k) {
     const s = aimed(d);
     if (s) return linked ? linked(d, k, s) : d.alert(k.index);
@@ -85,14 +86,14 @@ function stillOpening(d, k, what) {
 
 const ACTIONS = {
   'slot.jump': {
-    label: 'Slot', description: 'Jump to the session in this slot.', face: 'slot', needs: ['slot'],
+    face: 'slot', needs: ['slot'],
     run(d, k) {
       if (stillOpening(d, k, 'slot')) return;
       d.jump(slotOf(d, k), k.index);
     },
   },
   'slot.hide': {
-    label: 'Hide', description: 'Hide the session in this slot until it does something new.', face: 'slot', needs: ['slot'],
+    face: 'slot', needs: ['slot'],
     run(d, k) {
       if (stillOpening(d, k, 'slot')) return;
       const s = slotOf(d, k);
@@ -104,7 +105,7 @@ const ACTIONS = {
     },
   },
   new: {
-    label: 'New', description: "New session, in the chosen project's folder; opens the app if it is closed.", face: 'new',
+    face: 'new',
     run(d, k) {
       const st = d.store();
       const prov = d.provider();
@@ -119,49 +120,49 @@ const ACTIONS = {
     },
   },
   approve: {
-    ...typed('Approve', 'Approve the open card.', 'approve', p => p.actions.approve(), answer('allow'), d => noAnswer(d)),
+    ...typed('approve', p => p.actions.approve(), answer('allow'), d => noAnswer(d)),
     available: d => (aimed(d) ? !!d.ask() : canAnswer(d)),
   },
   reject: {
-    ...typed('Reject', 'Deny the open card.', 'reject', p => p.actions.reject(false), answer('deny'), d => noAnswer(d)),
+    ...typed('reject', p => p.actions.reject(false), answer('deny'), d => noAnswer(d)),
     available: d => (aimed(d) ? !!d.ask() : canAnswer(d)),
   },
-  'composer.clear': typed('Clear', 'Clear the message box.', 'reject', p => p.actions.reject(true)),
+  'composer.clear': typed('reject', p => p.actions.reject(true)),
   stop: {
-    ...typed('Stop', 'Stop the agent.', 'stop', p => p.actions.stop(), tell({ op: 'stop' }), d => noChat(d) || (away(d, works) && ELSEWHERE)),
+    ...typed('stop', p => p.actions.stop(), tell({ op: 'stop' }), d => noChat(d) || (away(d, works) && ELSEWHERE)),
     available: d => (aimed(d) ? ['working', 'input'].includes(aimed(d).state) : here(d, works)),
   },
-  ship: { ...typed('Ship', 'Type "push" and send it.', 'ship', p => p.actions.ship(), tell({ op: 'prompt', text: 'push' }), noChat), available: hasChat },
+  ship: { ...typed('ship', p => p.actions.ship(), tell({ op: 'prompt', text: 'push' }), noChat), available: hasChat },
   // A session with no terminal has no /plan command, so an rc session is asked in words.
-  plan: { ...typed('Plan', 'Type /plan and send it.', 'plan', p => p.actions.plan(false), tell({ op: 'prompt', text: 'Enter plan mode.' }), noChat), available: hasChat },
-  'code-review': { ...typed('Review', 'Type /code-review and send it.', 'plan', p => p.actions.plan(true), tell({ op: 'command', name: 'code-review' }), noChat), available: hasChat },
+  plan: { ...typed('plan', p => p.actions.plan(false), tell({ op: 'prompt', text: 'Enter plan mode.' }), noChat), available: hasChat },
+  'code-review': { ...typed('plan', p => p.actions.plan(true), tell({ op: 'command', name: 'code-review' }), noChat), available: hasChat },
   'voice.toggle': {
-    label: 'Voice', description: 'Tap to start dictation and tap again to send it, or hold to talk and let go to send.', face: 'voice',
+    face: 'voice',
     run: (d, k) => d.voice(k.index, false),
   },
   'voice.send-slow': {
-    label: 'Voice (slow send)', description: "Like Voice, but waits longer before sending, for a long prompt's text to land.", face: 'voice',
+    face: 'voice',
     run: (d, k) => d.voice(k.index, true),
   },
   'voice.call': {
-    label: 'Voice call', description: "Start the Claude app's spoken conversation (Talk to Claude) in the session on screen; again to end it. macOS only.", face: 'voice',
+    face: 'voice',
     run: (d, k) => d.voiceCall(k.index, k.id),
   },
   'voice.hold': {
-    label: 'Hold to talk', description: 'As a long press on a key or round button: dictate while it is down, let go to send. On any other gesture, or on the knob, it is the same as Voice.', face: 'voice',
+    face: 'voice',
     only: { on: ['key', 'round'], gestures: ['long'] },
     run: (d, k) => d.voice(k.index, false),
   },
   'model.next': {
-    label: 'Model', description: 'Next model.', face: 'model',
+    face: 'model',
     run: (d, k) => d.model(k.index, false),
   },
   'model.default': {
-    label: 'Default model', description: "Back to the app's default model.", face: 'model',
+    face: 'model',
     run: (d, k) => d.model(k.index, true),
   },
   next: {
-    label: 'Needs you', description: 'Jump to what has waited longest on you, in the chosen project or anywhere on All, then scroll to the bottom.', face: 'next',
+    face: 'next',
     available: d => needsYou(d).length > 0,
     run(d, k) {
       if (stillOpening(d, k, 'next')) return;
@@ -180,7 +181,7 @@ const ACTIONS = {
     },
   },
   'project.next': {
-    label: 'Project', description: 'Next place to look: all, your assistant if the app has one, then each recent project. The slots, Needs you and New follow it.', face: 'project',
+    face: 'project',
     available: d => d.store().projects.length > 0 || d.assistantCanOpen(),
     run(d, k) {
       const st = d.store();
@@ -196,7 +197,7 @@ const ACTIONS = {
     },
   },
   'project.all': {
-    label: 'All projects', description: 'Back to every project.', face: 'project',
+    face: 'project',
     available: d => d.store().projects.length > 0 || d.assistantCanOpen(),
     run: (d, k) => project(d, k, st => {
       const wasOpen = d.assistantIsOpen();
@@ -206,21 +207,21 @@ const ACTIONS = {
     }),
   },
   'page.toggle': {
-    label: 'Page', description: 'Next page of sessions; after the last one, back to the first.', face: 'page',
+    face: 'page',
     run: (d, k) => turnPage(d, k, 1),
   },
   'page.prev': {
-    label: 'Previous page', description: 'Previous page of sessions; before the first one, the last.', face: 'page',
+    face: 'page',
     run: (d, k) => turnPage(d, k, -1),
   },
   'assistant.open': {
-    label: 'Assistant or session', description: "On a key's single press: your assistant on the first page (Codex: your Dot), and an ordinary session key on the others and in apps without one. Opens the page of its subthreads, or the assistant itself when they are not known.", face: 'assistant',
+    face: 'assistant',
     only: { on: ['key'], gestures: ['single'] },
     available: d => d.assistantReady(),
     run: (d, k) => d.assistantOpen(k),
   },
   'app.cycle': {
-    label: 'App', description: 'Which app and PC the deck drives: auto (the app in front), each app, each remote PC.', face: 'page',
+    face: 'page',
     run(d, k) {
       d.cycleMode();
       d.repaintAll();
@@ -228,26 +229,26 @@ const ACTIONS = {
     },
   },
   'effort.down': {
-    label: 'Effort down', description: 'One reasoning level down; applied once the knob rests.', face: 'effort',
+    face: 'effort',
     quiet: true,
     run: d => d.effortStep(-1),
   },
   'effort.up': {
-    label: 'Effort up', description: 'One reasoning level up; applied once the knob rests.', face: 'effort',
+    face: 'effort',
     quiet: true,
     run: d => d.effortStep(1),
   },
   'effort.apply': {
-    label: 'Apply effort', description: 'Apply the level picked with the knob now, without waiting.', face: 'effort',
+    face: 'effort',
     run: (d, k) => d.effortPress(k.index),
   },
   fireworks: {
-    label: 'Easter egg', description: 'The Easter egg: fireworks across the pad, or its screens shatter and fall, at random.', face: 'blank',
+    face: 'blank',
     quiet: true,
     run: d => d.fireworks(),
   },
   none: {
-    label: 'Nothing', description: 'Does nothing.', face: 'blank',
+    face: 'blank',
     quiet: true,
     run: () => {},
   },
@@ -336,11 +337,14 @@ function perform(d, name, k) {
   return !a.quiet;
 }
 
-// The catalogue for editors: everything but the code.
+const labelOf = name => t(`action.${name}`);
+const aboutOf = name => t(`about.${name}`);
+
+// The catalogue for editors: everything but the code, in English.
 function catalogue() {
   return Object.entries(ACTIONS).map(([name, a]) => ({
-    name, label: a.label, description: a.description, face: a.face, needs: a.needs || [],
+    name, label: TEXTS.en[`action.${name}`], description: TEXTS.en[`about.${name}`], face: a.face, needs: a.needs || [],
   }));
 }
 
-module.exports = { needsYou, ACTIONS, LEGACY, action, actionName, available, perform, catalogue };
+module.exports = { labelOf, aboutOf, needsYou, ACTIONS, LEGACY, action, actionName, available, perform, catalogue };

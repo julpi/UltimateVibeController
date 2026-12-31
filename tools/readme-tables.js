@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const B = require('../src/buttons');
-const { ACTIONS } = require('../src/actions');
+const { catalogue } = require('../src/actions');
 const { TEXTS } = require('../src/locale');
 
 const name = face => TEXTS.en[`button.${face}`];
@@ -20,8 +20,8 @@ function tables() {
       Object.entries(b.presses).map(([g, a]) => `${PRESS[g]}: ${code(a)}`).join(', ') || 'none', B.decorations(face).map(code).join(', '),
     ])),
     widgets: table(['Widget', '`face`', 'How many'], Object.entries(B.WIDGETS).map(([face, w]) => [name(face), code(face), w.many ? 'any number' : 'one'])),
-    actions: table(['Action', 'What it does', 'Face'], Object.entries(ACTIONS).map(([id, a]) => [
-      code(id), a.description + ((a.needs || []).includes('slot') ? ' Needs `slot`.' : ''), a.face,
+    actions: table(['Action', 'What it does', 'Face'], catalogue().map(a => [
+      code(a.name), a.description + (a.needs.includes('slot') ? ' Needs `slot`.' : ''), a.face,
     ])),
   };
 }

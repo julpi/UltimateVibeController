@@ -106,7 +106,7 @@ test('every control has a name for a screen reader, in the deck\'s language', { 
   assert.equal(await view.getAttribute('#key1', 'aria-label'), 'Key 1');
   await sim.config({ language: 'it' });
   await view.waitForFunction(() => document.getElementById('key1').getAttribute('aria-label') === 'Tasto 1', null, { timeout: 5000 });
-  assert.equal(await view.locator('button:not([aria-label]):not(#keyboard)').count(), 0);
+  assert.equal(await view.locator('button:not([aria-label]):not(#keyboard):not(#edit)').count(), 0);
 });
 
 // The page as the menu bar helper shows it, with a stand-in for the helper.

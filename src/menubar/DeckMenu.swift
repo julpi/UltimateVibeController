@@ -18,6 +18,7 @@
 // Prints "pad <json>" for what the virtual pad's page says (src/virtual-pad/index.js), and
 // "system changed" when the Mac's own language or region changes.
 import AppKit
+import UniformTypeIdentifiers
 import WebKit
 
 let args = CommandLine.arguments
@@ -124,6 +125,46 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
 
   init(file: URL) { self.file = file }
 
+  // Edit mode needs room beside the pad (page/edit.js): the window grows to the right, or to the left
+  // where the screen ends, and is as it was afterwards. That size is not the one to remember.
+  var narrow: (height: CGFloat, shift: CGFloat)?
+  func reshape(_ shape: NSSize) {
+    guard let panel else { return }
+    let wide = shape.width > Self.shape.width
+    if wide == (narrow != nil) { return }
+    let now = panel.frame
+    var size = NSSize(width: now.height * shape.width / shape.height, height: now.height)
+    var x = now.minX
+    if wide {
+      let screen = (panel.screen ?? NSScreen.main)?.visibleFrame ?? now
+      if size.width > screen.width { size = NSSize(width: screen.width, height: screen.width * shape.height / shape.width) }
+      x = max(screen.minX, min(x, screen.maxX - size.width))
+      narrow = (now.height, now.minX - x)
+      panel.setFrameAutosaveName("")
+    } else if let was = narrow {
+      size = NSSize(width: was.height * shape.width / shape.height, height: was.height)
+      x += was.shift
+      narrow = nil
+      panel.setFrameAutosaveName("VirtualPad")
+    }
+    panel.contentAspectRatio = shape
+    panel.contentMinSize = NSSize(width: 200 * shape.width / Self.shape.width, height: 200 * Self.shape.height / Self.shape.width)
+    panel.setFrame(NSRect(x: x, y: now.maxY - size.height, width: size.width, height: size.height), display: true)
+    panel.invalidateShadow()
+  }
+
+  // A picture for a key: the page gets its path.
+  func choose(control: String, field: String) {
+    let open = NSOpenPanel()
+    open.allowedContentTypes = [.png, .jpeg, .svg]
+    open.level = .modalPanel
+    open.begin { [weak self] answer in
+      let message = ["op": "chosen", "control": control, "field": field, "path": open.url?.path ?? ""]
+      guard answer == .OK, let data = try? JSONSerialization.data(withJSONObject: message), let json = String(data: data, encoding: .utf8) else { return }
+      self?.toPage(json)
+    }
+  }
+
   func open() {
     if let panel { panel.orderFrontRegardless(); return }
     let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
@@ -162,6 +203,7 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
 
   func close() {
     guard let panel else { return }
+    reshape(Self.shape)
     self.panel = nil
     page?.configuration.userContentController.removeScriptMessageHandler(forName: "pad")
     page = nil
@@ -209,6 +251,8 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
     case "keyboard": keyboard(m["on"] as? Bool ?? false)
     case "watch": if let control = m["control"] as? String, let key = m["key"] as? Int { watch(control: control, key: CGKeyCode(key)) }
     case "close": close()
+    case "shape": if let w = m["width"] as? Double, let h = m["height"] as? Double, w > 0, h > 0 { reshape(NSSize(width: w, height: h)) }
+    case "choose": if let control = m["control"] as? String, let field = m["field"] as? String { choose(control: control, field: field) }
     default:
       if let data = try? JSONSerialization.data(withJSONObject: m), let json = String(data: data, encoding: .utf8) { tell("pad \(json)") }
     }
@@ -216,7 +260,7 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
 
   func webView(_ page: WKWebView, didFinish navigation: WKNavigation!) { panel?.invalidateShadow() }
   // It says "open" again once it is loaded, and gets its faces anew.
-  func webViewWebContentProcessDidTerminate(_ page: WKWebView) { page.loadFileURL(file, allowingReadAccessTo: file) }
+  func webViewWebContentProcessDidTerminate(_ page: WKWebView) { reshape(Self.shape); page.loadFileURL(file, allowingReadAccessTo: file) }
   func webView(_ page: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
     decisionHandler(action.request.url == file ? .allow : .cancel)
   }

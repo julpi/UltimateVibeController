@@ -6,13 +6,14 @@
   const app = window.webkit && webkit.messageHandlers && webkit.messageHandlers.pad;
   let keyboard = false;
   let giving = false; // the keyboard is on its way back to the app
+  let edit = null; // edit mode (edit.js)
   let held = new Map(); // control id -> 'mouse' or the code of a key
 
   // The menu bar helper keeps some messages for itself: keyboard, drag and watch. In a browser the
   // page answers those on its own.
   const post = m => (app ? app.postMessage(m) : browser(m));
   function browser(m) {
-    if (m.op === 'drag' || m.op === 'watch') return;
+    if (['drag', 'watch', 'shape', 'choose'].includes(m.op)) return;
     fetch('to', { method: 'POST', body: JSON.stringify(m) }).catch(() => {});
     if (m.op === 'keyboard') receive(m);
   }
@@ -123,16 +124,25 @@
   arrow('right', 1, 'M9.5 5l7 7-7 7');
 
   // ---------- the keyboard ----------
-  const toggle = add(root, 'button');
+  const bar = add(root, 'div');
+  bar.id = 'bar';
+  const toggle = add(bar, 'button');
   toggle.id = 'keyboard';
   toggle.innerHTML = '<svg viewBox="0 0 30 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="1.5" y="4" width="27" height="16" rx="3.5"/><path d="M7 9.5h.1M12.3 9.5h.1M17.6 9.5h.1M23 9.5h.1M9.5 15h11"/></svg>';
   const toggleText = add(toggle, 'span');
   toggle.addEventListener('click', () => post({ op: 'keyboard', on: !keyboard }));
 
+  const start = add(bar, 'button');
+  start.id = 'edit';
+  start.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-5L16.5 3.5a2.1 2.1 0 0 1 3 0l1 1a2.1 2.1 0 0 1 0 3L9 19z"/></svg>';
+  const editText = add(start, 'span');
+  start.addEventListener('click', () => post({ op: 'edit', do: 'start' }));
+  edit = createEdit({ root, post, add, place, faces, app: !!app });
+
   const ARROWS = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
   const focused = () => Object.keys(buttons).find(id => buttons[id] === document.activeElement && !buttons[id].classList.contains('turn'));
   addEventListener('keydown', e => {
-    if (!keyboard || giving || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (edit.on() || !keyboard || giving || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.code === 'Escape') { e.preventDefault(); post({ op: 'keyboard', on: false }); return; }
     if (ARROWS[e.code]) { e.preventDefault(); turn(ARROWS[e.code]); return; }
     const id = (DATA.keyboard[e.code] || [])[0] || (['Space', 'Enter'].includes(e.code) && focused());
@@ -171,13 +181,16 @@
   }
   function label() {
     document.title = texts.title || '';
+    editText.textContent = texts.editButton || '';
     toggleText.textContent = (keyboard ? texts.keyboardOn : texts.keyboardOff) || '';
     if (close) close.setAttribute('aria-label', texts.close || '');
     for (const [id, b] of Object.entries(buttons)) if ((texts.controls || {})[id]) b.setAttribute('aria-label', texts.controls[id]);
   }
   function receive(m) {
-    if (m.op === 'screens') { for (const [id, svg] of Object.entries(m.screens)) if (faces[id]) show(id, svg); }
-    else if (m.op === 'texts') { texts = m.texts; label(); }
+    if (m.op === 'edit') edit.receive(m);
+    else if (m.op === 'chosen') edit.chosen(m);
+    else if (m.op === 'screens') { for (const [id, svg] of Object.entries(m.screens)) if (faces[id]) show(id, svg); }
+    else if (m.op === 'texts') { texts = m.texts; edit.texts(texts); label(); }
     else if (m.op === 'giveBack') {
       giving = true;
       // The window hears no more keys from here on: the helper says when these are let go.
@@ -187,7 +200,7 @@
     else if (m.op === 'keyboard') {
       keyboard = m.on;
       giving = false;
-      root.classList.toggle('keys', keyboard);
+      root.classList.toggle('keys', keyboard && !edit.on());
       label();
     }
   }

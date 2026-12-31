@@ -1,0 +1,167 @@
+// Edit mode, the deck's side. The window asks for steps and shows what it is told; what may be done,
+// and every word, comes from here. Everything is a draft until Save: the buttons, and the profiles as
+// well. The messages, over those of index.js:
+//
+//   window to deck   { op: 'edit', do: 'start' | 'cancel' | 'save' }
+//                    { do: 'move', from, to }   { do: 'place', item: { kind, face }, to }   { do: 'remove', id }
+//                    { do: 'select', id }   { do: 'set', id, field, value }   { do: 'pages', pages }
+//                    { do: 'profile', id }   { do: 'create' }   { do: 'rename', name }   { do: 'delete' }
+//   deck to window   { op: 'edit', on: true, ...everything the window shows: see tell() }
+//                    { op: 'edit', on: false }   it is over. `said` in either: a sentence for the user.
+//                    { op: 'edit', faces: { <control id> | "<kind> <face>": '<svg …>' } }   those that changed
+const C = require('../controls');
+const B = require('../buttons');
+const E = require('../layout-edit');
+const P = require('../profiles');
+const { MAX_PAGES } = require('../layout');
+const { labelOf, aboutOf } = require('../actions');
+const { readSettings } = require('../config-edit');
+const { t } = require('../locale');
+
+const APP_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
+
+// file: config.json. send(message). faces(draft): every face of edit mode for this draft, by control id
+// and by "<kind> <face>" for the palette. saved(): the file has changed.
+function createEditor({ file, send, faces, saved, log = () => {} }) {
+  let s = null; // { base, work, draft, selected }: the settings it began with, those to save, and the draft of the profile in `work`
+  let shown = {}; // the faces the window has
+
+  const load = () => { s.draft = E.draftOf(P.inForce(s.work)); s.selected = null; };
+  // The settings with the draft in them.
+  function worked() {
+    const { layout, changed } = E.layoutOf(s.draft, P.inForce(s.work));
+    return changed ? P.withLayout(s.work, layout) : s.work;
+  }
+
+  // ---------- what the window shows ----------
+  const nameOf = id => (id === 'knob' ? t('edit.knob') : B.nameOf(s.draft.controls[id].face));
+  const valueLabel = (field, v) => (v === null ? t('edit.nothing') : field === 'face' ? B.nameOf(v) : field === 'span' ? String(v) : labelOf(v));
+  function selection() {
+    const id = s.selected;
+    if (!id) return null;
+    const { single } = s.draft.controls[id];
+    return {
+      id, name: nameOf(id), about: single ? aboutOf(single) : '', fixed: id === 'knob',
+      options: E.options(s.draft, id).map(({ field, type, value, values }) => ({
+        field, type, value, label: t(`field.${field}`),
+        ...(values ? { values: [...(type === 'action' ? [null] : []), ...values].map(v => ({ value: v, label: valueLabel(field, v) })) } : {}),
+      })),
+    };
+  }
+  // Apps with a part of their own show other buttons than the ones here.
+  function note() {
+    const { layout } = P.inForce(s.work);
+    const own = Object.keys(APP_NAMES).filter(a => Object.keys(layout?.apps?.[a]?.controls || {}).length);
+    return own.length ? t('edit.apps', { apps: own.map(a => APP_NAMES[a]).join(', ') }) : '';
+  }
+  function tell(said) {
+    refresh();
+    send({
+      op: 'edit', on: true, ...(said ? { said } : {}),
+      dirty: Object.keys(P.changes(s.base, worked())).length > 0,
+      profiles: P.list(s.work), note: note(),
+      controls: Object.fromEntries(C.ALL.map(({ id }) => [id, { name: nameOf(id), covered: s.draft.controls[id].covered || null }])),
+      palette: E.palette(s.draft).map(p => ({ ...p, name: B.nameOf(p.face) })),
+      targets: E.targets(s.draft), refused: Object.fromEntries(E.WHY.map(w => [w, E.whyText(w)])),
+      selected: selection(), pages: s.draft.pages, maxPages: MAX_PAGES,
+    });
+  }
+  // The faces that changed; the ones on the pad are alive while you edit.
+  function refresh() {
+    if (!s) return;
+    const all = faces(s.draft);
+    const fresh = Object.fromEntries(Object.entries(all).filter(([k, svg]) => shown[k] !== svg));
+    shown = all;
+    if (Object.keys(fresh).length) send({ op: 'edit', faces: fresh });
+  }
+  function stop(said) {
+    s = null;
+    shown = {};
+    send({ op: 'edit', on: false, ...(said ? { said } : {}) });
+  }
+
+  // ---------- steps ----------
+  function step(r, then = () => {}) {
+    if (r.why) return E.whyText(r.why);
+    s.draft = r.draft;
+    then();
+    return undefined;
+  }
+  // A step on the profiles: the draft goes into its own first.
+  function profile(change) {
+    const work = worked();
+    try { s.work = { ...work, ...change(work) }; } catch (e) {
+      if (['NAME', 'TAKEN'].includes(e.code)) return t('edit.name');
+      log(`edit: ${e.message}`);
+      return undefined;
+    }
+    load();
+    return undefined;
+  }
+  function freeName(cfg) {
+    const names = P.list(cfg).map(p => p.name.toLowerCase());
+    const from = P.list(cfg).find(p => p.on).name.replace(/ \d+$/, '').slice(0, 34);
+    let n = 2;
+    while (names.includes(`${from} ${n}`.toLowerCase())) n++;
+    return `${from} ${n}`;
+  }
+  const known = id => Object.hasOwn(C.BY_ID, String(id));
+  const DO = {
+    move: m => step(E.move(s.draft, m.from, m.to), () => {
+      if (s.selected === m.from) s.selected = m.to; else if (s.selected === m.to) s.selected = m.from;
+    }),
+    place: m => step(E.place(s.draft, m.item || {}, m.to), () => { s.selected = null; }),
+    remove: m => step(E.remove(s.draft, m.id), () => { s.selected = null; }),
+    set: m => step(E.set(s.draft, m.id, m.field, m.value)),
+    pages: m => step(E.setPages(s.draft, m.pages)),
+    // A screen under a wide widget stands for that widget.
+    select(m) { s.selected = known(m.id) ? s.draft.controls[m.id].covered || m.id : null; },
+    profile: m => profile(cfg => P.choose(cfg, m.id)),
+    create: () => profile(cfg => P.create(cfg, P.chosen(cfg), freeName(cfg))),
+    rename: m => profile(cfg => P.rename(cfg, P.chosen(cfg), m.name)),
+    delete: () => profile(cfg => P.remove(cfg, P.chosen(cfg))),
+  };
+
+  function start() {
+    try {
+      const base = readSettings(file);
+      if (!base || typeof base !== 'object' || Array.isArray(base)) throw new Error('not an object');
+      s = { base, work: base };
+    } catch (e) { stop(t('error.unreadable', { why: e.message })); return; }
+    shown = {};
+    load();
+    log('edit mode');
+    tell();
+  }
+  function save() {
+    const work = worked();
+    const what = Object.keys(P.changes(s.base, work));
+    try { if (what.length) P.save(file, s.base, work); } catch (e) {
+      log(`edit: not saved: ${e.message}`);
+      tell(e.code === 'CHANGED' ? t('edit.changed') : t('edit.notSaved', { why: e.message }));
+      return;
+    }
+    log(what.length ? `edit: saved ${what.join(', ')}` : 'edit: nothing to save');
+    stop();
+    if (what.length) saved();
+  }
+
+  return {
+    on: () => !!s,
+    refresh,
+    // The window's words changed.
+    retell: () => { if (s) tell(); },
+    // The window is gone: so is the draft.
+    closed: () => { s = null; shown = {}; },
+    receive(m) {
+      if (m.do === 'start') { start(); return; }
+      if (!s) return;
+      if (m.do === 'cancel') { log('edit: cancelled'); stop(); return; }
+      if (m.do === 'save') { save(); return; }
+      if (Object.hasOwn(DO, String(m.do))) tell(DO[m.do](m));
+      else tell();
+    },
+  };
+}
+
+module.exports = { createEditor };

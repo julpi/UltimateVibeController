@@ -81,13 +81,13 @@ const swap = cfg => {
 test('saving writes the profile that was edited and nothing else', () => {
   const cfg = apply(config(), { profile: 'Reviews' });
   onDisk(cfg, (file, text) => {
-    P.saveLayout(file, 'Reviews', cfg.profiles.Reviews, swap(cfg));
+    P.save(file, cfg, P.withLayout(cfg, swap(cfg)));
     const now = JSON.parse(text());
     assert.deepEqual({ ...now, profiles: 0 }, { ...cfg, profiles: 0 });
     assert.equal(resolve(now).controls.key8.single, 'ship');
   });
   onDisk(null, (file, text) => {
-    P.saveLayout(file, '', undefined, swap({}));
+    P.save(file, {}, P.withLayout({}, swap({})));
     assert.equal(resolve(JSON.parse(text())).controls.key8.single, 'new');
   });
 });
@@ -96,16 +96,16 @@ test('a layout changed elsewhere meanwhile, or a file that cannot be read, is no
   const cfg = config();
   onDisk({ ...cfg, layout: SHIP }, (file, text) => {
     const was = text();
-    assert.throws(() => P.saveLayout(file, '', cfg.layout, swap(cfg)), { code: 'CHANGED' });
+    assert.throws(() => P.save(file, cfg, P.withLayout(cfg, swap(cfg))), { code: 'CHANGED' });
     assert.equal(text(), was);
   });
   onDisk('{ "layout": ', (file, text) => {
-    assert.throws(() => P.saveLayout(file, '', undefined, SHIP));
+    assert.throws(() => P.save(file, {}, { layout: SHIP }));
     assert.equal(text(), '{ "layout": ');
   });
   // Another setting changed meanwhile: no matter, and it stays.
   onDisk({ ...cfg, brightness: 10 }, (file, text) => {
-    P.saveLayout(file, '', cfg.layout, SHIP);
+    P.save(file, cfg, { ...cfg, layout: SHIP });
     assert.equal(JSON.parse(text()).brightness, 10);
   });
 });
