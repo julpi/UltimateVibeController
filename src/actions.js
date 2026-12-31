@@ -16,11 +16,15 @@
 
 // `linked`: the same thing for a `claude rc` session the keys are aimed at (aim.js), sent over the
 // link to that one session instead of typed into the app in front.
-const typed = (label, description, face, cmd, linked) => ({
+// `not(d)`: why the key must not be typed now, if it must not: what it is for is in a chat that is
+// not on screen, or the chat on screen has a question open, which these keys are not for.
+const typed = (label, description, face, cmd, linked, not) => ({
   label, description, face,
   run(d, k) {
     const s = aimed(d);
     if (s) return linked ? linked(d, k, s) : d.alert(k.index);
+    const why = not && not(d);
+    if (why) { d.log(`${face}: not sent, ${why}`); return d.alert(k.index); }
     const prov = d.provider();
     if (d.busyOpening(prov.id, k.index, d.host())) return;
     d.send(cmd(prov));
@@ -32,7 +36,17 @@ const aimed = d => (d.aimed ? d.aimed() : null);
 const answer = behavior => (d, k, s) => d.answer(s, behavior, k.index);
 const tell = cmd => (d, k, s) => d.tell(s, cmd, k.index);
 
-const anyState = (d, state) => [...d.store().all.values()].some(s => s.state === state);
+// Approve, Reject and Stop type into the app in front, so with no rc session chosen only that app's
+// own sessions count (`inApp`), not one in a terminal or under `claude rc`.
+const anyInApp = (d, test) => [...d.store().all.values()].some(s => s.inApp && test(s));
+// They reach the chat on screen, so only that one counts: any, while the app does not tell which it
+// is, and none while the pad is on its way to another.
+const arriving = d => !!(d.arriving && d.arriving());
+const here = (d, test) => !arriving(d) && anyInApp(d, s => s.onScreen !== false && test(s));
+const away = (d, test) => !here(d, test) && anyInApp(d, test);
+const hasCard = s => s.card;
+const hasQuestion = s => s.question;
+const works = s => s.state === 'working';
 // What waits on you where the deck looks now, longest wait first: the sessions of the chosen project,
 // or on All every session and the assistant's subthreads. (On the assistant's own page Needs you is
 // that page's.)
@@ -40,8 +54,15 @@ function needsYou(d) {
   const list = d.store().needsMe();
   return d.store().projectName() ? list : [...list, ...d.assistantNeeds()].sort((a, b) => a.since - b.since);
 }
-// Something waits for an answer: a session, or a subthread while the assistant's page is open.
-const canAnswer = d => (d.assistantWaiting && d.assistantWaiting()) ?? anyState(d, 'input');
+// Something waits for a yes or no: an open card, or a subthread while the assistant's page is open.
+// Not a chat whose turn is over and that waits for your next message: that has no card to answer.
+const canAnswer = d => (d.assistantWaiting && d.assistantWaiting()) ?? here(d, hasCard);
+const ELSEWHERE = 'it is for a chat that is not on screen';
+function noAnswer(d) {
+  if ((d.assistantWaiting && d.assistantWaiting()) !== undefined || here(d, hasCard)) return null;
+  if (here(d, hasQuestion)) return 'the chat on screen has a question open, not a request';
+  return away(d, s => s.card || s.question) ? ELSEWHERE : null;
+}
 
 // The session a slot key points at, on the page shown.
 // k.stride: the page offset when the press began, so a layout reload mid-press cannot shift it.
@@ -90,17 +111,17 @@ const ACTIONS = {
     },
   },
   approve: {
-    ...typed('Approve', 'Approve the open card.', 'approve', p => p.actions.approve(), answer('allow')),
+    ...typed('Approve', 'Approve the open card.', 'approve', p => p.actions.approve(), answer('allow'), d => noAnswer(d)),
     available: d => (aimed(d) ? !!d.ask() : canAnswer(d)),
   },
   reject: {
-    ...typed('Reject', 'Deny the open card.', 'reject', p => p.actions.reject(false), answer('deny')),
+    ...typed('Reject', 'Deny the open card.', 'reject', p => p.actions.reject(false), answer('deny'), d => noAnswer(d)),
     available: d => (aimed(d) ? !!d.ask() : canAnswer(d)),
   },
   'composer.clear': typed('Clear', 'Clear the message box.', 'reject', p => p.actions.reject(true)),
   stop: {
-    ...typed('Stop', 'Stop the agent.', 'stop', p => p.actions.stop(), tell({ op: 'stop' })),
-    available: d => (aimed(d) ? ['working', 'input'].includes(aimed(d).state) : anyState(d, 'working')),
+    ...typed('Stop', 'Stop the agent.', 'stop', p => p.actions.stop(), tell({ op: 'stop' }), d => away(d, works) && ELSEWHERE),
+    available: d => (aimed(d) ? ['working', 'input'].includes(aimed(d).state) : here(d, works)),
   },
   ship: typed('Ship', 'Type "push" and send it.', 'ship', p => p.actions.ship(), tell({ op: 'prompt', text: 'push' })),
   // A session with no terminal has no /plan command, so an rc session is asked in words.

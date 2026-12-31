@@ -31,6 +31,10 @@ cp.spawn = (cmd, args) => {
   return p;
 };
 cp.execFile = () => new EventEmitter();
+// The made-up computer is set to English, whatever this one is set to.
+const { execFileSync } = cp;
+const system = { AppleLanguages: '( "en-US" )', AppleLocale: 'en_US' };
+cp.execFileSync = (cmd, args, ...more) => (String(cmd).endsWith('defaults') ? system[args.at(-1)] || '' : execFileSync(cmd, args, ...more));
 let pad;
 const faces = [];
 class Deck extends EventEmitter {
@@ -44,7 +48,7 @@ require('../src/device').Deck = Deck;
 require('../src/device').isPresent = () => true;
 require('../src/protocol').encodeImage = svg => svg;
 
-const { DECK_DIR, LOCAL } = require('../src/platform');
+const { DECK_DIR, LOCAL, CLAUDE_LOGS } = require('../src/platform');
 const STATE = path.join(DECK_DIR, 'state');
 fs.mkdirSync(STATE, { recursive: true });
 const write = (id, state, event = 'Stop') => fs.writeFileSync(path.join(STATE, `rc_${id}.json`), JSON.stringify({
@@ -79,6 +83,7 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   session('b');
   await sleep(1800);
   const out = {};
+  out.english = faces[7].includes('>APPROVE<');
   await key(10); // Ship with two sessions and none chosen: goes to neither
   out.unaimed = [...got.a, ...got.b];
   typed.length = 0;
@@ -156,10 +161,54 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   const n = got.b.length;
   await key(10); // Claude Desktop is open again: Ship is typed there, as before
   out.desktop = { typed: typed.length > 0, b: got.b.length - n };
+  // Aimed at b with Claude Desktop in front: a chat opened there takes the keys back; the log line of
+  // a chat this pad opened just before does not.
+  const logs = path.join(CLAUDE_LOGS, 'main.log');
+  fs.mkdirSync(CLAUDE_LOGS, { recursive: true });
+  const opened = async id => { fs.appendFileSync(logs, `2026-12-31 22:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=${id}\n`); await sleep(700); };
+  const ship = async () => { const m = got.b.length; await key(10); return got.b.length > m ? 'b' : 'app'; };
+  fs.writeFileSync(path.join(STATE, 'local_c.json'), JSON.stringify({
+    agent: 'claude', key: 'local_c', hostSessionId: 'local_c', cliSessionId: 'c', cwd: '/w/c', entrypoint: 'claude-desktop', state: 'stopped', firstPrompt: 'Task c', at: Date.now(),
+  }));
+  await sleep(1800);
+  out.follow = [];
+  await key(slotKey('b'));
+  out.follow.push(await ship());
+  await opened('local_d');
+  out.follow.push(await ship());
+  await key(slotKey('c'));
+  await key(slotKey('b'));
+  await opened('local_c');
+  out.follow.push(await ship());
+  await opened('session_01X'); // a chat that runs elsewhere is a chat on screen too
+  out.follow.push(await ship());
+  // c has a card and is on screen; you open another chat and press before the deck has looked again.
+  fs.writeFileSync(path.join(STATE, 'local_c.json'), JSON.stringify({
+    agent: 'claude', key: 'local_c', hostSessionId: 'local_c', cliSessionId: 'c', cwd: '/w/c', entrypoint: 'claude-desktop', state: 'input', firstPrompt: 'Task c', at: Date.now(),
+  }));
+  await opened('local_c');
+  await sleep(1600);
+  const press8 = () => { const m = typed.length; pad.emit('down', 'key', 7); pad.emit('up', 'key', 7); return typed.length - m; };
+  const log8 = id => fs.appendFileSync(logs, `2026-12-31 22:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=${id}\n`);
+  let m = typed.length;
+  press8(); await sleep(50);
+  out.onScreen = typed.length > m;
+  await sleep(400);
+  m = typed.length;
+  log8('local_d'); press8(); await sleep(50);
+  out.justLeft = typed.length > m;
+  // The same with the keys on b: the press goes neither to b nor to the chat that took over.
+  await sleep(1800);
+  await key(slotKey('b'));
+  const sent = got.b.length;
+  m = typed.length;
+  log8('local_e'); pad.emit('down', 'key', 9); pad.emit('up', 'key', 9); await sleep(250);
+  out.afterLeavingB = { b: got.b.length - sent, app: typed.length - m };
   // A question in a chat of the Claude app: on the keys while that chat is the one on screen.
   const records = path.join(LOCAL, 'Claude', 'claude-code-sessions', 'account', 'org');
   fs.mkdirSync(records, { recursive: true });
-  const chat = (id, lastFocusedAt) => fs.writeFileSync(path.join(records, `local_${id}.json`), JSON.stringify({
+  const chat = (id, lastFocusedAt) => { if (lastFocusedAt > 1) log8(`local_${id}`); return record(id, lastFocusedAt); };
+  const record = (id, lastFocusedAt) => fs.writeFileSync(path.join(records, `local_${id}.json`), JSON.stringify({
     sessionId: `local_${id}`, cliSessionId: id, title: `Chat ${id}`, cwd: `/w/${id}`, createdAt: Date.now(), lastActivityAt: Date.now(), lastFocusedAt,
   }));
   const chatState = (id, st) => fs.writeFileSync(path.join(STATE, `local_${id}.json`), JSON.stringify({
@@ -193,5 +242,17 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   out.app.answered = inApp;
   out.app.closed = has(8, '>APPROVE<');
   out.app.typed = typed.length - typedBefore;
+  // Set to keep them off the pad, a chat's question shows on no key.
+  const config = path.join(DECK_DIR, 'config.json');
+  const settings = fs.existsSync(config) ? JSON.parse(fs.readFileSync(config, 'utf8')) : {};
+  const set = desktopQuestions => fs.writeFileSync(config, JSON.stringify({ ...settings, desktopQuestions }));
+  set(false);
+  chatState('d', 'input');
+  connect({ type: 'permission', session: 'd', chat: 'local_d', tool: 'AskUserQuestion', summary: 'Which?', questions }, () => {});
+  await sleep(1800);
+  out.app.off = !has(8, '>Answer<') && !has(9, '>SKIP<') && !!chatKey('d') && !chatKey('d').includes('>question<');
+  set(true);
+  await sleep(1800);
+  out.app.onAgain = has(8, '>Answer<') && chatKey('d').includes('>question<');
   process.stdout.write(`RESULT ${JSON.stringify(out)}\n`, () => process.exit(0));
 })();
