@@ -73,9 +73,9 @@ function createPushToTalk({ gestures, voice, startMs = () => 250, log = () => {}
 
   // What the controls do has just changed (another app, or a page over the layout), and the runs of
   // taps are about to be dropped. A second press still down belonged to such a run: it ends without
-  // sending, as the double press it was becoming would have.
-  function reset() {
-    for (const t of down.values()) if (t.taps) end(t, 'cancel');
+  // sending, as the double press it was becoming would have. `same(id)`: as in gestures.js reset().
+  function reset(same = () => false) {
+    for (const [id, t] of down) if (t.taps && !same(id)) end(t, 'cancel');
   }
 
   // A control was let go after `held` ms. True: handled here. `stale`: the control does something else

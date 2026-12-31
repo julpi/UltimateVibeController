@@ -415,9 +415,9 @@ The deck picks up a saved change at once; no restart.
   assistant's subthreads are doing: in Codex, your Dot's. Pressing it turns the
   session keys into their page: the same key is Back, each session key is one subthread, those
   that need you first, and Page turns their pages. The other keys stay as they are and act on the
-  chat on screen, as always; Project also closes the page, since it changes which sessions show.
-  A layout with no Page key turns the page with its last session key, and one with fewer than two
-  session keys uses the whole grid. It closes by itself when the deck changes app.
+  chat on screen, as always; Needs you and Project also close the page, since they are
+  about your sessions. A layout with no Page control turns the page with its last session key, and
+  one with fewer than three such keys, counting the assistant's own, uses the whole grid. It closes by itself when the deck changes app.
   **There is no real data behind it yet**: set `"assistantSample": true` next to `layout` to try it
   in Codex with made-up subthreads, marked SAMPLE. Without that, and in the other apps, the key
   is dim and does nothing. Put it under `apps`, `codex`, so it takes a session key only there.

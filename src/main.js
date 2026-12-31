@@ -362,7 +362,7 @@ function usePictures() {
   pictures.use([all, ...Object.values(all.apps)].flatMap(l => Object.values(l.controls)));
 }
 // The page of the assistant's subthreads lies over the session keys while it is open (assistant-page.js).
-const assistantPage = createAssistantPage({ changed: () => dropTaps() });
+const assistantPage = createAssistantPage({ changed: () => dropTaps(id => !assistantPage.changes(id, layout().controls[id] || {})) });
 const bind = id => assistantPage.bind(id, layout().controls[id] || {});
 function updateAssistant() {
   assistantPage.update(activeHost() === 'local' ? activeProvider().assistant : null, loadConfig(), layout().controls);
@@ -482,6 +482,7 @@ function stripData() {
     page: assistantPage.isOpen() ? assistantPage.page() : page,
     pages: assistantPage.isOpen() ? assistantPage.pages() : pagesShown(),
     overflow: st.overflow,
+    pageOverflow: assistantPage.isOpen() ? 0 : st.overflow,
     // The sessions on the keys, in key order over all pages, up to the last one.
     sessions: st.slots.slice(0, Math.max(slotsPerPage(), pagesInUse() * slotsPerPage())).map((_, i) => (st.slot(i) || {}).state || null),
   };
@@ -1101,10 +1102,10 @@ const talk = createPushToTalk({
   log,
 });
 // Taps still being counted belong to what the controls did until now: they must not act in the app
-// or on the page that has just come up.
-function dropTaps() {
-  talk.reset();
-  G.reset();
+// or on the page that has just come up. `same(id)`: a control that still does what it did.
+function dropTaps(same) {
+  talk.reset(same);
+  G.reset(same);
 }
 const hasHold = G.hasHold;
 const holdCancelMs = G.holdCancelMs;

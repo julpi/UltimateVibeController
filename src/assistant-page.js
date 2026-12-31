@@ -19,16 +19,17 @@ const ORDER = { input: 0, error: 1, working: 2, done: 3 };
 const GESTURES = ['single', 'double', 'triple', 'long', 'left', 'right'];
 
 // The keys the page takes, in a layout: `back`, the `rest` in key order, and `turn`, the one of
-// them that turns the page when one page is not enough (null when a Page key stays to do it).
-function areaOf(controls) {
+// them that turns the page when one page is not enough (null when another control still does).
+// `opener`: the control that opened the page, which is Back if it is one of these keys.
+function areaOf(controls, opener = null) {
   const has = (k, test) => test(controls[k.id] || {});
   let keys = C.KEYS.filter(k => has(k, b => b.face === 'slot' || b.single === OPEN || /^slot\./.test(b.single || '')));
   // Too few to list anything on: the whole grid.
   if (keys.length < 3) keys = C.KEYS;
-  const back = (keys.find(k => has(k, b => b.single === OPEN)) || keys[0]).id;
+  const back = (keys.find(k => k.id === opener) || keys.find(k => has(k, b => b.single === OPEN)) || keys[0]).id;
   const rest = keys.map(k => k.id).filter(id => id !== back);
-  const pageKey = C.KEYS.some(k => !keys.includes(k) && has(k, b => b.single === 'page.toggle'));
-  return { back, rest, turn: pageKey ? null : rest[rest.length - 1] };
+  const turned = C.PRESSABLE.some(k => !keys.includes(k) && has(k, b => GESTURES.some(g => b[g] === 'page.toggle' || b[g] === 'page.prev')));
+  return { back, rest, turn: turned ? null : rest[rest.length - 1] };
 }
 
 // Emoji have no glyph in the deck's font and would draw as boxes.
@@ -52,17 +53,20 @@ function createAssistantPage({ changed = () => {} } = {}) {
   let page = 0;
   let name = '';
   let list = null; // null: no source
-  let area = areaOf({});
+  let controls = {};   // the layout in force
+  let opener = null;   // the control that opened the page
+  let area = areaOf(controls);
 
   const perPage = () => (area.turn && list && list.length > area.rest.length ? area.rest.length - 1 : area.rest.length);
   const pages = () => Math.max(1, Math.ceil((list ? list.length : 0) / perPage()));
   const set = v => { page = 0; if (open !== v) { open = v; changed(); } };
-  const close = () => set(false);
+  const close = () => { set(false); opener = null; };
 
   // The active app's subthreads, as of now, and the controls of the layout in force.
-  function update(assistant, config, controls) {
+  function update(assistant, config, inForce) {
+    controls = inForce;
     const reachable = Object.values(controls).some(b => GESTURES.some(g => b[g] === OPEN));
-    area = areaOf(controls);
+    area = areaOf(controls, opener);
     const threads = assistant ? assistant.threads(config) : null;
     name = assistant ? assistant.name : '';
     list = Array.isArray(threads) ? arrange(threads) : null;
@@ -77,17 +81,19 @@ function createAssistantPage({ changed = () => {} } = {}) {
   });
 
   // What a control does and shows now: `b`, its own binding, unless the page is open.
-  function bind(id, b) {
-    if (!open) return b;
+  const bind = (id, b) => (open ? over(id, b) : b);
+  // Whether opening or closing the page changes what this control does.
+  const changes = (id, b) => JSON.stringify(over(id, b)) !== JSON.stringify(b);
+  function over(id, b) {
     if (id === area.back) return { face: 'assistant.back', single: 'assistant.back' };
     const at = area.rest.indexOf(id);
     if (at === -1) {
-      const over = { ...b };
-      for (const g of GESTURES) if (Object.hasOwn(REMAP, b[g])) over[g] = REMAP[b[g]];
-      return over;
+      const own = { ...b };
+      for (const g of GESTURES) if (Object.hasOwn(REMAP, b[g])) own[g] = REMAP[b[g]];
+      return own;
     }
     if (id === area.turn && pages() > 1) return { face: 'assistant.next', single: 'assistant.next' };
-    const t = list[page * perPage() + at];
+    const t = (list || [])[page * perPage() + at];
     return t ? { face: 'assistant.thread', single: 'assistant.thread', thread: t.id } : { face: 'assistant.empty' };
   }
 
@@ -98,14 +104,16 @@ function createAssistantPage({ changed = () => {} } = {}) {
     switch (action) {
       case OPEN:
         if (!list) { d.log('assistant: nothing to show in this app'); d.alert(k.index); return true; }
+        opener = k.id;
+        area = areaOf(controls, opener);
         set(true);
         d.repaintAll();
         return true;
       case 'assistant.back': close(); d.repaintAll(); return true;
       case 'assistant.next': turn(1); return true;
       case 'assistant.prev': turn(-1); return true;
-      // These change which sessions the keys show, so the sessions come back.
-      case 'project.next': case 'project.all': close(); return false;
+      // These are about the sessions the page hides, so the sessions come back.
+      case 'next': case 'project.next': case 'project.all': close(); return false;
       case 'assistant.thread': {
         const t = (list || []).find(x => x.id === k.thread);
         if (t && t.url) { d.openUrl(t.url); d.ok(k.index); } else { d.log('assistant: this subthread has nothing to open'); d.alert(k.index); }
@@ -116,7 +124,7 @@ function createAssistantPage({ changed = () => {} } = {}) {
   }
 
   const thread = id => (list || []).find(t => t.id === id) || null;
-  return { update, bind, perform, close, summary, thread, isOpen: () => open, page: () => page, pages, perPage };
+  return { update, bind, changes, perform, close, summary, thread, isOpen: () => open, page: () => page, pages, perPage };
 }
 
 // Made-up subthreads, to try the page before an app can supply real ones.

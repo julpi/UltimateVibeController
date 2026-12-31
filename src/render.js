@@ -449,7 +449,7 @@ function readout(face, d) {
     case 'model': return { caption: 'MODEL', value: d.model || '?', color: d.modelPending ? COLORS.input : accent };
     case 'next': return { caption: 'NEEDS YOU', value: d.waiting ? String(d.waiting) : 'none', color: d.waiting ? (d.waitingError ? COLORS.error : COLORS.input) : '#8a8e99', detail: d.waitingTitle };
     case 'project': return { caption: 'PROJECT', value: d.project || 'all', color: accent };
-    case 'page': return { caption: 'PAGE', value: `${(d.page || 0) + 1}/${d.pages || 1}`, color: accent, detail: d.overflow ? `${d.overflow} more` : '' };
+    case 'page': return { caption: 'PAGE', value: `${(d.page || 0) + 1}/${d.pages || 1}`, color: accent, detail: (d.pageOverflow ?? d.overflow) ? `${d.pageOverflow ?? d.overflow} more` : '' };
     default: return { caption: '', value: '', color: accent };
   }
 }

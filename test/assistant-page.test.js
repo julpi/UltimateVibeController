@@ -96,6 +96,40 @@ test('Back is the key that opened the page, wherever it is', () => {
   assert.equal(at('key8').single, 'approve');
 });
 
+test('two keys that open it: Back is the one pressed, also after a refresh', () => {
+  const l = resolve({ layout: { controls: { key1: { single: OPEN }, key9: { single: OPEN } } } });
+  const { v, set, at, press } = setup(make(9), l);
+  press('key9');
+  set(make(9));
+  assert.equal(at('key9').single, 'assistant.back');
+  assert.equal(at('key1').single, 'assistant.thread');
+  v.close();
+  press('key1');
+  assert.equal(at('key1').single, 'assistant.back');
+  assert.equal(at('key9').single, 'assistant.thread');
+});
+
+test('opened by a double press on a session key, that key is Back', () => {
+  const l = resolve({ layout: { controls: { key3: { single: 'slot.jump', double: OPEN, slot: 3 } } } });
+  const { v, at } = setup(make(3), l);
+  v.perform({ repaintAll() {} }, OPEN, { id: 'key3', index: 2 });
+  assert.deepEqual(at('key3'), { face: 'assistant.back', single: 'assistant.back' });
+});
+
+test('another control that turns pages leaves every session key to the subthreads', () => {
+  const l = resolve({ layout: { controls: { key1: { single: OPEN }, key15: null, round1: { double: 'page.prev' } } } });
+  const { v, shown } = setup(make(6), l);
+  v.perform({ repaintAll() {} }, OPEN, { id: 'key1', index: 0 });
+  assert.equal(shown().length, 5);
+});
+
+test('changes: only the session keys and Page do something else once it opens', () => {
+  const { v } = setup(make(3));
+  const ids = C.PRESSABLE.filter(c => v.changes(c.id, LAYOUT.controls[c.id] || {})).map(c => c.id);
+  assert.deepEqual(ids, ['key1', 'key2', 'key3', 'key4', 'key5', 'key6', 'key15']);
+  setup(null).v.changes('key2', {});
+});
+
 test('buttons without a screen turn this page and cannot touch the hidden sessions', () => {
   const { v } = setup(make(20));
   v.perform({ repaintAll() {}, ok() {}, log() {} }, OPEN, { index: 0 });
@@ -104,8 +138,8 @@ test('buttons without a screen turn this page and cannot touch the hidden sessio
   assert.equal(v.bind('round2', { single: 'stop', double: OPEN }).double, 'assistant.back');
 });
 
-test('changing the project brings the sessions back, and still changes it', () => {
-  for (const a of ['project.next', 'project.all']) {
+test('Needs you and Project bring the sessions back, and still run', () => {
+  for (const a of ['next', 'project.next', 'project.all']) {
     const { v, press } = setup(make(3));
     press('key1');
     assert.equal(v.perform({}, a, { index: 11 }), false, 'left to the action itself');

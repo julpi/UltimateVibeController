@@ -262,6 +262,20 @@ test('reset drops a run that has not acted, and keeps absorbing extra taps of on
   assert.deepEqual(ran, ['approve']);
 });
 
+test('reset keeps the run of a control that still does the same', () => {
+  cfg.layout = { version: 1, controls: { key7: { single: 'new', double: 'ship' }, key8: { single: 'approve', double: 'ship' } } };
+  g.tap({ id: 'key7', index: 6 });
+  g.tap({ id: 'key8', index: 7 });
+  g.reset(id => id === 'key8');
+  clock.tick(WINDOW * 2);
+  assert.deepEqual(ran, ['approve']);
+});
+
+test('a long press bound to nothing is no hold', () => {
+  cfg.layout = { version: 1, controls: { key7: { single: 'new', long: 'none' } } };
+  assert.equal(g.hasHold('key7'), false);
+});
+
 // Voice: single starts dictation, double starts a call, and a press that must not wait does not.
 const voice = { id: 'round1', index: -1, slot: null };
 
