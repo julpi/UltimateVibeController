@@ -17,6 +17,7 @@ function check(s, v, at = '$') {
   if ('const' in s) return JSON.stringify(v) === JSON.stringify(s.const) ? [] : [at];
   if ('enum' in s) return s.enum.includes(v) ? [] : [at];
   if (s.type === 'null') return v === null ? [] : [at];
+  if (s.type === 'string') return typeof v === 'string' && (!s.pattern || new RegExp(s.pattern).test(v)) ? [] : [at];
   if (s.type === 'integer') return Number.isInteger(v) && v >= (s.minimum ?? -Infinity) && v <= (s.maximum ?? Infinity) ? [] : [at];
   if (Array.isArray(s.type)) return s.type.includes(v === null ? 'null' : typeof v) ? [] : [at];
   if (s.type === 'object') {
@@ -25,6 +26,7 @@ function check(s, v, at = '$') {
     for (const [k, x] of Object.entries(v)) {
       if (s.properties && k in s.properties) bad.push(...check(s.properties[k], x, `${at}.${k}`));
       else if (s.additionalProperties === false) bad.push(`${at}.${k}`);
+      else if (s.additionalProperties) bad.push(...check(s.additionalProperties, x, `${at}.${k}`));
     }
     return bad;
   }
@@ -83,6 +85,11 @@ test('the schema refuses what the deck reports as a mistake', () => {
   }
   assert.notDeepEqual(valid({ version: 2, controls: {} }), []);
   for (const pages of [[], 0, 11]) assert.notDeepEqual(valid({ version: 1, pages }), []);
+  for (const effortColors of ['#ffffff', { low: 'red' }, { ultra: '#12' }]) {
+    assert.notDeepEqual(valid({ effortColors }), []);
+    assert.notDeepEqual(resolve({ layout: { effortColors } }).problems, []);
+  }
+  assert.deepEqual(valid({ effortColors: { low: '#ABC', ultra: '#123abc' } }), []);
   assert.deepEqual(valid({ version: 1, pages: 10, controls: { strip1: { face: 'sessions', span: 3 }, key7: { single: 'new', icon: 'a.svg', label: '' } } }), []);
 });
 

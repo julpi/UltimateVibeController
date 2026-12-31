@@ -95,7 +95,7 @@ function liveFace(b) {
     case 'slot': return R.slotFace(st.slot(b.slot - 1), tick);
     case 'assistant': return R.assistantFace(assistantPage.summary());
     case 'model': return R.modelFace(model, false, prov);
-    case 'effort': return R.effortFace(effort, false, tick, efforts);
+    case 'effort': return R.effortFace(effort, false, tick, efforts, LAYOUT.effortColors);
     case 'next': {
       const list = st.needsMe();
       const err = list.some(s => s && s.state === 'error');
@@ -133,7 +133,7 @@ const rows = Array.from({ length: C.ROWS }, (_, r) =>
 
 const waiting = st.needsMe().filter(Boolean);
 const stripData = {
-  tick, efforts, level: effort, providerAccent: prov.accent, providerLabel: prov.label,
+  tick, efforts, effortColors: LAYOUT.effortColors, level: effort, providerAccent: prov.accent, providerLabel: prov.label,
   model: (prov.modelLabel || R.modelLabel)(model), project: st.projectName(),
   waiting: waiting.length, waitingError: waiting.some(s => s.state === 'error'), waitingTitle: waiting.length ? waiting[0].title : '',
   page: 0, pages: Math.max(1, Math.ceil(st.slots.filter(Boolean).length / (LAYOUT.slotsPerPage || 1))), overflow: st.overflow,
