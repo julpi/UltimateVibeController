@@ -1109,7 +1109,11 @@ const D = {
 // Runs one action for a pressed control k ({ id, index, slot }), then refreshes the session
 // state soon after, so the keys catch up with what the press did.
 function perform(name, k) {
-  followChat(); // the press is for what is on screen now
+  // You opened a chat since the deck last looked, which took the keys: the press was for the session
+  // they were on, so it goes nowhere.
+  const was = targetKey();
+  followChat();
+  if (targetKey() !== was) { log(`${name}: not sent, the keys just moved to another chat`); return showAlert(k.index); }
   if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
   if (A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
 }

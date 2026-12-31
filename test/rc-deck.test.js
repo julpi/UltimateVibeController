@@ -27,5 +27,5 @@ test('keys drive the chosen rc session', { skip: process.platform !== 'darwin' }
   assert.deepEqual(out.follow, ['b', 'app', 'b', 'app']);
   assert.equal(out.onScreen, true);
   assert.equal(out.justLeft, false);
-  assert.equal(out.bAfterLeaving, 0);
+  assert.deepEqual(out.afterLeavingB, { b: 0, app: 0 });
 });
