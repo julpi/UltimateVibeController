@@ -532,6 +532,27 @@ The deck picks up a saved change at once; no restart.
   is not valid JSON, or `layout` is not an object, the default layout is used until it is fixed,
   and on macOS the menu bar icon turns red, with the reason in its menu.
 
+#### Profiles
+
+Several layouts to switch between. The `layout` section is the first one; the others are under
+`profiles`, each written like a `layout` section, and `profile` names the one in use:
+
+```json
+{
+  "layout": { "version": 1, "name": "Everyday" },
+  "profiles": {
+    "Reviews": { "version": 1, "controls": { "key10": { "single": "code-review" } } }
+  },
+  "profile": "Reviews"
+}
+```
+
+On macOS the menu bar has a Profile menu as soon as there are two, and a choice is on the pad at once.
+A profile holds the buttons and what is set on them, the strip widgets, `pages`, `effortColors` and
+`apps`; every other setting is the same in all of them. `"profile": ""` is the first one, whose name in
+the menu is its `name` ("Standard" without one). A `profile` that is not there is named in `deck.log`,
+and the first one is used.
+
 #### Buttons
 
 What can be put on the pad. Each is known by its `face`. "One" is how many of it the palette of an
@@ -634,7 +655,7 @@ code that reads the layout:
   control, action or face, a gesture a control does not take); a few cross-field rules, such as a
   `slot` face needing a `slot` number, are only checked by the deck.
 
-An editor should rewrite only the `layout` key of `config.json` and keep every other key as it is.
+An editor should rewrite only the `layout` key of `config.json` (or the profile's, under `profiles`) and keep every other key as it is.
 
 ## Troubleshooting
 
@@ -698,6 +719,8 @@ controls.js     the physical pad: keys, round buttons, knob, strip screens
 buttons.js      every button: where it goes, how many, what can be set on it
 default-layout.json  which action each control runs, and what each key shows
 layout.js       resolves the layout in force
+profiles.js     several layouts, one in use
+layout-edit.js  a draft of the layout: swap, place, remove, set, and what to save
 editor-files.js writes actions.json and layout.schema.json for layout editors
 actions.js      everything the deck can do, by name
 gestures.js     single, double, triple and long press

@@ -7,6 +7,7 @@
 // reason, for the menu bar; it gets null once the file is good again.
 const fs = require('node:fs');
 const path = require('node:path');
+const { inForce } = require('./profiles');
 
 function createLayoutWatch({ file, loadConfig, configError, resolve, stamp = null, log = () => {}, repaint = () => {}, onConfig = () => {}, onError = () => {}, debounceMs = 150, retryMs = 10000 }) {
   // The layout in force: input and drawing both read it, and it changes only in check(), right
@@ -54,7 +55,7 @@ function createLayoutWatch({ file, loadConfig, configError, resolve, stamp = nul
     reported = problems;
     const parts = [first ? 'layout loaded' : changed ? 'layout reloaded' : 'layout unchanged'];
     if (why) parts.push(`(${why})`);
-    log(`${parts.join(' ')}${cfg.layout && !err ? '' : ', default'}${r.problems.length ? `, ${r.problems.length} problem(s)` : ''}`);
+    log(`${parts.join(' ')}${inForce(cfg).layout && !err ? '' : ', default'}${r.problems.length ? `, ${r.problems.length} problem(s)` : ''}`);
     for (const p of r.problems) log(`layout: ${p}`);
     if (changed && !first) repaint();
     return changed && !first;

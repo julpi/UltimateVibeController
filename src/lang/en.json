@@ -5,6 +5,7 @@
   "menu.config": "Open Config File",
   "menu.sample": "Open Sample Config",
   "menu.language": "Language",
+  "menu.profile": "Profile",
   "menu.region": "Region",
   "menu.system": "Use System ({name})",
   "menu.quit": "Quit Vibe Controller",
@@ -70,6 +71,7 @@
   "session.untitled": "Session",
   "session.cli": "CLI session",
   "session.thread": "Untitled",
+  "profile.standard": "Standard",
   "button.slot": "Session",
   "button.new": "New",
   "button.approve": "Approve",
@@ -85,5 +87,11 @@
   "button.project": "Project",
   "button.assistant": "Assistant or session",
   "button.sessions": "All sessions",
-  "button.blank": "Empty"
+  "button.blank": "Empty",
+  "edit.why.needsKey": "Only a key can show this",
+  "edit.why.screen": "The top screens take widgets, the keys take buttons",
+  "edit.why.knob": "The knob takes no buttons: click it to set it up",
+  "edit.why.used": "It is on the pad already",
+  "edit.why.notHere": "That cannot be set here",
+  "edit.why.unknown": "There is no such button"
 }

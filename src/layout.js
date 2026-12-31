@@ -9,6 +9,8 @@
 //   4. config.json "layout": { "apps": { "<app id>": { "pages": ..., "controls": { ... } } } }: the
 //      same again for one app, over the layout all apps share.
 //
+// A profile (profiles.js) stands in for the layout section while it is in use.
+//
 // "effortColors" in the layout section sets the colours of the effort levels, the same in every app.
 //
 // A resolved binding, per control id (controls.js):
@@ -24,6 +26,7 @@
 const C = require('./controls');
 const B = require('./buttons');
 const { ACTIONS, actionName } = require('./actions');
+const Profiles = require('./profiles');
 const DEFAULT = require('./default-layout.json');
 
 const VERSION = 1;
@@ -243,7 +246,7 @@ function assemble(sections, gestures) {
   // The session positions the pages reach (0-based): sessions are only placed where a key shows them.
   const reach = Array.from({ length: pages * slotsPerPage }, (_, i) => i);
   const assistant = C.KEYS.map(k => k.id).find(id => controls[id].assistant) || null;
-  return { controls, slotsPerPage, pages, reach, assistant, problems };
+  return { controls, slotsPerPage, pages, maxPages, reach, assistant, problems };
 }
 
 // The controls while the assistant has its key: that key opens it, and keeps what else it was given
@@ -312,7 +315,7 @@ function build(cfg = {}) {
     else if (layout.controls !== undefined && !isObject(layout.controls)) error = 'layout.controls: not an object';
     else {
       if ('version' in layout && layout.version !== VERSION) head.push(`layout.version: ${JSON.stringify(layout.version)}, this deck reads version ${VERSION}; read as ${VERSION}`);
-      for (const k of Object.keys(layout)) if (!['version', 'pages', 'controls', 'effortColors', 'apps'].includes(k)) head.push(`layout.${k}: unknown; ignored`);
+      for (const k of Object.keys(layout)) if (!['version', 'name', 'pages', 'controls', 'effortColors', 'apps'].includes(k)) head.push(`layout.${k}: unknown; ignored`);
       sections.push({ section: layout, where: 'layout' });
       scale = layout.effortColors;
       own = appSections(layout.apps, head);
@@ -331,6 +334,15 @@ function build(cfg = {}) {
   return { ...common, effortColors: colors, apps, problems, error };
 }
 
+// The layout of the profile in use (profiles.js). What is wrong in one is told by where it is.
+function buildProfile(config) {
+  const r = build(Profiles.inForce(config));
+  const id = Profiles.chosen(config);
+  const place = s => (id === '' ? s : s.replace(/(^|: )layout(?=[.:])/, (_, before) => `${before}profiles.${id}`));
+  const wrong = Profiles.problem(config);
+  return { ...r, problems: [...(wrong ? [wrong] : []), ...r.problems.map(place)], error: r.error && place(r.error) };
+}
+
 // The layout one app uses: its own if it has one, else the common one.
 const forApp = (r, app) => (r.apps && Object.hasOwn(r.apps, app) ? r.apps[app] : r);
 
@@ -338,7 +350,7 @@ const forApp = (r, app) => (r.apps && Object.hasOwn(r.apps, app) ? r.apps[app] :
 const cache = new WeakMap();
 function resolve(config = {}) {
   let r = cache.get(config);
-  if (!r) { r = build(config); cache.set(config, r); }
+  if (!r) { r = buildProfile(config); cache.set(config, r); }
   return r;
 }
 

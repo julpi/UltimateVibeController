@@ -116,6 +116,7 @@ function schema() {
     type: 'object',
     properties: {
       version: { const: VERSION },
+      name: { type: 'string', description: 'The name of the first profile, in the menus.' },
       ...sectionSchema(),
       effortColors: effortColorsSchema(),
       apps: {

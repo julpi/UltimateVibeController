@@ -90,6 +90,7 @@ test('the schema refuses what the deck reports as a mistake', () => {
     assert.notDeepEqual(resolve({ layout: { effortColors } }).problems, []);
   }
   assert.deepEqual(valid({ effortColors: { low: '#ABC', ultra: '#123abc' } }), []);
+  assert.deepEqual(valid({ version: 1, name: 'Everyday' }), []);
   assert.deepEqual(valid({ version: 1, pages: 10, controls: { strip1: { face: 'sessions', span: 3 }, key7: { single: 'new', icon: 'a.svg', label: '' } } }), []);
 });
 

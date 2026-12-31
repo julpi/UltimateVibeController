@@ -34,7 +34,8 @@ const Layout = require('./layout');
 const { Deck, isPresent } = require('./device');
 const { Store, loadConfig, configError, configStamp, DECK_DIR, STATE_DIR, CONFIG_FILE, readJson } = require('./store');
 const { createLayoutWatch } = require('./layout-watch');
-const { saveSetting } = require('./config-edit');
+const { saveSettings } = require('./config-edit');
+const Profiles = require('./profiles');
 const { createPictures } = require('./pictures');
 const { writeEditorFiles } = require('./editor-files');
 const { getProvider, listProviders, matchProvider } = require('./providers');
@@ -401,10 +402,12 @@ const layoutWatch = createLayoutWatch({
     const { changed, problems } = L.apply(cfg);
     for (const p of problems) log(p);
     if (changed) localeChanged();
+    if (JSON.stringify(Profiles.menu(cfg)) !== profileMenu) tellMenubar();
   },
   onError: (e, unreadable) => { layoutError = e && { text: e, unreadable }; tellMenubar(); },
 });
 let menubar = null;     // the menu bar helper's process (startMenubar)
+let profileMenu = 'null'; // the Profile menu the helper has, as JSON
 let layoutError = null; // { text, unreadable }: why the default layout stands in for the one in config.json
 const pictures = createPictures({ dir: DECK_DIR, log, changed: () => repaintAll() });
 const layout = () => Layout.forApp(layoutWatch.current(), activeProviderId());
@@ -1424,9 +1427,10 @@ function localeChanged() {
   refreshAndDraw();
 }
 // A choice in the menu goes into config.json, and is in force and drawn before the next press.
-function setLocale(key, value) {
-  if (!L.offers(key, value)) { log(`menubar: ${key} ${value} is not on the menu`); return; }
-  try { saveSetting(CONFIG_FILE, key, value); } catch (e) { log(`${key} not changed: config.json: ${e.message}`); return; }
+function setFromMenu(key, value) {
+  const profile = key === 'profile' ? Profiles.fromMenu(loadConfig(), value) : undefined;
+  if (profile === undefined && !L.offers(key, value)) { log(`menubar: ${key} ${value} is not on the menu`); return; }
+  try { saveSettings(CONFIG_FILE, profile === undefined ? { [key]: value } : Profiles.choose(loadConfig(), profile)); } catch (e) { log(`${key} not changed: config.json: ${e.message}`); return; }
   layoutWatch.check(`${key} chosen in the menu`);
 }
 L.readSystem();
@@ -1441,14 +1445,16 @@ usePictures();
 // source is newer), and lives as long as the deck: it quits when its stdin closes.
 // The helper reads one line per change: "menu <json>" is all it shows, in the language in force,
 // with the Language and Region menus; "error <why>" turns the icon red, "ok" puts it back. It writes
-// "set <language|region> <value>" for a choice, "system changed" when the Mac's own changes, and
+// "set <profile|language|region> <value>" for a choice, "system changed" when the Mac's own changes, and
 // "quit". An older helper skips the lines it does not know.
 function tellMenubar() {
   if (!menubar) return;
   const why = layoutError && (layoutError.unreadable
     ? t('error.unreadable', { why: layoutError.unreadable })
     : t('error.notObject', { where: layoutError.text.split(':')[0] })).replace(/\s+/g, ' ');
-  const menu = { texts: L.menuTexts(), menus: L.menus(), error: why ? t('menu.layoutError', { why }) : '' };
+  const profiles = Profiles.menu(loadConfig());
+  profileMenu = JSON.stringify(profiles);
+  const menu = { texts: L.menuTexts(), menus: [...(profiles ? [profiles] : []), ...L.menus()], error: why ? t('menu.layoutError', { why }) : '' };
   try { menubar.stdin.write(`menu ${JSON.stringify(menu)}\n${why ? `error ${why}` : 'ok'}\n`); } catch (e) { log(`menubar: ${e.message}`); }
 }
 function startMenubar() {
@@ -1466,9 +1472,9 @@ function startMenubar() {
     menubar = spawn(bin, ['--config', path.join(DECK_DIR, 'config.json'), '--example', example, ...label], { stdio: ['pipe', 'pipe', 'pipe'] });
     menubar.stdout.on('data', d => {
       for (const line of String(d).split('\n').map(l => l.trim())) {
-        const [, key, value] = /^set (\w+) ([\w-]+)$/.exec(line) || [];
+        const [, key, value] = /^set (\w+) ([\w%.!~*'()-]+)$/.exec(line) || [];
         if (line === 'quit') quitAll();
-        else if (key) setLocale(key, value);
+        else if (key) setFromMenu(key, value);
         else if (line === 'system changed') L.rereadSystem(changed => { if (changed) localeChanged(); });
       }
     });

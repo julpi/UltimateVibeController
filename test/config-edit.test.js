@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { setInText, saveSetting } = require('../src/config-edit');
+const { setInText, setAllInText, saveSetting } = require('../src/config-edit');
 
 test('replaces a setting in place, and only at the top level', () => {
   const text = '{\n  "layout": { "language": "x", "controls": { "key7":   { "label": "a \\"language\\": {" } } },\n  "language" : "en",\n  "brightness": 60\n}\n';
@@ -41,4 +41,12 @@ test('a file that cannot be read is left alone', () => {
   assert.deepEqual(JSON.parse(fs.readFileSync(real, 'utf8')), { language: 'en' });
   assert.deepEqual(fs.readdirSync(dir).sort(), ['config.json', 'real.json']);
   fs.rmSync(dir, { recursive: true });
+});
+
+test('several settings at once, a layout one control to a line', () => {
+  const text = '{\n  "brightness": 60,\n  "layout": { "version": 1 }\n}\n';
+  const layout = { version: 1, controls: { key7: { face: 'ship', single: 'ship' }, key8: null } };
+  const out = setAllInText(text, { layout, profile: 'Work' });
+  assert.deepEqual(JSON.parse(out), { brightness: 60, layout, profile: 'Work' });
+  assert.ok(out.includes('  "layout": {\n    "version": 1,\n    "controls": {\n      "key7": { "face": "ship", "single": "ship" },\n      "key8": null\n    }\n  }'), out);
 });
