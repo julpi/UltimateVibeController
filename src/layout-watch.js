@@ -33,7 +33,7 @@ function createLayoutWatch({ file, loadConfig, configError, resolve, stamp = nul
     const r = resolve(unreadable ? {} : cfg);
     const err = unreadable ? `config.json cannot be read (${unreadable})` : r.error || null;
     if (err !== failed) {
-      if (err) log(`${err}; the default layout is used until it is fixed`);
+      log(err ? `${err}; the default layout is used until it is fixed` : `${path.basename(file)} can be used again`);
       failed = err;
       onError(err);
     }
