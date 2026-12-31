@@ -211,7 +211,7 @@ const ACTIONS = {
     run: (d, k) => d.effortPress(k.index),
   },
   fireworks: {
-    label: 'Fireworks', description: 'Fireworks across the pad for 15 seconds.', face: 'blank',
+    label: 'Easter egg', description: 'The Easter egg: fireworks across the pad, or its screens shatter and fall, at random.', face: 'blank',
     quiet: true,
     run: d => d.fireworks(),
   },
