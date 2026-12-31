@@ -70,19 +70,28 @@ test('Answer opens the choices over the session keys, and the question key goes 
   r.press(r.approve);
   assert.deepEqual(r.faces(), ['card', 'option', 'option', 'option', 'other', 'blank']);
   assert.deepEqual(r.show(r.slots[1]), { letter: 'A', many: false, on: false, star: true, label: 'Postgres', description: 'Already in production', reading: false });
-  assert.equal(r.bind(r.approve).face, 'blank'); // nothing to send on pick one
+  assert.deepEqual(r.show(r.approve), { label: 'Send', inactive: true }); // nothing picked yet
   r.press(r.slots[0]);
   assert.equal(r.page.isOpen(), false);
   assert.deepEqual(r.bind(r.slots[1]), DEFAULT.controls[r.slots[1]]);
   assert.equal(r.bind(r.approve).face, 'question.answer');
 });
 
-test('pick one: one press answers with the label Claude gave, star and all', () => {
+test('pick one: change your mind as often as you like, then Send', () => {
   const r = rig();
   r.ask(DB);
   r.press(r.approve);
-  r.press(r.option('Postgres'));
-  assert.deepEqual(r.sent, [['allow', { 'Which database?': 'Postgres (Recommended)' }]]);
+  r.press(r.approve);
+  assert.deepEqual([r.sent, r.alerts], [[], 1]);
+  for (const l of ['SQLite', 'DynamoDB', 'Postgres', 'Postgres']) {
+    r.press(r.option(l));
+    const on = r.slots.filter(id => r.bind(id).face === 'question.option' && r.show(id).on).map(id => r.show(id).label);
+    assert.deepEqual(on, [l]); // one at a time, and pressing it again keeps it
+  }
+  assert.deepEqual(r.sent, []);
+  assert.deepEqual(r.show(r.approve), { label: 'Send', inactive: false });
+  r.press(r.approve);
+  assert.deepEqual(r.sent, [['allow', { 'Which database?': 'Postgres (Recommended)' }]]); // the label Claude gave, star and all
   assert.equal(r.page.isOpen(), false);
 });
 
@@ -112,18 +121,28 @@ test('Skip needs a hold, with the page closed or open', () => {
   assert.deepEqual(r.sent, [['deny'], ['deny']]);
 });
 
-test('Other on pick one: what you type is the answer; closing the window changes nothing', () => {
+test('Other on pick one: your words are the choice until you pick another, and Send sends', () => {
   const r = rig();
   r.ask(DB);
   r.press(r.approve);
+  r.press(r.option('SQLite'));
   r.press(r.other());
   assert.deepEqual(r.window.opts, { title: 'Set up the API', question: 'Which database?', ticked: [], text: '' });
   assert.equal(r.show(r.other()).waiting, true);
   r.window.done(null);
   assert.equal(r.show(r.other()).waiting, false);
-  assert.deepEqual(r.sent, []);
+  assert.equal(r.show(r.option('SQLite')).on, true); // closing the window changes nothing
   r.press(r.other());
   r.window.done('  MariaDB ');
+  assert.equal(r.show(r.option('SQLite')).on, false);
+  assert.equal(r.show(r.other()).text, 'MariaDB');
+  assert.deepEqual(r.sent, []);
+  r.press(r.option('SQLite'));
+  assert.equal(r.show(r.other()).text, '');
+  r.press(r.other());
+  assert.equal(r.window.opts.text, 'MariaDB'); // not to be typed twice
+  r.window.done('MariaDB');
+  r.press(r.approve);
   assert.deepEqual(r.sent, [['allow', { 'Which database?': 'MariaDB' }]]);
 });
 
@@ -166,29 +185,39 @@ test('Voice opens Other too, and where no window can open there is no Other', ()
   assert.equal(no.bind(voice(DEFAULT.controls)).single, 'none');
 });
 
-test('several questions: a pick moves on, then every answer is shown before anything is sent', () => {
+test('several questions: Next goes on, the first key goes back, and the last Send sends them all', () => {
   const r = rig();
   r.ask(DB, CHECKS, REGION);
   assert.equal(r.show(r.approve).count, 3);
   r.press(r.approve);
-  assert.equal(r.show(r.slots[0]).count, '1/3');
+  const where = () => [r.show(r.slots[0]).count, r.show(r.approve).label, r.show(r.approve).inactive];
+  assert.deepEqual(where(), ['1/3', 'Next', true]);
   r.press(r.option('SQLite'));
-  assert.equal(r.show(r.slots[0]).count, '2/3');
-  assert.equal(r.show(r.approve).label, 'Next');
+  assert.deepEqual(where(), ['1/3', 'Next', false]); // a pick does not move on by itself
+  r.press(r.approve);
   r.press(r.option('Lint'));
   r.press(r.option('Types'));
   r.press(r.approve);
-  r.press(r.option('Dublin'));
-  assert.deepEqual(r.sent, []);
-  assert.deepEqual(r.faces(), ['card', 'review', 'review', 'review', 'blank', 'blank']);
-  assert.deepEqual(r.show(r.slots[2]), { header: 'Checks', answer: 'Lint, Types', reading: false });
-  assert.deepEqual(r.show(r.approve), { label: 'Send all', inactive: false });
-  r.press(r.slots[1]); // change the first; the others stand
+  assert.deepEqual(where(), ['3/3', 'Send all', true]);
+  r.press(r.slots[0]);
+  r.press(r.slots[0]);
+  assert.deepEqual(where(), ['1/3', 'Next', false]);
   assert.equal(r.show(r.option('SQLite')).on, true);
   r.press(r.option('DynamoDB'));
-  assert.equal(r.faces()[1], 'review');
+  r.press(r.approve);
+  r.press(r.approve);
+  r.press(r.option('Dublin'));
+  assert.deepEqual(r.sent, []);
   r.press(r.approve);
   assert.deepEqual(r.sent, [['allow', { 'Which database?': 'DynamoDB', 'Which checks?': ['Lint', 'Types'], 'Which region?': 'Dublin' }]]);
+});
+
+test('on the first of several questions the first key goes back to the sessions', () => {
+  const r = rig();
+  r.ask(DB, REGION);
+  r.press(r.approve);
+  r.press(r.slots[0]);
+  assert.equal(r.page.isOpen(), false);
 });
 
 test('Back keeps the ticks, and so does a visit to another session', () => {
@@ -225,13 +254,12 @@ test('a press meant for one question never answers the next', () => {
   r.press(r.approve);
   const old = r.bind(r.slots[1]);
   r.press(r.slots[1]);
-  r.clock += SETTLE_MS;
-  r.run(r.slots[1], 'single', old);     // the key as it was when the press began
-  assert.equal(r.show(r.slots[0]).count, '2/2');
-  r.press(r.slots[0]);
   r.press(r.approve);
   r.run(r.slots[1]);                    // right after the choices came up
-  assert.equal(r.show(r.slots[0]).count, '2/2');
+  assert.equal(r.show(r.slots[1]).on, false);
+  r.clock += SETTLE_MS;
+  r.run(r.slots[1], 'single', old);     // the key as it was when the press began
+  assert.equal(r.show(r.slots[1]).on, false);
   const skip = r.bind(r.reject);
   r.ask(DB);                            // another question, the hold on Skip still running
   r.clock += SETTLE_MS;
@@ -245,7 +273,9 @@ test('an answer that could not be sent leaves the page open', () => {
   r.press(r.approve);
   r.refuse = 'the request only just appeared';
   r.press(r.option('SQLite'));
+  r.press(r.approve);
   assert.deepEqual([r.page.isOpen(), r.alerts], [true, 1]);
+  assert.equal(r.show(r.option('SQLite')).on, true);
 });
 
 test('while the page is open, keys that would type or jump are off, and leaving closes it', () => {
@@ -325,6 +355,7 @@ test('the knob reads the question and each choice in full, and never picks', () 
   r.press('knob', 'left');
   assert.equal(r.page.strip().label, 'B');
   r.press(r.option('Postgres')); // reading one choice does not change what another key does
+  r.press(r.approve);
   assert.equal(r.sent[0][1][long.question], 'Postgres (Recommended)');
 });
 

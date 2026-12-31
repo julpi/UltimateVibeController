@@ -204,9 +204,6 @@ function questionFace(b, v) {
       }
       return frame(inner);
     }
-    case 'question.review':
-      return frame(choiceCap(false, v.reading ? '#fff' : '#22c55e', 4) + textAt(14, 34, cut(v.header, 13), 16, '#22c55e', 700) +
-        wrap(v.answer, 12, 4).map((l, i) => textAt(14, 64 + i * 20, l, 18, '#fff', 700)).join(''));
     default: return null;
   }
 }

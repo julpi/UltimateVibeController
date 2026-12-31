@@ -2,9 +2,9 @@
 //
 // While the session the keys drive waits on a question, Approve and Reject are Answer and Skip and
 // nothing else changes. Answer opens the page: the question on the first session key, a choice on
-// each of the others. One press answers a pick-one question; on a pick-many one presses tick, and
-// Answer's key sends. Several questions asked at once come one after the other, and then all their
-// answers on one page before they are sent.
+// each of the others. A press chooses (on a pick-many question it ticks), and nothing goes out until
+// Answer's key, now Send. Several questions asked at once come one after the other: the key says
+// Next until the last one, where Send sends them all, and the question's key goes back one.
 //
 // Like the assistant's page (assistant-page.js) it replaces whole bindings, so what a key shows and
 // what it does cannot differ. A binding also names the question it is for: a press that began on
@@ -79,12 +79,12 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
 
   const fresh = a => ({
     id: ++seq, q: 0, at: 0, page: 0, read: 0,
-    given: a.questions.map(() => ({ picks: new Set(), text: '' })),
+    given: a.questions.map(() => ({ picks: new Set(), text: '', draft: '' })), // draft: your last words, chosen or not
   });
   const several = () => ask.questions.length > 1;
-  const reviewing = () => st.q === ask.questions.length;
+  const last = () => st.q === ask.questions.length - 1;
   const question = () => ask.questions[st.q];
-  const many = () => !reviewing() && question().multiSelect;
+  const many = () => question().multiSelect;
   const count = g => g.picks.size + (g.text ? 1 : 0);
   const answerOf = i => {
     const { options, multiSelect } = ask.questions[i];
@@ -127,19 +127,12 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
     closeWindow();
     change(() => Object.assign(st, { q, page: 0, read: 0, at: now() }));
   }
-  // On to the next question without an answer; with none left, to the answers.
-  function advance() {
-    const left = ask.questions.map((_, i) => i).filter(i => !count(st.given[i]));
-    go(left.find(i => i > st.q) ?? left[0] ?? ask.questions.length);
-  }
-
   // ---------- what the controls do ----------
-  // The keys' contents in order: the choices and "Other", or on the last page the answers.
+  // The keys' contents in order: the choices, then "Other".
   function items() {
-    if (reviewing()) return ask.questions.map((_, n) => ({ face: 'question.review', single: 'question.edit', option: n }));
     const list = question().options.map((_, n) => ({ face: 'question.option', single: 'question.pick', option: n }));
     if (canType()) {
-      const clear = many() && st.given[st.q].text ? { long: 'question.clear' } : {};
+      const clear = st.given[st.q].text ? { long: 'question.clear' } : {};
       list.push({ face: 'question.other', single: 'question.other', ...clear });
     }
     return list;
@@ -161,7 +154,7 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
     if (open) {
       on.q = st.q;
       const p = paging();
-      if (id === p.card) return { face: 'question.card', single: 'question.close', ...on };
+      if (id === p.card) return { face: 'question.card', single: st.q ? 'question.back' : 'question.close', ...on };
       if (id === p.turn) return { face: 'question.page', single: 'question.page', ...on };
       const at = p.rest.indexOf(id);
       if (at !== -1) {
@@ -173,14 +166,14 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
     if (b.single === 'reject') return { face: 'question.skip', single: 'question.hold', long: 'question.skip', ...turns, ...on };
     if (b.single === 'approve') {
       if (!open) return { face: 'question.answer', single: 'question.open', ...turns, ...on };
-      return many() || reviewing() ? { face: 'question.send', single: 'question.send', ...turns, ...on } : { face: 'blank', single: 'none', ...turns };
+      return { face: 'question.send', single: 'question.send', ...turns, ...on };
     }
     const own = { ...b, ...turns, ...(open && id === 'knob' ? on : {}) };
     for (const g of C.GESTURES) {
       if (b[g] === 'approve') own[g] = open ? 'question.send' : 'question.open';
       else if (b[g] === 'reject') own[g] = 'question.skip';
       else if (open && Object.hasOwn(REMAP, b[g])) own[g] = REMAP[b[g]];
-      if (own[g] === 'question.other' && (reviewing() || !canType())) own[g] = 'none';
+      if (own[g] === 'question.other' && !canType()) own[g] = 'none';
       if (own[g] !== b[g] && /^question\./.test(own[g])) Object.assign(own, on);
     }
     if (own.single !== b.single) {
@@ -211,7 +204,6 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
       return why ? no(why) : yes();
     };
     const sendAll = () => send('allow', Object.fromEntries(ask.questions.map((q, i) => [q.question, answerOf(i)])));
-    const done = () => { if (!several()) return sendAll(); advance(); return yes(); };
     const turn = step => { const n = paging().pages; change(() => { st.page = (Math.min(st.page, n - 1) + step + n) % n; }); return yes(); };
     const read = step => {
       st.read = Math.max(0, Math.min(reading().length - 1, st.read + step));
@@ -230,37 +222,41 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
       case 'question.page-prev': return turn(-1);
       case 'question.read-next': return read(1);
       case 'question.read-prev': return read(-1);
-      case 'question.edit': if (soon()) return no('the answers only just came up'); go(k.option); return yes();
+      case 'question.back': go(st.q - 1); return yes();
       case 'question.pick':
         if (soon()) return no('the choices only just came up');
-        if (many()) { if (!given.picks.delete(k.option)) given.picks.add(k.option); return yes(); }
-        Object.assign(given, { picks: new Set([k.option]), text: '' });
-        return done();
-      case 'question.clear': change(() => { given.text = ''; }); return yes();
+        change(() => {
+          if (!many()) Object.assign(given, { picks: new Set([k.option]), text: '' });
+          else if (!given.picks.delete(k.option)) given.picks.add(k.option);
+        });
+        return yes();
+      case 'question.clear': change(() => { given.text = given.draft = ''; }); return yes();
       case 'question.other': {
         if (window) return no('the window is already open');
-        const mine = { q: st.q, close: () => {} };
+        const mine = { close: () => {} };
         window = mine;
         const { options } = question();
         mine.close = d.typeAnswer({
-          title: info.title || '', question: question().question, text: given.text,
+          title: info.title || '', question: question().question, text: given.text || given.draft,
           ticked: many() ? options.filter((_, n) => given.picks.has(n)).map(nameOf) : [],
         }, text => {
           if (window !== mine) return; // answered elsewhere, or you moved on
           window = null;
           const words = text === null ? null : String(text).trim();
-          if (words && !many()) {
-            Object.assign(given, { picks: new Set(), text: words });
-            done();
-          } else if (words !== null && many()) change(() => { given.text = words; });
+          if (words !== null) change(() => {
+            given.text = given.draft = words;
+            if (words && !many()) given.picks = new Set();
+          });
           d.repaintAll();
         }) || mine.close;
         return yes();
       }
       case 'question.send':
-        if (soon()) return no('the answers only just came up');
+        if (soon()) return no('the question only just came up');
         if (sending().inactive) return no('nothing to send yet');
-        return reviewing() ? sendAll() : done();
+        if (last()) return sendAll();
+        go(st.q + 1);
+        return yes();
       default: return no(`unknown action ${action}`);
     }
   }
@@ -269,16 +265,13 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
   // What the knob goes through: the question piece by piece, then each choice in full.
   function reading() {
     const cut = (text, option) => pieces(text).map((lines, i, all) => ({ lines, option, more: i < all.length - 1 }));
-    if (reviewing()) return [...cut('Send these answers?', null), ...ask.questions.flatMap((q, n) => cut(`${q.question} ${said(n)}`, n))];
     return [...cut(question().question, null), ...question().options.flatMap((o, n) => cut([nameOf(o), clean(o.description)].filter(Boolean).join(': '), n))];
   }
   const readAt = () => reading()[Math.min(st.read, reading().length - 1)];
-  // An answer in words, for the last page.
-  const said = i => [...ask.questions[i].options.filter((_, n) => st.given[i].picks.has(n)).map(nameOf), ...(st.given[i].text ? [`"${clean(st.given[i].text)}"`] : [])].join(', ');
   const sending = () => {
-    if (reviewing()) return { label: 'Send all', inactive: false };
-    const n = many() ? count(st.given[st.q]) : 0;
-    return { label: several() ? 'Next' : n ? `Send ${n}` : 'Send', inactive: !n || !!window };
+    const n = count(st.given[st.q]);
+    const label = !last() ? 'Next' : several() ? 'Send all' : many() && n ? `Send ${n}` : 'Send';
+    return { label, inactive: !ask.questions.every((_, i) => i > st.q || count(st.given[i])) || !!window };
   };
 
   // What a face of this page shows, for render.js.
@@ -288,8 +281,8 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
     switch (b.face) {
       case 'question.answer': return { title: info.title || '', text: clean(ask.questions[0].question), count: ask.questions.length };
       case 'question.card': return {
-        label: at.option === null ? clean(reviewing() ? 'Answers' : question().header) || 'Question' : `${reviewing() ? at.option + 1 : letter(at.option)} in full`,
-        count: several() && !reviewing() ? `${st.q + 1}/${ask.questions.length}` : '', lines: at.lines, more: at.more, title: info.title || '',
+        label: at.option === null ? clean(question().header) || 'Question' : `${letter(at.option)} in full`,
+        count: several() ? `${st.q + 1}/${ask.questions.length}` : '', lines: at.lines, more: at.more, title: info.title || '',
       };
       case 'question.option': {
         const o = question().options[b.option];
@@ -299,7 +292,6 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
         };
       }
       case 'question.other': return { many: many(), text: clean(st.given[st.q].text), waiting: !!window };
-      case 'question.review': return { header: clean(ask.questions[b.option].header) || `Question ${b.option + 1}`, answer: said(b.option), reading: at.option === b.option };
       case 'question.send': return sending();
       default: return null;
     }
@@ -308,8 +300,8 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
   function strip() {
     if (!open) return null;
     const { option } = readAt();
-    const of = (reviewing() ? ask.questions.length : question().options.length) + 1;
-    return { label: option === null ? 'Q' : reviewing() ? String(option + 1) : letter(option), at: option === null ? 0 : option + 1, of, other: canType() && !reviewing() };
+    const of = question().options.length + 1;
+    return { label: option === null ? 'Q' : letter(option), at: option === null ? 0 : option + 1, of, other: canType() };
   }
 
   return { update, bind, perform, close, show, strip, isOpen: () => open, page: () => (open ? Math.min(st.page, paging().pages - 1) : 0), pages: () => (open ? paging().pages : 1), perPage: () => (open ? paging().per : 1) };

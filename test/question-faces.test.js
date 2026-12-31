@@ -27,11 +27,10 @@ test('Other: empty, waiting on your Mac, and with your words', () => {
   assert.match(texts(face('other', { many: true, text: 'A smoke test', waiting: false })).join(' '), /A smoke/);
 });
 
-test('Send, Skip, the question itself and the answers before sending', () => {
+test('Send, Skip and the question itself', () => {
   assert.ok(texts(face('send', { label: 'Send 2', inactive: false })).includes('SEND 2'));
   assert.ok(texts(face('skip', null)).includes('SKIP'));
   assert.ok(texts(face('card', { label: 'B in full', count: '1/3', lines: ['one', 'two'], more: true, title: 'T' })).join().includes('B in full,1/3,one,two'));
-  assert.ok(texts(face('review', { header: 'Checks', answer: 'Lint, Types', reading: false })).includes('Checks'));
   assert.equal(R.questionFace({ face: 'slot' }, null), null);
 });
 
@@ -39,7 +38,7 @@ test('text from Claude cannot break a face', () => {
   const evil = '<b>&"\'';
   for (const svg of [face('answer', { title: evil, text: evil, count: 1 }), face('card', { label: evil, count: '', lines: [evil], more: false, title: evil }),
     face('option', { letter: 'A', many: true, on: false, star: true, label: evil, description: evil, reading: false }),
-    face('other', { many: false, text: evil, waiting: false }), face('review', { header: evil, answer: evil, reading: false })]) {
+    face('other', { many: false, text: evil, waiting: false })]) {
     assert.ok(!svg.includes('<b>'));
     assert.doesNotThrow(() => R.toPng(svg));
   }
