@@ -44,7 +44,7 @@ require('../src/device').Deck = Deck;
 require('../src/device').isPresent = () => true;
 require('../src/protocol').encodeImage = svg => svg;
 
-const { DECK_DIR } = require('../src/platform');
+const { DECK_DIR, LOCAL } = require('../src/platform');
 const STATE = path.join(DECK_DIR, 'state');
 fs.mkdirSync(STATE, { recursive: true });
 const write = (id, state, event = 'Stop') => fs.writeFileSync(path.join(STATE, `rc_${id}.json`), JSON.stringify({
@@ -156,5 +156,42 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   const n = got.b.length;
   await key(10); // Claude Desktop is open again: Ship is typed there, as before
   out.desktop = { typed: typed.length > 0, b: got.b.length - n };
+  // A question in a chat of the Claude app: on the keys while that chat is the one on screen.
+  const records = path.join(LOCAL, 'Claude', 'claude-code-sessions', 'account', 'org');
+  fs.mkdirSync(records, { recursive: true });
+  const chat = (id, lastFocusedAt) => fs.writeFileSync(path.join(records, `local_${id}.json`), JSON.stringify({
+    sessionId: `local_${id}`, cliSessionId: id, title: `Chat ${id}`, cwd: `/w/${id}`, createdAt: Date.now(), lastActivityAt: Date.now(), lastFocusedAt,
+  }));
+  const chatState = (id, st) => fs.writeFileSync(path.join(STATE, `local_${id}.json`), JSON.stringify({
+    agent: 'claude', key: `local_${id}`, hostSessionId: `local_${id}`, cliSessionId: id, cwd: `/w/${id}`, entrypoint: 'claude-desktop', state: st, at: Date.now(),
+  }));
+  chat('c', 2); chat('d', 1);
+  chatState('d', 'input');
+  const inApp = [];
+  connect({ type: 'permission', session: 'd', chat: 'local_d', tool: 'AskUserQuestion', summary: 'Which?', questions: [
+    { question: 'Which?', header: 'Which', multiSelect: false, options: [{ label: 'This', description: '' }, { label: 'That', description: '' }] }] }, m => inApp.push(m));
+  await sleep(1800);
+  const typedBefore = typed.length;
+  const chatKey = id => faces.find(f => f && f.includes(`>Chat ${id}<`)) || '';
+  out.app = { elsewhere: !has(8, '>Answer<') && !has(9, '>SKIP<'), says: chatKey('d').includes('>question<') };
+  chat('d', 3);
+  await sleep(1800);
+  out.app.answer = has(8, '>Answer<') && has(8, '>Chat d<') && has(9, '>SKIP<');
+  await key(8);
+  await wait();
+  await key(3); // That
+  out.app.page = has(2, '>This<') && has(3, '>That<') && has(8, '>SEND<');
+  chat('c', 4); // you go to another chat in the app, and come back
+  await sleep(1800);
+  out.app.left = !has(8, '>SEND<') && !has(3, '>That<') && !has(8, '>Answer<');
+  chat('d', 5);
+  await sleep(1800);
+  await key(8);
+  await wait();
+  await key(8);
+  await wait();
+  out.app.answered = inApp;
+  out.app.closed = has(8, '>APPROVE<');
+  out.app.typed = typed.length - typedBefore;
   process.stdout.write(`RESULT ${JSON.stringify(out)}\n`, () => process.exit(0));
 })();

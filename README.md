@@ -172,7 +172,8 @@ claude plugin marketplace add /path/to/UltimateVibeController --scope local
 claude plugin install deck-link@vibe-controller --scope local
 ```
 
-or leave out `--scope local` to have it in every folder. It does nothing in other kinds of session.
+or leave out `--scope local` to have it in every folder. In the Claude app's own sessions it passes on
+their questions with choices and nothing else (see below); in other kinds of session it does nothing.
 
 Every running `claude rc` session is on the deck, with or without the plugin, for as long as it
 runs. The plugin loads when a session starts, so one that was already running, or that runs in a
@@ -193,8 +194,11 @@ but its keys only flash an alert. Restart `claude rc` to drive it.
   only the Send that sends is green. A chip on the first key says where it
   leads: **Previous**, the question before, or **Sessions**, out of the questions, keeping your
   choices. **Other**, or Voice, opens a small window on the Mac to type or dictate your own answer
-  in. The knob reads the question and each choice in full. This needs version 0.2.0 of the plugin:
+  in. The knob reads the question and each choice in full. This needs version 0.2.1 of the plugin:
   `claude plugin update deck-link@vibe-controller --scope local`, then restart `claude rc`.
+- **Questions in the Claude app** work the same way, in every folder that has the plugin: **Answer**
+  and **Skip** come up while the chat that asks is the one open in the app. In another chat, its key
+  says "question" and nothing else changes. Nothing is typed into the app.
 - **Stop**, **Model**, **Effort** and **Ship** work as usual. **Plan** asks in words, because
   these sessions have no `/plan`. Model and effort changes last for that session, and wait for the
   running turn to end. **Voice** is not available, and **New** still opens a desktop session.
