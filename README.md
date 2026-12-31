@@ -168,11 +168,11 @@ Claude Code plugin in this repo, [`plugin/`](plugin): commands go straight to on
 Claude Desktop open or closed. Install it for one project folder:
 
 ```bash
-claude plugin marketplace add /path/to/UltimateVibeController --scope local
-claude plugin install deck-link@vibe-controller --scope local
+claude plugin marketplace add /path/to/UltimateVibeController --scope user
+claude plugin install deck-link@vibe-controller --scope user
 ```
 
-or leave out `--scope local` to have it in every folder. In the Claude app's own sessions it passes on
+for every folder, or with `--scope local` for the one you are in. In the Claude app's own sessions it passes on
 their questions with choices and nothing else (see below); in other kinds of session it does nothing.
 
 Every running `claude rc` session is on the deck, with or without the plugin, for as long as it
@@ -195,7 +195,8 @@ but its keys only flash an alert. Restart `claude rc` to drive it.
   leads: **Previous**, the question before, or **Sessions**, out of the questions, keeping your
   choices. **Other**, or Voice, opens a small window on the Mac to type or dictate your own answer
   in. The knob reads the question and each choice in full. This needs version 0.2.1 of the plugin:
-  `claude plugin update deck-link@vibe-controller --scope local`, then restart `claude rc`.
+  `claude plugin update deck-link@vibe-controller --scope user` (the scope you installed it with),
+  then restart `claude rc`.
 - **Questions in the Claude app** work the same way, in every folder that has the plugin: **Answer**
   and **Skip** come up while the chat that asks is the one open in the app. In another chat, its key
   says "question" and nothing else changes. Nothing is typed into the app.
