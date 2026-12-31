@@ -12,7 +12,7 @@ const ITALIAN = `import cp from 'node:child_process';
   const own = cp.execFileSync;
   cp.execFileSync = (cmd, args, ...more) => !String(cmd).endsWith('defaults') ? own(cmd, args, ...more) : args.at(-1) === 'AppleLocale' ? 'it_IT' : '( "it-IT" )';`;
 
-test('keys drive the chosen rc session', { skip: process.platform !== 'darwin' }, async () => {
+test('keys drive the chosen rc session', { skip: process.platform === 'win32' }, async () => {
   const home = fs.mkdtempSync('/tmp/rc-deck-'); // short, for the socket's path
   const stdout = await new Promise((ok, no) => execFile(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(ITALIAN)}`, path.join(__dirname, '../tools/sim-rc-deck.js')],
     { env: { ...process.env, HOME: home }, timeout: 40000 }, (e, o, err) => (e ? no(new Error(`${e.message}\n${o}\n${err}`)) : ok(o))));
@@ -32,6 +32,11 @@ test('keys drive the chosen rc session', { skip: process.platform !== 'darwin' }
   assert.equal(out.typedWhileAimed, 0);
   assert.deepEqual(out.desktop, { typed: true, b: 0 });
   assert.deepEqual(out.follow, ['b', 'app', 'b', 'app']);
+  // The white border: one key, the chat the keys act on.
+  assert.deepEqual(out.markStays.keys, [out.markStays.b]);
+  assert.deepEqual(out.markElsewhere, []); // a chat the pad does not list
+  assert.deepEqual(out.markOnC, { keys: [out.markOnC.c], c: out.markOnC.c });
+  assert.deepEqual(out.nothingOpen, { dim: [8, 9, 10, 14], marked: [] }); // Approve, Reject, Ship, Plan
   assert.equal(out.onScreen, true);
   assert.equal(out.justLeft, false);
   assert.deepEqual(out.afterLeavingB, { b: 0, app: 0 });
