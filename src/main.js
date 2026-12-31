@@ -977,6 +977,7 @@ const D = {
   effortStep: delta => effortStep(delta),
   effortPress: i => effortPress(i),
   fireworks: () => startFireworks(),
+  assistantWaiting: () => (assistantPage.isOpen() ? assistantPage.summary().waiting > 0 : undefined),
   assistantReady: () => assistantPage.summary().ready,
   assistantOpen: k => assistantPage.perform(D, OPEN_ASSISTANT, k),
   openUrl: url => openUrl(url),

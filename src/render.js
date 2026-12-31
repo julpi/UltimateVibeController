@@ -608,6 +608,12 @@ function assistantPageFace(b, view, tick) {
     case 'assistant.back': return commandFace('back', 'Back');
     case 'assistant.next': return commandFace('page', `${view.page() + 1} of ${view.pages()}`);
     case 'assistant.empty': return slotFace(null);
+    case 'assistant.chat': return commandFace('assistant', 'Chat');
+    case 'assistant.waiting': {
+      const { waiting, failed } = view.summary();
+      const n = waiting + failed;
+      return commandFace('next', n ? 'Needs you' : 'All clear', n ? { accent: waiting ? COLORS.input : COLORS.error, badge: String(n) } : {});
+    }
     default: return null;
   }
 }

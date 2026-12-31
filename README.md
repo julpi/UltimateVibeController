@@ -414,9 +414,11 @@ The deck picks up a saved change at once; no restart.
 - **`assistant.open`** on a key shows how your
   assistant's subthreads are doing: in Codex, your Dot's. Pressing it turns the
   session keys into their page: the same key is Back, each session key is one subthread, those
-  that need you first, and Page turns their pages. The other keys stay as they are and act on the
-  chat on screen, as always; Needs you and Project also close the page, since they are
-  about your sessions. A layout with no Page control turns the page with its last session key, and
+  that need you first, and Page turns their pages. The other keys keep
+  their place, but only the ones that mean something to an assistant work: New becomes Chat, which
+  opens the assistant's own chat, Needs you opens the subthread that has waited longest, and
+  Approve, Reject, Stop, Voice and the knob act on the chat on screen, as always. Ship, Plan, Model
+  and Project go dark. A layout with no Page control turns the page with its last session key, and
   one with fewer than three such keys, counting the assistant's own, uses the whole grid. It closes by itself when the deck changes app.
   **There is no real data behind it yet**: set `"assistantSample": true` next to `layout` to try it
   in Codex with made-up subthreads, marked SAMPLE. Without that, and in the other apps, the key

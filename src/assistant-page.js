@@ -1,9 +1,10 @@
 // The assistant page: a page over the session keys that lists the subthreads of an assistant the
 // app runs for you (Codex: your Dot). One key anywhere in the layout opens it (the
 // "assistant.open" action); that key is then Back, and every session key one subthread. The other
-// keys (New, Approve, Model...) stay as they are: they act on the chat in front, page or no page.
+// keys stay where they are if they mean something to an assistant (REMAP below).
 //
-// An app offers it by having `assistant: { name, threads(config) }` in its provider. threads()
+// An app offers it by having `assistant: { name, url, threads(config) }` in its provider. url opens
+// the chat with the assistant itself, if there is a link to it. threads()
 // returns null when there is no source, else a list of
 //   { id, title, state, since, url }
 // state: working, done, input (needs you) or error; since: ms; url: what a press opens, if any;
@@ -43,15 +44,25 @@ function arrange(threads) {
     .sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.since - a.since);
 }
 
-// What the controls beside the page do differently while it is open: the ones that turn the pages
-// of sessions turn this one, and nothing acts on a session the page hides.
-const REMAP = { 'page.toggle': 'assistant.next', 'page.prev': 'assistant.prev', [OPEN]: 'assistant.back', 'slot.jump': 'none', 'slot.hide': 'none' };
+// What the controls beside the page do differently while it is open. Page and Needs you are about
+// the subthreads, and New, of which an assistant has none, opens its chat. What only makes sense in
+// a coding session is off: Ship, Plan and Model type into the message box, so in the assistant's
+// chat they could send "push", "/plan" or a model's name as a message. The rest (Approve, Reject,
+// Stop, Voice, the knob) acts on the chat on screen, as always.
+const REMAP = {
+  'page.toggle': 'assistant.next', 'page.prev': 'assistant.prev', [OPEN]: 'assistant.back',
+  new: 'assistant.chat', next: 'assistant.waiting',
+  'slot.jump': 'none', 'slot.hide': 'none', 'project.next': 'none', 'project.all': 'none',
+  ship: 'none', plan: 'none', 'code-review': 'none', 'model.next': 'none', 'model.default': 'none',
+};
+const FACES = { 'assistant.chat': 'assistant.chat', 'assistant.waiting': 'assistant.waiting', none: 'blank' };
 
 // `changed()`: called when the page opens or closes.
 function createAssistantPage({ changed = () => {} } = {}) {
   let open = false;
   let page = 0;
   let name = '';
+  let url = null;
   let list = null; // null: no source
   let controls = {};   // the layout in force
   let opener = null;   // the control that opened the page
@@ -69,6 +80,7 @@ function createAssistantPage({ changed = () => {} } = {}) {
     area = areaOf(controls, opener);
     const threads = assistant ? assistant.threads(config) : null;
     name = assistant ? assistant.name : '';
+    url = (assistant && assistant.url) || null;
     list = Array.isArray(threads) ? arrange(threads) : null;
     if (!list || !reachable) close();
     page = Math.min(page, pages() - 1);
@@ -89,7 +101,9 @@ function createAssistantPage({ changed = () => {} } = {}) {
     const at = area.rest.indexOf(id);
     if (at === -1) {
       const own = { ...b };
-      for (const g of GESTURES) if (Object.hasOwn(REMAP, b[g])) own[g] = REMAP[b[g]];
+      for (const g of GESTURES) if (Object.hasOwn(REMAP, b[g])) own[g] = REMAP[b[g]] === 'assistant.chat' && !url ? 'none' : REMAP[b[g]];
+      // A key whose press changed shows what it does now, not its own picture or name.
+      if (own.single !== b.single && FACES[own.single]) { own.face = FACES[own.single]; delete own.image; delete own.icon; delete own.label; }
       return own;
     }
     if (id === area.turn && pages() > 1) return { face: 'assistant.next', single: 'assistant.next' };
@@ -112,8 +126,15 @@ function createAssistantPage({ changed = () => {} } = {}) {
       case 'assistant.back': close(); d.repaintAll(); return true;
       case 'assistant.next': turn(1); return true;
       case 'assistant.prev': turn(-1); return true;
-      // These are about the sessions the page hides, so the sessions come back.
-      case 'next': case 'project.next': case 'project.all': close(); return false;
+      case 'assistant.chat':
+        if (url) { d.openUrl(url); d.ok(k.index); } else d.alert(k.index);
+        return true;
+      // The subthread that has waited longest on you, else the one that failed first.
+      case 'assistant.waiting': {
+        const t = (list || []).filter(x => x.state === 'input').pop() || (list || []).filter(x => x.state === 'error').pop();
+        if (!t) d.ok(k.index); else if (t.url) { d.openUrl(t.url); d.ok(k.index); } else { d.log('assistant: this subthread has nothing to open'); d.alert(k.index); }
+        return true;
+      }
       case 'assistant.thread': {
         const t = (list || []).find(x => x.id === k.thread);
         if (t && t.url) { d.openUrl(t.url); d.ok(k.index); } else { d.log('assistant: this subthread has nothing to open'); d.alert(k.index); }

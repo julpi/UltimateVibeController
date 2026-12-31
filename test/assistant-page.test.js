@@ -16,7 +16,7 @@ function setup(threads, layout = LAYOUT) {
   const rec = n => (...a) => calls.push([n, ...a]);
   const d = { ok: rec('ok'), alert: rec('alert'), openUrl: rec('openUrl'), log: () => {}, repaintAll: () => {} };
   const v = createAssistantPage();
-  const set = (t, controls = layout.controls) => v.update(t === undefined ? null : { name: 'Dot', threads: () => t }, {}, controls);
+  const set = (t, controls = layout.controls) => v.update(t === undefined ? null : { name: 'Dot', url: 'app://dot', threads: () => t }, {}, controls);
   set(threads);
   const at = id => v.bind(id, layout.controls[id] || {});
   const press = id => { const b = at(id); return v.perform(d, b.single, { id, index: 0, thread: b.thread }); };
@@ -51,12 +51,56 @@ test('open: Back on key1, a subthread on each session key, and nothing reaches a
   assert.equal(v.isOpen(), false);
 });
 
-test('open: every key that is not a session key stays exactly as it was, but for Page', () => {
+test('open: what means something to an assistant stays, New and Needs you are about it, the rest is dark', () => {
   const { at, press } = setup(make(20));
   press('key1');
-  for (const c of C.ALL.filter(x => !/^key[1-6]$/.test(x.id) && x.id !== 'key15')) assert.deepEqual(at(c.id), LAYOUT.controls[c.id], c.id);
+  for (const id of ['key8', 'key9', 'round1', 'round2', 'knob', 'strip1', 'strip2', 'strip3']) assert.deepEqual(at(id), LAYOUT.controls[id], id);
+  assert.deepEqual(at('key7'), { face: 'assistant.chat', single: 'assistant.chat' });
+  assert.deepEqual(at('key11'), { face: 'assistant.waiting', single: 'assistant.waiting' });
   assert.deepEqual(at('key15'), { ...LAYOUT.controls.key15, single: 'assistant.next' });
-  assert.equal(at('key15').long, 'app.cycle');
+  for (const id of ['key10', 'key12', 'key13', 'key14']) {
+    const b = at(id);
+    assert.equal(b.face, 'blank', id);
+    for (const g of ['single', 'double', 'triple', 'long']) assert.ok(!b[g] || b[g] === 'none', id);
+  }
+});
+
+test('nothing that types into the message box is left on any control', () => {
+  const { v, press } = setup(make(2));
+  press('key1');
+  for (const a of ['ship', 'plan', 'code-review', 'model.next', 'model.default']) {
+    for (const g of ['single', 'double', 'triple', 'long']) assert.equal(v.bind('round1', { [g]: a })[g], 'none', a);
+  }
+});
+
+test('a key turned off or renamed drops its own picture and name', () => {
+  const { v, press } = setup(make(2));
+  press('key1');
+  assert.deepEqual(v.bind('key10', { face: 'ship', single: 'ship', image: 'a.png', label: 'Go' }), { face: 'blank', single: 'none' });
+  assert.deepEqual(v.bind('key8', { face: 'approve', single: 'approve', icon: 'a.png' }), { face: 'approve', single: 'approve', icon: 'a.png' });
+});
+
+test('Chat opens the assistant, and is off when the app has no link to it', () => {
+  const s = setup(make(2));
+  s.press('key1'); s.press('key7');
+  assert.deepEqual(s.calls, [['openUrl', 'app://dot'], ['ok', 0]]);
+  s.v.update({ name: 'Dot', threads: () => make(2) }, {}, LAYOUT.controls);
+  assert.equal(s.at('key7').single, 'none');
+  assert.equal(getProvider('codex').assistant.url, 'codex://dots');
+});
+
+test('Needs you: the longest wait first, then the oldest failure, then nothing to do', () => {
+  const t = (id, state, since) => ({ id, state, since, url: `x:${id}` });
+  for (const [list, want] of [
+    [[t('a', 'input', 5), t('b', 'input', 2), t('c', 'error', 1)], [['openUrl', 'x:b'], ['ok', 0]]],
+    [[t('a', 'error', 5), t('b', 'error', 2), t('c', 'working', 1)], [['openUrl', 'x:b'], ['ok', 0]]],
+    [[t('c', 'working', 1)], [['ok', 0]]],
+    [[{ id: 'a', state: 'input', since: 1 }], [['alert', 0]]],
+  ]) {
+    const { press, calls } = setup(list);
+    press('key1'); press('key11');
+    assert.deepEqual(calls, want);
+  }
 });
 
 // Every subthread can be reached, `first` of them on the first page, turning with `turn`.
@@ -123,10 +167,10 @@ test('another control that turns pages leaves every session key to the subthread
   assert.equal(shown().length, 5);
 });
 
-test('changes: only the session keys and Page do something else once it opens', () => {
+test('changes: which controls do something else once it opens', () => {
   const { v } = setup(make(3));
   const ids = C.PRESSABLE.filter(c => v.changes(c.id, LAYOUT.controls[c.id] || {})).map(c => c.id);
-  assert.deepEqual(ids, ['key1', 'key2', 'key3', 'key4', 'key5', 'key6', 'key15']);
+  assert.deepEqual(ids, ['key1', 'key2', 'key3', 'key4', 'key5', 'key6', 'key7', 'key10', 'key11', 'key12', 'key13', 'key14', 'key15']);
   setup(null).v.changes('key2', {});
 });
 
@@ -136,15 +180,6 @@ test('buttons without a screen turn this page and cannot touch the hidden sessio
   assert.deepEqual(v.bind('round1', { face: 'page', single: 'page.toggle', double: 'page.prev', long: 'slot.hide' }),
     { face: 'page', single: 'assistant.next', double: 'assistant.prev', long: 'none' });
   assert.equal(v.bind('round2', { single: 'stop', double: OPEN }).double, 'assistant.back');
-});
-
-test('Needs you and Project bring the sessions back, and still run', () => {
-  for (const a of ['next', 'project.next', 'project.all']) {
-    const { v, press } = setup(make(3));
-    press('key1');
-    assert.equal(v.perform({}, a, { index: 11 }), false, 'left to the action itself');
-    assert.equal(v.isOpen(), false);
-  }
 });
 
 test('it closes when the source goes, the app has none, or no control opens it any more', () => {

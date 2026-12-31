@@ -25,6 +25,8 @@ const typed = (label, description, face, cmd) => ({
 });
 
 const anyState = (d, state) => [...d.store().all.values()].some(s => s.state === state);
+// Something waits for an answer: a session, or a subthread while the assistant's page is open.
+const canAnswer = d => (d.assistantWaiting && d.assistantWaiting()) ?? anyState(d, 'input');
 
 // The session a slot key points at, on the page shown.
 // k.stride: the page offset when the press began, so a layout reload mid-press cannot shift it.
@@ -73,11 +75,11 @@ const ACTIONS = {
   },
   approve: {
     ...typed('Approve', 'Approve the open card.', 'approve', p => p.actions.approve()),
-    available: d => anyState(d, 'input'),
+    available: d => canAnswer(d),
   },
   reject: {
     ...typed('Reject', 'Deny the open card.', 'reject', p => p.actions.reject(false)),
-    available: d => anyState(d, 'input'),
+    available: d => canAnswer(d),
   },
   'composer.clear': typed('Clear', 'Clear the message box.', 'reject', p => p.actions.reject(true)),
   stop: {

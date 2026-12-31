@@ -429,7 +429,7 @@ module.exports = {
   newUrl: folder => (folder ? `codex://threads/new?path=${encodeURIComponent(cleanPath(folder))}` : 'codex://threads/new'),
   // Your Dot's subthreads. There is no supported way to read the real ones yet, so the page only
   // has made-up ones, and only when config.json "assistantSample" is on.
-  assistant: { name: 'Dot', threads: cfg => (cfg.assistantSample ? sampleThreads() : null) },
+  assistant: { name: 'Dot', url: 'codex://dots', threads: cfg => (cfg.assistantSample ? sampleThreads() : null) },
   actions: {
     jump: s => (s && s.hostId ? [{ op: 'open', url: `codex://threads/${encodeURIComponent(s.hostId)}` }] : null),
     newSession: folder => [{ op: 'open', url: folder ? `codex://threads/new?path=${encodeURIComponent(cleanPath(folder))}` : 'codex://threads/new' }],
