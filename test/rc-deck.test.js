@@ -36,9 +36,14 @@ test('keys drive the chosen rc session', { skip: process.platform === 'win32' },
   assert.equal(out.typedWhileAimed, 0);
   assert.deepEqual(out.desktop, { typed: true, b: 0 });
   assert.deepEqual(out.app, {
-    elsewhere: true, says: true, answer: true, page: true, left: true, answered: [{ behavior: 'allow', answers: { 'Which?': 'That' } }], closed: true, typed: 0, off: true, hungUp: true, onAgain: true, leaving: true, stayed: true,
+    elsewhere: true, says: true, answer: true, lit: true, page: true, left: true, answered: [{ behavior: 'allow', answers: { 'Which?': 'That' } }], closed: true, typed: 0, off: true, hungUp: true, onAgain: true, leaving: true, stayed: true,
   });
   assert.deepEqual(out.follow, ['b', 'app', 'b', 'app']);
+  // The white border: one key, the chat the keys act on.
+  assert.deepEqual(out.markStays.keys, [out.markStays.b]);
+  assert.deepEqual(out.markElsewhere, []); // a chat the pad does not list
+  assert.deepEqual(out.markOnC, { keys: [out.markOnC.c], c: out.markOnC.c });
+  assert.deepEqual(out.nothingOpen, { dim: [8, 9, 10, 14], marked: [] }); // Approve, Reject, Ship, Plan
   assert.equal(out.onScreen, true);
   assert.equal(out.justLeft, false);
   assert.deepEqual(out.afterLeavingB, { b: 0, app: 0 });

@@ -16,6 +16,7 @@
 //   link.js         the line to `claude rc` sessions (the deck-link plugin, plugin/)
 //   aim.js          which rc session the action keys drive
 //   open-chat.js    which chat the Claude app has on screen
+//   target.js       which session the keys act on
 //   store.js        builds the session list from a provider's snapshot (sticky slots, projects)
 //   render.js       draws each key face and rasterises it
 //   sendkeys.ps1    detects front app, focuses the target app, and sends keystrokes (sendkeys-mac.js on macOS)
@@ -43,6 +44,7 @@ const { createLink } = require('./link');
 const { createAim } = require('./aim');
 const { createQuestionPage } = require('./question-page');
 const { createAskText } = require('./ask-text');
+const { targetOf } = require('./target');
 const { createArrival } = require('./open-chat');
 const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
 const { createPushToTalk } = require('./push-to-talk');
@@ -485,6 +487,14 @@ const pageCount = () => Math.min(layout().pages, Math.max(2, pagesInUse()));
 // The session a slot face shows, on the page shown.
 const slotFor = b => (b.face === 'slot' ? active().slot(b.slot - 1 + page * slotsPerPage()) : null);
 
+// The session the keys act on, whose key gets the white border. Worked out once per redraw.
+let target = null;
+function updateTarget() {
+  // On the assistant's own page Approve and Reject answer its subthreads, not the chat on screen.
+  target = D.assistantWaiting() !== undefined ? null
+    : targetOf({ aimed: aimed(), store: active(), arriving: D.arriving(), closed: appClosed() });
+}
+
 // A key's face with its own picture, symbol or name on it, where the layout gives it one. A
 // picture that cannot be read leaves the face as it was.
 function faceFor(b) {
@@ -552,14 +562,15 @@ function liveFace(b) {
 // "Page 2 of 3": the pages holding sessions, and the one on screen even if it is empty.
 const pagesShown = () => Math.max(pagesInUse(), page ? page + 1 : 1);
 
-// Optional: keys that can do nothing right now are drawn under a black veil, so you can see at a
-// glance what will act. config.json "dimUnavailable" sets the veil's opacity (0.6 is a good
-// start); 0 or unset turns it off. Presses still go through: state can lag a moment, and hold
+// Keys that can do nothing right now are drawn under a black veil, so you can see at a glance what
+// will act. config.json "dimUnavailable" sets the veil's opacity; 0 turns it off. Most presses still
+// go through (actions.js says which do not): state can lag a moment, and hold
 // actions (Reject held clears the message box) work regardless. Decided on every redraw from the
 // session state the deck already keeps, so this adds no polling of its own.
+const DIM = 0.6;
 function dimLevel() {
-  const v = Number(loadConfig().dimUnavailable);
-  return Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : 0;
+  const v = Number(loadConfig().dimUnavailable ?? DIM);
+  return Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : DIM;
 }
 // Whether an action can do nothing right now (actions.js decides, from the session state).
 const unavailable = name => !!name && !A.available(D, name);
@@ -688,6 +699,7 @@ function drawStrip() {
 function draw() {
   if (!deck) return;
   drawStrip();
+  updateTarget();
   const now = Date.now();
   for (const k of C.KEYS) {
     const b = bind(k.id);
@@ -700,6 +712,7 @@ function draw() {
       svg = withHoldMark(svg, k.id, b.face, slot);
       svg = dimIfUnavailable(svg, b.single);
     }
+    if (target && slot && slot.key === target.key) svg = R.markTarget(svg);
     const f = flash.get(k.index);
     if (f) {
       if (f.until > now) svg = flashOverlay(svg, f.kind);
