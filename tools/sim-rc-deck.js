@@ -123,7 +123,7 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
     while (!there() && performance.now() - t < 2000) await sleep(2);
     return performance.now() - t;
   };
-  const opened = await timed(8, 700, () => faces[2].includes('ACCEPT EDITS'));
+  const opened = await timed(8, 720, () => faces[2].includes('ACCEPT EDITS'));
   out.allow = { page: faces[0].includes('rm made.txt') && faces[1].includes('>Allow once<') && faces[3].includes('WHOLE SESSION') && faces[7].includes('>APPROVE<') };
   await sleep(700);
   const closed = await timed(4, 30, () => !faces[2].includes('ACCEPT EDITS'));
@@ -134,7 +134,7 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   write('a', 'input', 'PermissionRequest');
   connect({ type: 'permission', session: 'a', tool: 'Bash', summary: 'rm it', choices: [] }, m => allowed.push(m));
   await sleep(1300);
-  await timed(9, 700, () => windows.length === 1);
+  await timed(9, 720, () => windows.length === 1);
   windows[0].stdout.end(JSON.stringify({ text: 'Use the Trash' }));
   await sleep(50);
   windows[0].emit('close', 0);
