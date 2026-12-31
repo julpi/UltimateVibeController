@@ -977,7 +977,11 @@ const D = {
   effortStep: delta => effortStep(delta),
   effortPress: i => effortPress(i),
   fireworks: () => startFireworks(),
-  assistantWaiting: () => (assistantPage.isOpen() ? assistantPage.summary().waiting > 0 : undefined),
+  // Made-up subthreads must not light Approve: it acts on the real chat on screen.
+  assistantWaiting: () => {
+    const s = assistantPage.summary();
+    return assistantPage.isOpen() && !s.sample ? s.waiting > 0 : undefined;
+  },
   assistantReady: () => assistantPage.summary().ready,
   assistantOpen: k => assistantPage.perform(D, OPEN_ASSISTANT, k),
   openUrl: url => openUrl(url),
