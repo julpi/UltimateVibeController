@@ -155,9 +155,9 @@ function placeAssistant(controls, setBy, problems) {
   for (const id of ids) {
     const { icon, label, ...b } = controls[id];
     let slot = b.slot;
-    // Without a number, or with one an earlier key shows, the assistant's key takes the first free
+    // Without a number, or with one an earlier key shows, such a key takes the first free
     // one: it must not be lost to a duplicate (dropDuplicates).
-    const taken = id === first && C.KEYS.some(k => k.index < C.BY_ID[id].index && controls[k.id].slot === slot && ['slot', 'assistant'].includes(controls[k.id].face));
+    const taken = C.KEYS.some(k => k.index < C.BY_ID[id].index && controls[k.id].slot === slot && ['slot', 'assistant'].includes(controls[k.id].face));
     if (!slot || taken) for (slot = 1; Object.values(controls).some(x => x.slot === slot);) slot++;
     controls[id] = { ...b, face: 'slot', slot, single: 'slot.jump', long: b.long || 'slot.hide', ...(id === first ? { assistant: true } : {}) };
     if (id !== first && rank(id) === top) problems.push(`${setBy.get(id)?.where || `layout.controls.${id}`}: the assistant is already on ${first}; ${id} is a session key`);

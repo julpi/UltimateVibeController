@@ -97,6 +97,13 @@ test('a slot number another key shows does not cost the assistant its key', () =
   assert.deepEqual(r.problems, []);
 });
 
+test('a further assistant key with the same slot number is still a session key', () => {
+  const r = layout({ key2: { single: OPEN, slot: 2 }, key3: { single: OPEN, slot: 2 } });
+  assert.equal(r.assistant, 'key2');
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map(n => r.controls[`key${n}`].slot), [1, 2, 3, 4, 5, 6]);
+  assert.equal(r.problems.length, 1);
+});
+
 test('Hide on a hold needs no slot number either', () => {
   const r = layout({ key1: { single: OPEN, long: 'slot.hide' } });
   assert.deepEqual(r.controls.key1, SESSION);
