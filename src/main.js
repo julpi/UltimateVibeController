@@ -264,10 +264,20 @@ function aimed() {
   return s ? link.current(s) : null;
 }
 const aimedAsk = () => { const s = aimed(); return (s && link.asksOf(s.cliSessionId)[0]) || null; };
-// The answer to a question of the session the keys drive: null once sent, or why it was not.
+// The question the keys can answer: of that session, or of the chat on screen in the Claude app.
+function questionHere() {
+  const s = aimed();
+  if (s) return { ask: aimedAsk(), title: s.title };
+  if (activeProviderId() !== 'claude' || activeHost() !== 'local') return {};
+  const { focused, all } = active();
+  const chat = focused && all.get(focused.id);
+  if (!chat || chat.onScreen === false) return {};
+  return { ask: link.questionIn(focused), title: chat.title };
+}
+// The answer to that question: null once sent, or why it was not.
 function answerQuestion(ask, behavior, answers) {
-  const why = link.asksOf(ask.session)[0] === ask ? link.answer(ask.session, behavior, aim.since(), answers) : 'the question is gone';
-  log(`link: question ${behavior === 'allow' ? 'answered' : 'skipped'} on rc_${ask.session}${why ? `: not sent, ${why}` : ''}`);
+  const why = link.asksOf(ask.session)[0] === ask ? link.answer(ask.session, behavior, Math.max(aim.since(), questionSince), answers) : 'the question is gone';
+  log(`link: question ${behavior === 'allow' ? 'answered' : 'skipped'} on ${ask.chat || `rc_${ask.session}`}${why ? `: not sent, ${why}` : ''}`);
   return why;
 }
 // The same for a permission request, with one of its other choices or a note (allow-page.js).
@@ -439,11 +449,14 @@ const allowPage = createAllowPage({
   changed: same => dropTaps(same),
 });
 const bind = id => allowPage.bind(id);
+let questionShown = null;
+let questionSince = 0; // when the keys turned to it
 function updateQuestion() {
-  const ask = aimedAsk();
-  const info = { title: (aimed() || {}).title };
-  questionPage.update(ask, info);
-  allowPage.update(ask, info);
+  const { ask = null, title } = questionHere();
+  if (ask !== questionShown) { questionShown = ask; questionSince = Date.now(); }
+  questionPage.update(ask, { title });
+  // Permission requests only come from `claude rc` sessions: the app answers its own chats'.
+  allowPage.update(aimedAsk(), { title });
 }
 // The window for "Other", and for a note. It comes to the front, and closing it brings the app from before back: that
 // is not you going to that app (see watchFrontmost).
@@ -514,7 +527,7 @@ function liveFace(b) {
       if (!st.online) return R.offlineFace(host);
       const s = slotFor(b);
       const on = aimed();
-      if (!s || !s.linked) return R.slotFace(s, tick);
+      if (!s || !s.linked) return R.slotFace(s && { ...s, questions: ((link.questionIn({ id: s.hostId, cliSessionId: s.cliSessionId }) || {}).questions || []).length }, tick);
       return R.slotFace({ ...s, aimed: !!on && s.key === on.key, connected: link.connected(s.cliSessionId), questions: ((link.asksOf(s.cliSessionId)[0] || {}).questions || []).length }, tick);
     }
     case 'model': return R.modelFace(shownModel(), picksHeld(prov) ? heldLabel(prov) : !!modelPick, prov);

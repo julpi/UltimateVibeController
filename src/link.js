@@ -12,7 +12,7 @@ const SETTLE_MS = 500;
 function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
   const file = path.join(dir, 'link.sock');
   const sessions = new Map(); // session id -> its command connection
-  const asks = [];            // waiting requests, oldest first: { session, tool, summary, questions, choices, at, sock }
+  const asks = [];            // waiting requests, oldest first: { session, chat, tool, summary, questions, choices, at, sock }
   const waiting = new Map();  // command id -> callback(ok, message)
   const models = new Map();   // session id -> the model it last said it uses
   // session id -> { level, was }: effort set from here. Claude Code only tells its hooks the effort,
@@ -60,9 +60,14 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
       log(`link: session ${m.session} connected`);
     } else if (m.type === 'permission' && m.session) {
       const questions = Array.isArray(m.questions) && m.questions.length ? m.questions : null; // a question with choices
-      sock.ask = { session: m.session, tool: String(m.tool || 'tool'), summary: String(m.summary || ''), questions, choices: Array.isArray(m.choices) ? m.choices : null, at: now(), sock };
+      // `chat`: from a session of the Claude app, its id there ('' when the hook was not told it); else null.
+      const chat = typeof m.chat === 'string' ? m.chat : null;
+      sock.ask = { session: m.session, chat, tool: String(m.tool || 'tool'), summary: String(m.summary || ''), questions, choices: Array.isArray(m.choices) ? m.choices : null, at: now(), sock };
       asks.push(sock.ask);
       log(`link: ${m.session} asks to use ${sock.ask.tool}`);
+    } else if (m.type === 'settled' && m.session) {
+      for (const a of asksOf(m.session)) if (a.chat !== null) a.sock.destroy();
+      return;
     } else if (m.type === 'ack') {
       const cb = waiting.get(m.id);
       waiting.delete(m.id);
@@ -145,6 +150,9 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
   }
 
   const asksOf = session => asks.filter(a => a.session === session);
+  // The question that waits in a chat of the Claude app, if any.
+  const questionIn = ({ id, cliSessionId }) => asks.find(a => a.chat !== null && a.questions
+    && ((id && a.chat === id) || (cliSessionId && a.session === cliSessionId))) || null;
 
   // Answers the request the keys show for this session (its oldest). `shownSince`: when the keys
   // turned to this session. `answers`: for a question, its text -> the chosen label, a list of
@@ -166,7 +174,7 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
   }
 
   return {
-    start, stop, send, answer, asksOf, file,
+    start, stop, send, answer, asksOf, questionIn, file,
     status: session => (states.get(session) || {}).status || '',
     connected: session => sessions.has(session),
     ids: () => [...sessions.keys()],

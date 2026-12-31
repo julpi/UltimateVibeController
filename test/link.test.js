@@ -189,6 +189,55 @@ test('no deck, a plan to review, or a session that is not Remote Control\'s: the
   assert.deepEqual(fs.readdirSync(path.join(up, 'state')), ['rc_a.json']);
 });
 
+// ---------- the Claude app's own sessions ----------
+const APP = { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', CLAUDE_CODE_HOST_SESSION_ID: 'local_1' };
+
+test('a question in the Claude app reaches the deck with the chat it belongs to, and is answered the same way', async () => {
+  const { dir, link, clock } = await deck();
+  const done = hook(dir, 'permission', question('a'), APP);
+  const ask = await until(() => link.asksOf('a')[0]);
+  assert.equal(ask.chat, 'local_1');
+  assert.equal(link.questionIn({ id: 'local_1', cliSessionId: '' }), ask);
+  assert.equal(link.questionIn({ id: 'local_2', cliSessionId: 'a' }), ask); // its id was not passed on: Claude Code's own will do
+  assert.equal(link.questionIn({ id: 'local_2', cliSessionId: '' }), null);
+  clock.t += SETTLE_MS;
+  assert.equal(link.answer('a', 'allow', 0, { 'Which checks should run?': ['Lint'] }), null);
+  assert.deepEqual(JSON.parse(await done).hookSpecificOutput.decision.updatedInput.answers, { 'Which checks should run?': ['Lint'] });
+  assert.equal(fs.existsSync(path.join(dir, 'state')), false); // the status hook keeps that session's state
+});
+
+test('from the Claude app only questions come: its permission requests, commands and other sessions stay out', async () => {
+  const { dir, link } = await deck();
+  assert.equal(await hook(dir, 'permission', request('a'), APP), '');
+  assert.equal(await hook(dir, 'permission', request('a', { tool_name: 'ExitPlanMode' }), APP), '');
+  assert.equal(await hook(dir, 'permission', question('a'), { CLAUDE_CODE_ENTRYPOINT: 'cli' }), '');
+  assert.equal(await hook(dir, 'bridge', {}, APP), '');
+  assert.equal(link.asksOf('a').length + link.ids().length, 0);
+  // A question of a `claude rc` session is not one of the app's.
+  const rc = hook(dir, 'permission', question('b'));
+  await until(() => link.asksOf('b').length);
+  assert.equal(link.questionIn({ id: '', cliSessionId: 'b' }), null);
+  link.asksOf('b')[0].sock.destroy();
+  await rc;
+});
+
+test('a question answered in the Claude app leaves the deck, also when its hook was left waiting', async () => {
+  const { dir, link } = await deck();
+  const event = (name, extra) => hook(dir, 'event', { hook_event_name: name, session_id: 'a', ...extra }, APP);
+  for (const over of [['PostToolUse', { tool_name: 'AskUserQuestion' }], ['Stop', {}], ['UserPromptSubmit', { prompt: 'x' }]]) {
+    const done = hook(dir, 'permission', question('a'), APP);
+    await until(() => link.asksOf('a').length);
+    await event('PostToolUse', { tool_name: 'Read' }); // another tool of the same turn, or a subagent's end, says nothing
+    await event('Stop', { agent_id: 'x' });
+    await new Promise(r => setTimeout(r, 50));
+    assert.equal(link.asksOf('a').length, 1);
+    await event(...over);
+    assert.equal(await done, '', over[0]);
+    assert.equal(link.asksOf('a').length, 0);
+  }
+  assert.equal(fs.existsSync(path.join(dir, 'state')), false);
+});
+
 test('a command goes to one session and reports back; the model it says it uses is shown', async () => {
   const { link } = await deck();
   const a = session(link, 'a');

@@ -25,9 +25,17 @@ const mode = process.argv[2];
 export const linked = env => env.DECK_LINK === '1'
   || (env.CLAUDE_CODE_ENVIRONMENT_KIND === 'bridge' && env.CLAUDE_CODE_ENTRYPOINT !== 'claude-desktop');
 
+// The Claude app's own sessions: only their questions with choices come to the deck. The rest of them
+// is driven through the app, and their state is kept by hooks/claude-deck-hook.mjs.
+export const inApp = env => env.CLAUDE_CODE_ENTRYPOINT === 'claude-desktop';
+const ASK = 'AskUserQuestion';
+// Whether an event means that a question of its session is over, wherever it was answered.
+const settles = ev => !ev.agent_id && (ev.tool_name ? ev.tool_name === ASK && ev.hook_event_name !== 'PreToolUse'
+  : ['Stop', 'StopFailure', 'UserPromptSubmit', 'SessionEnd'].includes(ev.hook_event_name));
+
 // These wait for more than a yes or no. A question's choices go to the deck (questionsOf); a plan
 // to review only shows as waiting there, and its answer is left to the app.
-const WAITING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
+const WAITING_TOOLS = new Set([ASK, 'ExitPlanMode']);
 
 export function stateFor(ev) {
   switch (ev.hook_event_name) {
@@ -137,14 +145,15 @@ function lines(sock, onLine) {
 }
 
 // Waits for the deck's word on one request. No deck, or a deck that goes away: no decision.
-function askDeck(ev, questions) {
+// `chat`: the app's id of the chat, for a session of the Claude app.
+function askDeck(ev, questions, chat) {
   const choices = questions ? [] : choicesOf(ev);
   const sock = net.connect(SOCKET);
   sock.on('error', () => process.exit(0));
   sock.on('close', () => process.exit(0));
   sock.on('connect', () => sock.write(JSON.stringify({
     type: 'permission', session: ev.session_id, tool: ev.tool_name || 'tool', summary: questions ? questions[0].question : summary(ev),
-    ...(questions ? { questions } : { choices: choices.map(({ updates, ...c }) => c) }),
+    ...(questions ? { questions } : { choices: choices.map(({ updates, ...c }) => c) }), ...(chat !== undefined && { chat }),
   }) + '\n'));
   lines(sock, m => {
     if (m.behavior !== 'allow' && m.behavior !== 'deny') return;
@@ -180,8 +189,18 @@ function tell(body) {
   sock.on('connect', () => sock.end(JSON.stringify(body) + '\n', () => process.exit(0)));
 }
 
+function app(ev) {
+  if (!ev.session_id) return;
+  if (mode === 'event' && settles(ev)) return tell({ type: 'settled', session: ev.session_id });
+  const questions = mode === 'permission' && ev.tool_name === ASK ? questionsOf(ev) : null;
+  if (questions) askDeck(ev, questions, process.env.CLAUDE_CODE_HOST_SESSION_ID || '');
+}
+
 function main() {
-  if (!linked(process.env)) return;
+  if (!linked(process.env)) {
+    if (inApp(process.env) && (mode === 'event' || mode === 'permission')) app(JSON.parse(readStdin() || '{}'));
+    return;
+  }
   if (mode === 'bridge') return bridge(process.argv[3]);
   const input = JSON.parse(readStdin() || '{}');
   if (mode === 'tell') return tell(input);
@@ -189,7 +208,7 @@ function main() {
   const next = stateFor(input);
   if (next) writeState(input, next);
   if (mode !== 'permission') return;
-  const questions = input.tool_name === 'AskUserQuestion' ? questionsOf(input) : null;
+  const questions = input.tool_name === ASK ? questionsOf(input) : null;
   if (questions || !WAITING_TOOLS.has(input.tool_name)) askDeck(input, questions);
 }
 // Imported by the tests, run by the hooks.
