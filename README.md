@@ -449,9 +449,10 @@ The deck picks up a saved change at once; no restart.
   works as always. The Project key peeks from here too: the sessions stay, New and Needs you follow
   the place it is on, and the project is one more place, after the one you came from. Held, it
   leaves to all. With `"environmentPeek": false` it leaves the project instead of peeking.
-  `"groupProjects": false`, next to `layout`, gives every session its own key again. Which project a
-  session belongs to is read from files of the Claude app that it does not document: when that
-  fails, the session is an ordinary key. Projects without a coordinator chat, sessions of
+  `"groupProjects": false`, next to `layout`, gives every session its own key again, and so does a
+  layout with fewer than three session keys. A session set on a round button or the knob does nothing
+  while you are inside. Which project a session belongs to is read from files of the Claude app that
+  it does not document: when that fails, the session is an ordinary key. Projects without a coordinator chat, sessions of
   `claude rc`, and threads that run only in the cloud are not grouped.
 - **`null`** for a control leaves it dark and doing nothing.
 - **Mistakes never stop the deck**: a control with an unknown action or face, or a missing slot

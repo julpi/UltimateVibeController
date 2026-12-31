@@ -6,35 +6,20 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const RUN = `
-const { sent, texts, press, wait, keys, front } = require(process.argv[1]);
-(async () => {
-  await wait(700);
-  const out = {};
-  const see = name => { out[name] = [1, 2, 3, 4, 5, 6, 7, 11, 12, 15].map(n => texts(n - 1)); };
-  see('all');
-  await press(1); see('inside');
-  await press(7); out.chat = sent.splice(0);
-  await press(2); out.jump = sent.splice(0);
-  await press(12); see('peek');
-  await press(1); see('back');
-  await press(12, 900); await press(1); see('again');
-  front('Codex', '/Applications/Codex.app'); await wait(300);
-  front('Claude', '/Applications/Claude.app'); await wait(500); see('returned');
-  console.log(JSON.stringify(out));
-  process.exit(0);
-})();
-`;
+const PAD = path.join(__dirname, '..', 'tools', 'fake-pad.js');
+const skip = process.platform !== 'darwin' && 'the fake home needs macOS paths';
 
-test('the real deck: project key, inside, Chat, jump, peek, Back, app switch', { skip: process.platform !== 'darwin' && 'the fake home needs macOS paths' }, () => {
+// Runs `script` against a deck with these sessions: [id, minutes ago, in the project?, category].
+function run(sessions, layout, script, ready = 'Garden') {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'deck-main-')));
   try {
     const support = path.join(home, 'Library', 'Application Support');
     const records = path.join(support, 'Claude', 'claude-code-sessions', 'a', 'o');
     const transcripts = path.join(home, '.claude', 'projects', '-w-app');
     for (const d of [records, transcripts, path.join(support, 'ClaudeDeck')]) fs.mkdirSync(d, { recursive: true });
-    fs.writeFileSync(path.join(support, 'ClaudeDeck', 'config.json'), JSON.stringify({ menubar: false }));
-    const put = (id, ago, thread, category) => {
+    const config = path.join(support, 'ClaudeDeck', 'config.json');
+    fs.writeFileSync(config, JSON.stringify({ menubar: false, layout }));
+    for (const [id, ago, thread, category] of sessions) {
       const at = Date.now() - ago * 60e3;
       fs.writeFileSync(path.join(records, `local_${id}.json`), JSON.stringify({
         sessionId: `local_${id}`, cliSessionId: id, title: id, cwd: '/w/app', createdAt: at, lastActivityAt: at, completedTurns: 1,
@@ -43,31 +28,111 @@ test('the real deck: project key, inside, Chat, jump, peek, Back, app switch', {
       const f = path.join(transcripts, `${id}.jsonl`);
       fs.writeFileSync(f, `${JSON.stringify({ type: 'attachment', attachment: { type: 'prompt_snapshot', systemPrompt: ['Project: "Garden" (id: `chan_G`)'] } })}\n`);
       fs.utimesSync(f, at / 1000, at / 1000);
-    };
-    put('ga', 1, true, 'needs_input');
-    put('gb', 2, true, 'completed');
-    put('loose', 3, false, 'completed');
-    const out = JSON.parse(execFileSync(process.execPath, ['-e', RUN, path.join(__dirname, '..', 'tools', 'fake-pad.js')], {
+    }
+    const code = `
+      const { sent, texts, press, wait, keys, strips, front, until } = require(process.argv[1]);
+      const fs = require('node:fs');
+      const CONFIG = ${JSON.stringify(config)};
+      const out = {};
+      const see = name => { out[name] = Object.fromEntries(keys.map((_, i) => [i + 1, texts(i)])); };
+      (async () => { await until(() => /${ready}/.test(keys[0])); ${script}
+        process.stdout.write(JSON.stringify(out), () => process.exit(0)); })().catch(e => { console.error(e); process.exit(1); });`;
+    return JSON.parse(execFileSync(process.execPath, ['-e', code, PAD], {
       env: { ...process.env, HOME: home, DECK_TEST_HOME: home }, encoding: 'utf8', timeout: 30000,
     }));
-
-    assert.equal(out.all[0], '1|Garden|2 sessions|needs you');
-    assert.match(out.all[1], /loose/);
-    assert.match(out.all[8], /ALL/);
-    assert.equal(out.inside[0], 'BACK');
-    assert.match(out.inside[1], /ga/);
-    assert.match(out.inside[2], /gb/);
-    assert.equal(out.inside[3], '');
-    assert.equal(out.inside[6], 'CHAT');
-    assert.match(out.inside[8], /Garden\|INSIDE/);
-    assert.deepEqual(out.chat.map(c => c.url), ['claude://claude.ai/code/project/chan_G']);
-    assert.deepEqual(out.jump.map(c => c.url), ['claude://code/continue?session=local_ga']);
-    assert.equal(out.peek[0], 'BACK');
-    assert.match(out.peek[1], /ga/);
-    assert.equal(out.peek[6], 'NEW');
-    assert.match(out.peek[8], /app/);
-    assert.equal(out.back[0], '1|Garden|2 sessions|needs you');
-    assert.equal(out.again[0], 'BACK');
-    assert.equal(out.returned[0], '1|Garden|2 sessions|needs you');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
+}
+const FEW = [['ga', 1, true, 'needs_input'], ['gb', 2, true, 'completed'], ['loose', 3, false, 'completed']];
+const MANY = [['ga', 1, true, 'needs_input'], ...[2, 3, 4, 5, 6, 7].map(n => [`g${n}`, n, true, 'completed']), ['loose', 8, false, 'failed']];
+const GROUP = '1|Garden|2 sessions|needs you';
+
+test('the real deck: project key, inside, Chat, jump, peek, Back', { skip }, () => {
+  const out = run(FEW, undefined, `
+    see('all');
+    await press(1); see('inside');
+    await press(7); out.chat = sent.splice(0);
+    await press(2); out.jump = sent.splice(0);
+    await press(12); see('peek');
+    await press(1); see('back');`);
+  assert.equal(out.all[1], GROUP);
+  assert.match(out.all[2], /loose/);
+  assert.match(out.all[12], /ALL/);
+  assert.equal(out.inside[1], 'BACK');
+  assert.match(out.inside[2], /ga/);
+  assert.match(out.inside[3], /gb/);
+  assert.equal(out.inside[4], '');
+  assert.equal(out.inside[7], 'CHAT');
+  assert.match(out.inside[12], /Garden\|INSIDE/);
+  assert.deepEqual(out.chat.map(c => c.url), ['claude://claude.ai/code/project/chan_G']);
+  assert.deepEqual(out.jump.map(c => c.url), ['claude://code/continue?session=local_ga']);
+  assert.equal(out.peek[1], 'BACK');
+  assert.match(out.peek[2], /ga/);
+  assert.equal(out.peek[7], 'NEW');
+  assert.match(out.peek[12], /app/);
+  assert.equal(out.back[1], GROUP);
+});
+
+test('the real deck: the Page key and the strip are about the project while inside', { skip }, () => {
+  const strip = { strip1: { face: 'sessions' }, strip2: { face: 'page' }, strip3: { face: 'project' } };
+  const out = run(MANY, { version: 1, controls: strip }, `
+    const strip = name => { out[name] = [strips[0].split('r="11"').length - 1, ...[1, 2].map(i => texts(i, strips))]; };
+    strip('stripAll'); out.mark = keys.slice(0, 2).map(k => k.includes(MARK));
+    await press(1); see('inside'); strip('stripInside');
+    await press(15); see('second'); strip('stripSecond');
+    await press(12); strip('stripPeek');`.replace('MARK', JSON.stringify('x="126" y="59.5"')));
+  assert.match(out.inside[15], /1\u20135\|PAGE 1\/2/);
+  assert.match(out.second[15], /6\u201310\|PAGE 2\/2/);
+  assert.match(out.inside[12], /\+1 ELSEWHERE/);
+  assert.deepEqual(out.mark, [false, true]); // a hold on the project key does nothing
+  assert.equal(out.stripAll[0], 2);
+  assert.match(out.stripAll[2], /ALL/i);
+  assert.deepEqual(out.stripInside, [7, 'PAGE|1/2', 'PROJECT|Garden']);
+  assert.equal(out.stripSecond[1], 'PAGE|2/2');
+  assert.equal(out.stripPeek[0], 7);
+  assert.match(out.stripPeek[2], /app/);
+});
+
+test('the real deck: with no key that turns the page, the last session key does', { skip }, () => {
+  const out = run(MANY, { version: 1, controls: { key15: { face: 'fireworks', single: 'fireworks' } } }, `
+    await press(1); see('inside');
+    await press(6); see('second');`);
+  assert.match(out.inside[6], /1 OF 2/);
+  assert.match(out.second[6], /2 OF 2/);
+});
+
+test('the real deck: another app or another layout never shows a mix, not even for one drawing', { skip }, () => {
+  const out = run(FEW, undefined, `
+    await press(1);
+    fs.writeFileSync(CONFIG, JSON.stringify({ menubar: false, layout: { version: 1, controls: { key2: { face: 'approve', single: 'approve' }, key7: { face: 'stop', single: 'stop' } } } }));
+    await until(() => texts(6) === 'STOP'); see('layout');
+    front('Codex', '/Applications/Codex.app');
+    await until(() => /CODEX/.test(texts(14))); see('codex');
+    front('Claude', '/Applications/Claude.app');
+    await until(() => /Garden/.test(keys[0])); see('returned');`);
+  assert.equal(out.layout[1], 'BACK');
+  assert.equal(out.layout[2], 'APPROVE');
+  assert.notEqual(out.codex[1], 'BACK');
+  assert.equal(out.returned[1], GROUP);
+});
+
+test('the real deck: a tap still waiting for a second one is dropped when the project opens', { skip }, () => {
+  const out = run(FEW, { version: 1, controls: { key2: { face: 'slot', slot: 2, single: 'slot.jump', double: 'stop' } } }, `
+    press(2); await wait(60); await press(1); await wait(600); see('inside'); out.sent = sent.splice(0);`);
+  assert.equal(out.inside[1], 'BACK');
+  assert.deepEqual(out.sent, []);
+});
+
+test('the real deck: sessions beyond the last page are not counted on the strip while inside', { skip }, () => {
+  const loose = Array.from({ length: 14 }, (_, i) => [`l${i}`, i + 10, false, 'completed']);
+  const out = run([...FEW, ...loose], { version: 1, pages: 2, controls: { strip1: { face: 'sessions' } } }, `
+    out.all = texts(0, strips); await press(1); out.inside = texts(0, strips);`);
+  assert.match(out.all, /\+\d/);
+  assert.equal(out.inside, '');
+});
+
+test('the real deck: with two session keys every session keeps its own', { skip }, () => {
+  const off = { face: 'fireworks', single: 'fireworks' };
+  const out = run(FEW, { version: 1, controls: { key3: off, key4: off, key5: off, key6: off } }, "see('all');", 'ga');
+  assert.match(out.all[1], /ga/);
+  assert.match(out.all[2], /gb/);
 });

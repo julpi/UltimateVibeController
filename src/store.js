@@ -169,6 +169,7 @@ class Store {
     this.projects = [];        // [{ root, name, lastActivity }] most recent first; root = newest folder
     this.overflow = 0;
     this.focused = null;
+    this.canGroup = null; // () -> whether the layout has the keys to go inside a project (set by the deck)
     this.reach = null; // () -> the slot indexes keys can show (set by the deck); null: every slot
     this.online = true;
     this.clockSkew = 0;
@@ -280,7 +281,8 @@ class Store {
     const sessions = new Map([...all].filter(([, s]) => !this.project || sameProject(s.root, this.project)));
     this.sessions = sessions;
 
-    const items = this.cfg.groupProjects === false ? sessions : itemsOf(sessions, groupsOf(all));
+    const grouped = this.cfg.groupProjects !== false && (!this.canGroup || this.canGroup());
+    const items = grouped ? itemsOf(sessions, groupsOf(all)) : sessions;
     this.items = items;
 
     // Sticky slots: a session keeps its key until it leaves; new ones take the first free slot.

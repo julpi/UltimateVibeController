@@ -5,12 +5,17 @@
 // project's own chat, for as long as the Project key is on the project itself.
 //
 // While peeking, the project is one more stop of the Project key, after the one it was opened from.
-const { areaOf } = require('./assistant-page');
+const { areaOf, sessionKeys } = require('./assistant-page');
 
 const FIRST = { input: 0, error: 1, working: 2 };
 const GESTURES = ['single', 'double', 'triple', 'long', 'left', 'right'];
 const REMAP = { 'page.toggle': 'focus.next', 'page.prev': 'focus.prev' };
 const PLACED = { new: 'focus.chat' };
+// Sessions by position, on controls the project does not take: they are not on screen now.
+const SLOTTED = { 'slot.jump': 'none', 'slot.hide': 'none' };
+
+// Whether a layout has the session keys for it: Back, and two to list sessions on and turn pages.
+const canGroup = controls => sessionKeys(controls).length > 2;
 
 // `changed()`: called when what the keys do is about to change, or has.
 function createProjectPage({ changed = () => {} } = {}) {
@@ -24,6 +29,7 @@ function createProjectPage({ changed = () => {} } = {}) {
   let order = [];       // session key or null, in key order; each keeps its place
   let controls = {};
   let area = areaOf(controls);
+  let skew = 0;         // the store's clock, for how long a session has been waiting
   const orders = new Map(); // project id -> its order when last left
 
   const perPage = () => (area.turn && order.length > area.rest.length ? area.rest.length - 1 : area.rest.length);
@@ -52,7 +58,8 @@ function createProjectPage({ changed = () => {} } = {}) {
     area = areaOf(controls, opener);
     if (!isOpen()) return;
     sessions = membersOf(st, id);
-    if (!sessions.size || st.cfg.groupProjects === false) { close(); return; }
+    skew = st.clockSkew;
+    if (!sessions.size || st.cfg.groupProjects === false || !canGroup(controls)) { close(); return; }
     arrange();
     page = Math.min(page, pages() - 1);
   }
@@ -95,7 +102,7 @@ function createProjectPage({ changed = () => {} } = {}) {
     const at = area.rest.indexOf(cid);
     if (at === -1) {
       const own = { ...b };
-      const map = away ? REMAP : { ...REMAP, ...PLACED };
+      const map = { ...REMAP, ...SLOTTED, ...(away ? {} : PLACED) };
       for (const g of GESTURES) if (Object.hasOwn(map, b[g])) own[g] = map[b[g]];
       // Its own picture or name would say New.
       if (own.single === 'focus.chat') { own.face = 'assistant.chat'; delete own.image; delete own.icon; delete own.label; }
@@ -132,8 +139,13 @@ function createProjectPage({ changed = () => {} } = {}) {
 
   // The project's sessions that need you, longest wait first.
   const needs = () => [...sessions.values()].filter(s => s.state === 'input' || s.state === 'error').sort((a, b) => a.since - b.since);
-  const session = key => sessions.get(key) || null;
-  return { update, open, close, peek, bind, changes, perform, needs, session, isOpen, isPlace, name: () => name, page: () => page, pages, perPage };
+  const session = key => {
+    const s = sessions.get(key);
+    return s ? { ...s, since: s.since + skew } : null;
+  };
+  // For the strip: the state on each of its keys over all pages, null for a gap.
+  const states = () => order.map(k => (k ? sessions.get(k).state : null));
+  return { update, open, close, peek, bind, changes, perform, needs, session, states, isOpen, isPlace, name: () => name, page: () => page, pages, perPage };
 }
 
-module.exports = { createProjectPage };
+module.exports = { createProjectPage, canGroup };

@@ -21,12 +21,18 @@ const OPEN = 'assistant.open';
 const ORDER = { input: 0, error: 1, working: 2, done: 3 };
 const GESTURES = ['single', 'double', 'triple', 'long', 'left', 'right'];
 
+// The keys sessions are shown on, and the assistant's own.
+const sessionKeys = controls => C.KEYS.filter(k => {
+  const b = controls[k.id] || {};
+  return b.face === 'slot' || b.single === OPEN || /^slot\./.test(b.single || '');
+});
+
 // The keys the page takes, in a layout: `back`, the `rest` in key order, and `turn`, the one of
 // them that turns the page when one page is not enough (null when another control still does).
 // `opener`: the control that opened the page, which is Back if it is one of these keys.
 function areaOf(controls, opener = null) {
   const has = (k, test) => test(controls[k.id] || {});
-  let keys = C.KEYS.filter(k => has(k, b => b.face === 'slot' || b.single === OPEN || /^slot\./.test(b.single || '')));
+  let keys = sessionKeys(controls);
   // Too few to list anything on: the whole grid, but for the key that goes on to the next project.
   if (keys.length < 3) keys = C.KEYS.filter(k => !has(k, b => GESTURES.some(g => b[g] === 'project.next')));
   const back = (keys.find(k => k.id === opener) || keys.find(k => has(k, b => b.single === OPEN)) || keys[0]).id;
@@ -187,4 +193,4 @@ function sampleThreads(now = Date.now()) {
   ].map(([state, title, ago], i) => ({ id: `sample-${i + 1}`, state, title, since: now - ago * min, sample: true }));
 }
 
-module.exports = { createAssistantPage, areaOf, offered, sampleThreads, OPEN };
+module.exports = { sessionKeys, createAssistantPage, areaOf, offered, sampleThreads, OPEN };

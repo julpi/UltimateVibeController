@@ -33,7 +33,7 @@ const { writeEditorFiles } = require('./editor-files');
 const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
 const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
-const { createProjectPage } = require('./project-page');
+const { createProjectPage, canGroup } = require('./project-page');
 const { createPushToTalk } = require('./push-to-talk');
 
 let protocol = null;
@@ -166,6 +166,7 @@ function getStore(pid, host) {
     }, pid);
   }
   st.reach = () => Layout.reachWith(Layout.forApp(layoutWatch.current(), pid), !!assistantOf(pid, host));
+  st.canGroup = () => canGroup(Layout.forApp(layoutWatch.current(), pid).controls);
   stores.set(key, st);
   return st;
 }
@@ -389,11 +390,7 @@ function pagesInUse() {
 const pageCount = () => Math.min(layout().pages, Math.max(2, pagesInUse()));
 // The session a slot face shows, on the page shown.
 // Inside a project the key names its session instead of a position.
-const slotFor = b => (b.face !== 'slot' ? null : 'thread' in b ? shownInside(b.thread) : active().slot(b.slot - 1 + page * slotsPerPage()));
-function shownInside(key) {
-  const s = projectPage.session(key);
-  return s && { ...s, since: s.since + active().clockSkew };
-}
+const slotFor = b => (b.face !== 'slot' ? null : 'thread' in b ? projectPage.session(b.thread) : active().slot(b.slot - 1 + page * slotsPerPage()));
 
 // What the keys with a fixed face are called.
 const FACE_NAMES = { new: 'New', approve: 'Approve', reject: 'Reject', ship: 'Ship', plan: 'Plan', voice: 'Voice', stop: 'Stop' };
@@ -513,10 +510,10 @@ function stripData() {
     project: assistantPage.isPlace() ? assistantPage.summary().name : projectPage.isPlace() ? projectPage.name() : st.projectName(),
     page: over ? over.page() : page,
     pages: over ? over.pages() : pagesShown(),
-    overflow: st.overflow,
+    overflow: projectPage.isOpen() ? 0 : st.overflow,
     pageOverflow: over ? 0 : st.overflow,
     // The sessions on the keys, in key order over all pages, up to the last one.
-    sessions: st.slots.slice(0, Math.max(slotsPerPage(), pagesInUse() * slotsPerPage())).map((_, i) => (st.slot(i) || {}).state || null),
+    sessions: projectPage.isOpen() ? projectPage.states() : st.slots.slice(0, Math.max(slotsPerPage(), pagesInUse() * slotsPerPage())).map((_, i) => (st.slot(i) || {}).state || null),
   };
 }
 
@@ -1029,7 +1026,7 @@ const D = {
   assistantClose: () => assistantPage.close(),
   assistantNeeds: () => assistantPage.needs(),
   assistantReady: () => assistantPage.summary().ready,
-  assistantOpen: k => { projectPage.close(); assistantPage.perform(D, OPEN_ASSISTANT, k); },
+  assistantOpen: k => assistantPage.perform(D, OPEN_ASSISTANT, k),
   projectPage,
   openUrl: url => openUrl(url),
 };
