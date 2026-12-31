@@ -549,10 +549,11 @@ function cached(key, make) {
 
 function render(svg) {
   if (!Resvg) throw new Error('@resvg/resvg-js is not installed, so key faces cannot be drawn');
-  return new Resvg(svg, {
-    fitTo: { mode: 'width', value: S },
-    font: { fontFiles: FONT_FILES, loadSystemFonts: FONT_FILES.length === 0, defaultFontFamily: FONT_FAMILY },
-  }).render();
+  // Reading the fonts takes longer than drawing a face, so a face without text does without them.
+  const font = svg.includes('<text')
+    ? { fontFiles: FONT_FILES, loadSystemFonts: FONT_FILES.length === 0, defaultFontFamily: FONT_FAMILY }
+    : { loadSystemFonts: false };
+  return new Resvg(svg, { fitTo: { mode: 'width', value: S }, font }).render();
 }
 
 // Raw RGBA pixels, for device code that has to rotate, mirror or swap channels before sending.

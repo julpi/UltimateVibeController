@@ -68,10 +68,20 @@ test('the pieces make up the whole glass, strip and gaps included', () => {
 test('at the hit the faces are still there, whole, behind the cracks', () => {
   const s = make();
   s.step(1000);
-  const face = plain('#123456');
-  const out = Array.from({ length: COLS * ROWS }, (_, i) => s.apply(face, Math.floor(i / COLS), i % COLS));
-  for (const o of out) assert.ok(o.startsWith(face.replace(/<\/svg>$/, '')));
-  assert.ok(out.some(o => o !== face));
+  const out = Array.from({ length: COLS * ROWS }, (_, i) => s.apply(plain('#ff0000'), Math.floor(i / COLS), i % COLS));
+  for (const o of out) assert.ok(lit(o) > 0.5);
+  assert.ok(out.some(o => lit(o, 1) > 0), 'the cracks and the flash are white, so they show on green');
+});
+
+test('a face is drawn once, and again only when it changes before the glass breaks', () => {
+  const s = make();
+  const text = word => R.frame(`<text x="10" y="80" fill="#fff">${word}</text>`);
+  s.step(1000);
+  const first = s.apply(text('Ship'), 0, 0);
+  assert.ok(!first.includes('<text'), 'no text to lay out again in every frame');
+  s.step(1000 + FRAME);
+  assert.notEqual(s.apply(text('Stop'), 0, 0), first);
+  assert.equal(s.faces.get('key:0:0').svg, text('Stop'));
 });
 
 test('a piece falls faster and faster, and those near the hit go first', () => {

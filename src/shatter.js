@@ -149,10 +149,8 @@ class Shatter {
       // resvg aborts the process on a clipped group that lies outside the picture, so only pieces
       // that really show on this screen are drawn.
       if (!this._over(moved, box)) return;
-      const pictures = [...this.faces.values()].filter(f => this._over(p.points, f)).map(f => {
-        f.uri ??= R.toDataUrl(f.svg);
-        return `<image x="${n1(f.x)}" y="${n1(f.y)}" width="${f.size}" height="${f.size}" href="${f.uri}"/>`;
-      }).join('');
+      const pictures = [...this.faces.values()].filter(f => this._over(p.points, f)).map(f =>
+        `<image x="${n1(f.x)}" y="${n1(f.y)}" width="${f.size}" height="${f.size}" href="${f.uri}"/>`).join('');
       const edge = list(this._local(moved, box));
       out.push(`<polygon points="${edge}" fill="#050607"/>`);
       if (pictures) {
@@ -176,11 +174,11 @@ class Shatter {
 
   _draw(svg, id, x, y, size) {
     let box = this.faces.get(id);
-    if (!box) this.faces.set(id, box = { x, y, size, svg });
-    if (this.t < HOLD) {
-      box.svg = svg;
-      return svg.replace(/<\/svg>$/, () => `${this._cracks(box)}</svg>`);
-    }
+    if (!box) this.faces.set(id, box = { x, y, size });
+    const whole = this.t < HOLD;
+    // Each face becomes a picture once, at the hit: laying out its text in every frame is slow.
+    if (!box.uri || (whole && box.svg !== svg)) Object.assign(box, { svg, uri: R.toDataUrl(svg) });
+    if (whole) return R.frame(`<image width="${U}" height="${U}" href="${box.uri}"/>${this._cracks(box)}`);
     return R.frame(this._broken(box));
   }
 
