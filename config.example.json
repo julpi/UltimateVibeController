@@ -1,6 +1,9 @@
 {
   "$comment": "Every setting at its default (macOS values for the shortcuts). Copy the ones you want to change into config.json, next to this file. What each one does: README, Tuning.",
 
+  "language": "system",
+  "region": "system",
+
   "brightness": 60,
   "keyPx": 96,
   "stripPx": 80,

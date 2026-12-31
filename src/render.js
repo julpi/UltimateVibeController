@@ -11,6 +11,7 @@ try { jpeg = require('jpeg-js'); } catch { jpeg = null; }
 const U = 144;
 let S = 144;
 const { FONT_FILES, FONT_FAMILY } = require('./platform');
+const { t } = require('./locale');
 
 const COLORS = {
   idle: '#c7c9d1',
@@ -22,7 +23,22 @@ const COLORS = {
   empty: '#2a2c31',
 };
 
-const LABELS = { idle: 'idle', working: 'working', done: 'done', input: 'needs you', error: 'error', seen: 'seen' };
+// The states a session slot names; idle and seen show the project instead.
+const stateName = state => t(`state.${state}`);
+// What the keys with a fixed face are called.
+const NAMED = ['new', 'approve', 'reject', 'ship', 'plan', 'voice', 'stop'];
+const faceName = face => (NAMED.includes(face) ? t(`key.${face}`) : '');
+// The size a text is drawn at: `size`, or less where a language's word is too long for the screen.
+// `room`: the width it may take. The letter widths are those of a bold Helvetica, a little generous.
+const EM = [[/[MWm]/g, 0.92], [/[ijlI .,:'’/]/g, 0.3], [/[A-Z]/g, 0.72], [/[frt]/g, 0.39], [/./gu, 0.61]];
+function fit(text, size, spacing = 0, room = U - 12) {
+  let rest = String(text);
+  const n = [...rest].length;
+  let em = 0;
+  for (const [re, w] of EM) { em += (rest.match(re) || []).length * w; rest = rest.replace(re, ''); }
+  return Math.min(size, Math.floor((room - n * spacing) / Math.max(em, 0.1)));
+}
+const upper = key => t(key).toUpperCase();
 
 // 24x24 stroke icons in the Codex Micro line style.
 const ICONS = {
@@ -130,6 +146,11 @@ function commandFace(name, label, opts = {}) {
   return frame(inner);
 }
 
+// The bell: how many wait on you. `failed`: red instead of amber.
+function nextFace(n, failed) {
+  return commandFace('next', n ? t('key.needsYou') : t('key.allClear'), n ? { accent: failed ? COLORS.error : COLORS.input, badge: String(n) } : {});
+}
+
 // Approve and Reject while a `claude rc` session waits on a permission: which session, which tool
 // and what it wants to do, since that session is on no screen here.
 function askFace(name, { title, tool, text, more = 0 }) {
@@ -225,11 +246,11 @@ function glyph(state, cx, cy, r, tick) {
 
 function ago(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return 'now';
+  if (s < 60) return t('ago.now');
   const m = Math.round(s / 60);
-  if (m < 60) return `${m}m`;
+  if (m < 60) return t('ago.minutes', { n: m });
   const h = Math.round(m / 60);
-  return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
+  return h < 48 ? t('ago.hours', { n: h }) : t('ago.days', { n: Math.round(h / 24) });
 }
 
 // Roughly how wide a bold text is, in font sizes.
@@ -290,7 +311,7 @@ function slotFace(slot, tick) {
       `<text x="69" y="35" text-anchor="middle" font-size="14" font-weight="700" fill="${slot.aimed ? '#0d0e10' : '#d5d7de'}">RC</text>`;
   }
   if (slot.aimed) inner += `<rect x="8" y="8" width="${U - 16}" height="${U - 16}" rx="12" fill="none" stroke="#ffffff" stroke-width="3"/>`;
-  const foot = st === 'idle' || st === 'seen' ? slot.project : LABELS[st];
+  const foot = st === 'idle' || st === 'seen' ? slot.project : stateName(st);
   inner += `<text x="14" y="${U - 12}" font-size="16" font-weight="600" fill="${st === 'idle' || st === 'seen' ? '#6f7380' : c}">${esc(String(foot || '').slice(0, 16))}</text>`;
   if (slot.index !== undefined) {
     inner += `<text x="${U - 14}" y="${U - 12}" text-anchor="end" font-size="16" font-weight="600" fill="#b9bcc5">${slot.index + 1}</text>`;
@@ -338,13 +359,13 @@ function effortBars(list, level, pending, scale, { baseline, w, gap }) {
 
 function effortFace(level, pending, tick, efforts = EFFORTS, scale = EFFORT_SCALE) {
   const list = Array.isArray(efforts) && efforts.length ? efforts : EFFORTS;
-  let inner = `<text x="72" y="30" text-anchor="middle" font-size="15" font-weight="600" fill="#8a8e99" letter-spacing="2">REASONING</text>`;
+  let inner = `<text x="72" y="30" text-anchor="middle" font-size="${fit(t('effort.reasoning'), 15, 2)}" font-weight="600" fill="#8a8e99" letter-spacing="2">${t('effort.reasoning')}</text>`;
   inner += `<text x="72" y="76" text-anchor="middle" font-size="${String(level || '').length > 5 ? 30 : 34}" font-weight="700" fill="${effortColor(level, list, scale)}">${esc(level || '?')}</text>`;
   inner += effortBars(list, level, pending, scale, { baseline: 112, w: list.length > 5 ? 12 : 14, gap: 6 });
   if (pending) {
-    inner += `<text x="72" y="134" text-anchor="middle" font-size="14" font-weight="600" fill="${COLORS.input}" opacity="${tick % 2 ? 1 : 0.45}">NOT SET YET</text>`;
+    inner += `<text x="72" y="134" text-anchor="middle" font-size="14" font-weight="600" fill="${COLORS.input}" opacity="${tick % 2 ? 1 : 0.45}">${t('effort.pending')}</text>`;
   } else {
-    inner += `<text x="72" y="134" text-anchor="middle" font-size="14" font-weight="600" fill="#5d6068">TURN KNOB</text>`;
+    inner += `<text x="72" y="134" text-anchor="middle" font-size="14" font-weight="600" fill="#5d6068">${t('effort.hint')}</text>`;
   }
   return frame(inner);
 }
@@ -373,11 +394,11 @@ function pageFace(page, pages, overflow, source, perPage = 6) {
     inner += `<text x="${tx}" y="21" text-anchor="middle" font-size="${psize}" font-weight="700" fill="#fff" letter-spacing="${ptag.length > 8 ? 0.6 : 1.2}">${esc(ptag)}</text>`;
     inner += icon(remote ? 'remote' : 'page', 54, 32, 36, '#1c1d21', 1.8);
     inner += `<text x="72" y="90" text-anchor="middle" font-size="22" font-weight="700" fill="#1c1d21">${range}</text>`;
-    inner += `<text x="72" y="109" text-anchor="middle" font-size="13" font-weight="600" fill="#5d6068">${pages > 1 ? `PAGE ${page + 1}/${pages}` : 'SLOTS'}${overflow ? ` +${overflow}` : ''}</text>`;
+    inner += `<text x="72" y="109" text-anchor="middle" font-size="13" font-weight="600" fill="#5d6068">${pages > 1 ? t('page.position', { page: page + 1, pages }) : t('page.slots')}${overflow ? ` +${overflow}` : ''}</text>`;
   } else {
     inner += icon(remote ? 'remote' : 'page', 50, 10, 44, '#1c1d21', 1.8);
     inner += `<text x="72" y="84" text-anchor="middle" font-size="22" font-weight="700" fill="#1c1d21">${range}</text>`;
-    inner += `<text x="72" y="105" text-anchor="middle" font-size="14" font-weight="600" fill="#5d6068">${pages > 1 ? `PAGE ${page + 1}/${pages}` : 'SLOTS'}${overflow ? ` +${overflow}` : ''}</text>`;
+    inner += `<text x="72" y="105" text-anchor="middle" font-size="14" font-weight="600" fill="#5d6068">${pages > 1 ? t('page.position', { page: page + 1, pages }) : t('page.slots')}${overflow ? ` +${overflow}` : ''}</text>`;
   }
   if (source) {
     const tag = String(source.label || '').toUpperCase().slice(0, 12);
@@ -389,19 +410,19 @@ function pageFace(page, pages, overflow, source, perPage = 6) {
 }
 
 // Project filter key. name '' = all projects.
-function projectFace(name, index, total, needsHere, needsElsewhere, caption = `PROJECT ${index + 1}/${total}`) {
+function projectFace(name, index, total, needsHere, needsElsewhere, caption = t('project.position', { n: index + 1, total })) {
   const all = !name;
   let inner = icon('folder', 46, 10, 52, '#1c1d21', 1.8);
-  const label = all ? 'ALL' : name;
+  const label = all ? t('project.all') : name;
   const size = label.length > 11 ? 16 : label.length > 8 ? 19 : 23;
   inner += `<text x="72" y="90" text-anchor="middle" font-size="${size}" font-weight="700" fill="#1c1d21">${esc(label.slice(0, 15))}</text>`;
-  inner += `<text x="72" y="114" text-anchor="middle" font-size="14" font-weight="600" fill="#5d6068" letter-spacing="1">${all ? 'PROJECTS' : caption}</text>`;
+  inner += `<text x="72" y="114" text-anchor="middle" font-size="14" font-weight="600" fill="#5d6068" letter-spacing="1">${all ? t('project.plural') : caption}</text>`;
   if (needsHere) {
     inner += `<circle cx="118" cy="26" r="17" fill="${COLORS.input}"/><text x="118" y="33" text-anchor="middle" font-size="19" font-weight="700" fill="#111">${needsHere}</text>`;
   }
   if (needsElsewhere && !all) {
     inner += `<rect x="12" y="122" width="120" height="17" rx="8.5" fill="${COLORS.input}" opacity="0.9"/>` +
-      `<text x="72" y="135" text-anchor="middle" font-size="12" font-weight="700" fill="#111">+${needsElsewhere} ELSEWHERE</text>`;
+      `<text x="72" y="135" text-anchor="middle" font-size="12" font-weight="700" fill="#111">${t('project.elsewhere', { n: needsElsewhere })}</text>`;
   }
   return keycap(inner, all ? '#e9eaee' : '#eef7ea');
 }
@@ -431,7 +452,7 @@ function modelFace(model, pending, provider = null) {
   const fam = famFn(model);
   const name = lblFn(model);
   const c = (typeof tints === 'function' ? tints(model, list) : tints[fam]) || (provider && provider.accent) || '#8a8e99';
-  let inner = `<text x="72" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#8a8e99" letter-spacing="2">MODEL</text>`;
+  let inner = `<text x="72" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#8a8e99" letter-spacing="2">${t('model.title')}</text>`;
   inner += icon('model', 54, 36, 36, c, 1.8);
   const size = name.length > 9 ? 22 : name.length > 6 ? 26 : 31;
   inner += `<text x="72" y="104" text-anchor="middle" font-size="${size}" font-weight="700" fill="#fff">${esc(name)}</text>`;
@@ -447,8 +468,8 @@ function modelFace(model, pending, provider = null) {
     }
   }
   inner += pending
-    ? `<text x="72" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="${COLORS.input}">${pending === 'next' ? 'NEXT SESSION' : pending === 'saved' ? 'SAVED' : 'SENDING…'}</text>`
-    : `<text x="72" y="140" text-anchor="middle" font-size="13" font-weight="600" fill="#5d6068">${pickerOnly ? 'TAP TO PICK' : 'TAP TO CHANGE'}</text>`;
+    ? `<text x="72" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="${COLORS.input}">${pending === 'next' ? t('model.next') : pending === 'saved' ? t('model.saved') : t('model.sending')}</text>`
+    : `<text x="72" y="140" text-anchor="middle" font-size="13" font-weight="600" fill="#5d6068">${pickerOnly ? t('model.pick') : t('model.change')}</text>`;
   return frame(inner);
 }
 
@@ -461,19 +482,19 @@ function stripFace(action, data = {}) {
     const list = Array.isArray(data.efforts) && data.efforts.length ? data.efforts : EFFORTS;
     const level = data.level || 'high';
     let inner = bar;
-    inner += `<text x="72" y="38" text-anchor="middle" font-size="19" font-weight="600" fill="#8a8e99" letter-spacing="1">EFFORT</text>`;
+    inner += `<text x="72" y="38" text-anchor="middle" font-size="19" font-weight="600" fill="#8a8e99" letter-spacing="1">${t('effort.title')}</text>`;
     inner += `<text x="72" y="86" text-anchor="middle" font-size="${level.length > 5 ? 32 : 38}" font-weight="700" fill="${effortColor(level, list, data.effortColors)}">${esc(level)}</text>`;
     const many = list.length > 5;
     inner += effortBars(list, level, data.pending, data.effortColors, { baseline: 128, w: many ? 14 : 16, gap: many ? 4 : 6 });
     return frame(inner);
   }
-  // Voice goes red and says LISTENING while dictation is running, so the state is visible
+  // Voice goes red and says so while dictation is running, so the state is visible
   // rather than something you have to remember.
   const live = action === 'voice' && data.listening;
   // While Voice is opening a closed app, before dictation can start.
   const opening = action === 'voice' && !live && data.opening;
   const tint = live ? '#ef4444' : opening ? COLORS.input : ({ voice: '#38bdf8', stop: '#ef4444' }[action] || '#c7c9d1');
-  const label = live ? 'LISTENING' : opening ? 'OPENING' : ({ voice: 'VOICE', stop: 'STOP' }[action] || '');
+  const label = live ? t('voice.listening') : opening ? t('voice.opening') : faceName(action).toUpperCase();
   let inner = bar;
   if (live) inner += `<rect width="144" height="144" fill="${tint}" opacity="${data.tick % 2 ? 0.22 : 0.1}"/>`;
   inner += icon(action, 36, 18, 72, tint, 2.1);
@@ -496,13 +517,13 @@ const levelsOf = d => (Array.isArray(d.efforts) && d.efforts.length ? d.efforts 
 function readout(face, d) {
   const accent = d.providerAccent || '#c7c9d1';
   switch (face) {
-    case 'effort': return { caption: 'EFFORT', value: d.level || '?', color: effortColor(d.level, levelsOf(d), d.effortColors) };
-    case 'voice': return { caption: 'VOICE', value: d.listening ? 'LISTENING' : d.opening ? 'OPENING' : 'ready', color: d.listening ? COLORS.error : d.opening ? COLORS.input : '#38bdf8' };
-    case 'stop': return { caption: 'STOP', value: d.working ? `${d.working} working` : 'idle', color: COLORS.error };
-    case 'model': return { caption: 'MODEL', value: d.model || '?', color: d.modelPending ? COLORS.input : accent };
-    case 'next': return { caption: 'NEEDS YOU', value: d.waiting ? String(d.waiting) : 'none', color: d.waiting ? (d.waitingError ? COLORS.error : COLORS.input) : '#8a8e99', detail: d.waitingTitle };
-    case 'project': return { caption: 'PROJECT', value: d.project || 'all', color: accent };
-    case 'page': return { caption: 'PAGE', value: `${(d.page || 0) + 1}/${d.pages || 1}`, color: accent, detail: (d.pageOverflow ?? d.overflow) ? `${d.pageOverflow ?? d.overflow} more` : '' };
+    case 'effort': return { caption: t('effort.title'), value: d.level || '?', color: effortColor(d.level, levelsOf(d), d.effortColors) };
+    case 'voice': return { caption: upper('key.voice'), value: d.listening ? t('voice.listening') : d.opening ? t('voice.opening') : t('widget.voiceReady'), color: d.listening ? COLORS.error : d.opening ? COLORS.input : '#38bdf8' };
+    case 'stop': return { caption: upper('key.stop'), value: d.working ? t('widget.working', { n: d.working }) : t('widget.idle'), color: COLORS.error };
+    case 'model': return { caption: t('model.title'), value: d.model || '?', color: d.modelPending ? COLORS.input : accent };
+    case 'next': return { caption: upper('key.needsYou'), value: d.waiting ? String(d.waiting) : t('widget.noneWaiting'), color: d.waiting ? (d.waitingError ? COLORS.error : COLORS.input) : '#8a8e99', detail: d.waitingTitle };
+    case 'project': return { caption: t('project.title'), value: d.project || t('widget.allProjects'), color: accent };
+    case 'page': return { caption: t('page.title'), value: `${(d.page || 0) + 1}/${d.pages || 1}`, color: accent, detail: (d.pageOverflow ?? d.overflow) ? t('widget.more', { n: d.pageOverflow ?? d.overflow }) : '' };
     default: return { caption: '', value: '', color: accent };
   }
 }
@@ -513,7 +534,7 @@ const captionText = (x, y, text, color = '#8a8e99') => `<text x="${x}" y="${y}" 
 function valueText(x, y, text, color = '#fff') {
   const lines = wrap(text, 9, 2);
   const longest = Math.max(1, ...lines.map(l => l.length));
-  const size = Math.min(44, Math.floor(214 / longest));
+  const size = Math.min(44, Math.floor(214 / longest), ...lines.map(l => fit(l, 44, 0, U - 4)));
   const top = y - ((lines.length - 1) * (size + 2)) / 2;
   return lines.map((l, i) => `<text x="${x}" y="${top + i * (size + 2)}" text-anchor="middle" font-size="${size}" font-weight="700" fill="${color}">${esc(l)}</text>`).join('');
 }
@@ -576,7 +597,7 @@ function stripWidget(face, data = {}, span = 1) {
 
 function offlineFace(label) {
   return frame(`<rect x="10" y="10" width="${U - 20}" height="${U - 20}" rx="18" fill="none" stroke="${COLORS.error}" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="7 7"/>` +
-    `<text x="72" y="68" text-anchor="middle" font-size="17" font-weight="700" fill="${COLORS.error}">OFFLINE</text>` +
+    `<text x="72" y="68" text-anchor="middle" font-size="17" font-weight="700" fill="${COLORS.error}">${t('offline')}</text>` +
     `<text x="72" y="92" text-anchor="middle" font-size="14" font-weight="600" fill="#8a8e99">${esc(String(label || '').slice(0, 14))}</text>`);
 }
 
@@ -647,10 +668,10 @@ function assistantFace(s) {
   if (s.waiting + s.failed) {
     inner += `<circle cx="114" cy="34" r="20" fill="${c}"/><text x="114" y="42" text-anchor="middle" font-size="${s.waiting + s.failed > 9 ? 19 : 23}" font-weight="700" fill="#111">${s.waiting + s.failed > 99 ? '99+' : s.waiting + s.failed}</text>`;
   }
-  inner += `<text x="14" y="88" font-size="${(s.name || '').length > 7 ? 20 : 28}" font-weight="700" fill="${s.ready ? '#fff' : '#6f7380'}">${esc((s.name || 'Assistant').slice(0, 11))}</text>`;
-  const status = !s.ready ? 'not here' : s.waiting ? 'needs you' : s.failed ? 'failed' : s.working ? 'working' : s.known === false ? 'open chat' : 'all quiet';
+  inner += `<text x="14" y="88" font-size="${(s.name || t('assistant.name')).length > 7 ? 20 : 28}" font-weight="700" fill="${s.ready ? '#fff' : '#6f7380'}">${esc((s.name || t('assistant.name')).slice(0, 11))}</text>`;
+  const status = !s.ready ? t('assistant.absent') : s.waiting ? stateName('input') : s.failed ? t('assistant.failed') : s.working ? stateName('working') : s.known === false ? t('assistant.openChat') : t('assistant.quiet');
   inner += `<text x="14" y="110" font-size="16" font-weight="600" fill="${lit ? c : '#8b8f99'}">${status}</text>`;
-  const foot = s.sample ? 'SAMPLE' : s.working ? `${s.working} active` : '';
+  const foot = s.sample ? t('assistant.sample') : s.working ? t('assistant.active', { n: s.working }) : '';
   if (foot) inner += `<text x="14" y="131" font-size="14" font-weight="600" fill="#9ea2ad">${foot}</text>`;
   return frame(inner);
 }
@@ -659,21 +680,20 @@ function assistantFace(s) {
 function assistantPageFace(b, view, tick) {
   switch (b.face) {
     case 'assistant.thread': return slotFace(view.thread(b.thread), tick);
-    case 'assistant.back': return commandFace('back', 'Back');
-    case 'assistant.next': return commandFace('page', `${view.page() + 1} of ${view.pages()}`);
+    case 'assistant.back': return commandFace('back', t('key.back'));
+    case 'assistant.next': return commandFace('page', t('page.of', { page: view.page() + 1, pages: view.pages() }));
     case 'assistant.empty': return slotFace(null);
-    case 'assistant.chat': return commandFace('assistant', 'Chat');
+    case 'assistant.chat': return commandFace('assistant', t('key.chat'));
     case 'assistant.waiting': {
       const { waiting, failed } = view.summary();
-      const n = waiting + failed;
-      return commandFace('next', n ? 'Needs you' : 'All clear', n ? { accent: waiting ? COLORS.input : COLORS.error, badge: String(n) } : {});
+      return nextFace(waiting + failed, !waiting);
     }
     default: return null;
   }
 }
 
 module.exports = {
-  assistantFace, assistantPageFace,
+  assistantFace, assistantPageFace, faceName, nextFace,
   pictureFace, behindFace, shrinkPicture, stripWidget,
   slotFace, commandFace, askFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
   toRgba, toPng, toJpeg, encodeJpeg, toDataUrl,

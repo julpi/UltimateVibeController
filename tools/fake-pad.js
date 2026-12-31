@@ -17,6 +17,8 @@ cp.spawn = (cmd, args) => {
   return p;
 };
 cp.execFile = () => {};
+// This computer speaks English, whatever the one the test runs on speaks.
+cp.execFileSync = (cmd, args) => ({ AppleLanguages: '(\n    "en-US"\n)\n', AppleLocale: 'en_US\n' }[args.at(-1)] || '');
 
 const src = path.join(__dirname, '..', 'src');
 let pad = null;
