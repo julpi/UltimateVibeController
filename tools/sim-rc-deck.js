@@ -94,9 +94,12 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await sleep(500);
   await key(9);
   out.answersAfter = { ...answers };
+  pad.emit('knob', -1); // still waiting to apply when its session ends
   a.destroy(); // a ends; b is the only one left, and Claude Desktop is closed
   await sleep(300);
   await key(10);
+  await sleep(500);
+  out.effortsOnB = got.b.filter(c => c.startsWith('/effort')).length;
   out.aOnly = got.a;
   out.bLast = got.b.at(-1);
   watcher.write(`apps ${JSON.stringify({ names: ['Claude'], bundles: ['com.anthropic.claudefordesktop'] })}\n`);

@@ -36,6 +36,7 @@ const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
 const { createLink } = require('./link');
 const { createAim } = require('./aim');
+const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
 const { createPushToTalk } = require('./push-to-talk');
 
 let protocol = null;
@@ -167,7 +168,7 @@ function getStore(pid, host) {
       return r ? request(r, 'GET', urlPath) : Promise.reject(new Error('remote removed'));
     }, pid);
   }
-  st.reach = () => layout().reach;
+  st.reach = () => Layout.reachWith(Layout.forApp(layoutWatch.current(), pid), !!assistantOf(pid, host));
   stores.set(key, st);
   return st;
 }
@@ -244,7 +245,7 @@ const targetKey = () => { const s = aimed(); return appKey() + (s ? `#${s.key}` 
 // ---------- `claude rc` sessions ----------
 // They run with no window here, so nothing can be typed into them: the keys reach the one they
 // are aimed at (aim.js) over the link (link.js).
-const link = createLink({ dir: DECK_DIR, log, onChange: () => refreshAndDraw() });
+const link = createLink({ dir: DECK_DIR, log, onChange: () => { checkActiveTarget(); refreshAndDraw(); } });
 const aim = createAim({
   ids: () => link.ids(),
   visible: key => getStore('claude', 'local').all.has(key),
@@ -334,15 +335,32 @@ function shownModel() {
 // two). Without it the knob would step from the stale recorded value: medium sent, record still
 // high, one step up lands on xhigh.
 let effortSent = null; // { target, level, at }
+const effortTarget = () => `${targetKey()}/${(!aimed() && active().focused && active().focused.id) || ''}`;
 function currentEffort() {
   const prov = activeProvider();
   if (picksHeld(prov) && (picks[prov.id] || {}).effort) return picks[prov.id].effort;
   const recorded = focusedNow() && focusedNow().effort;
-  if (effortSent && effortSent.target === targetKey()) {
+  if (effortSent && effortSent.target === effortTarget()) {
     if (recorded === effortSent.level || Date.now() - effortSent.at > 10000) effortSent = null;
     else return effortSent.level;
   }
   return recorded || prov.defaultEffort || 'high';
+}
+
+// Apps with stepEffort take relative steps, so the deck only has to know the level to show it. It
+// does when the app says which thread is open; otherwise the strip shows the steps alone.
+let effortDelta = 0;
+const effortSteps = prov => !!prov.actions.stepEffort && !picksHeld(prov);
+function effortView(prov = activeProvider()) {
+  const efforts = prov.effortsFor(picksHeld(prov) ? shownModel() : sessionModel());
+  if (!effortSteps(prov)) return { level: effortPick || currentEffort(), pending: !!effortPick, efforts };
+  const open = active().focused;
+  // Without a recorded level currentEffort() is only a default, so it must not be shown as real.
+  const cur = open && open.focused && open.effort ? efforts.indexOf(currentEffort()) : -1;
+  const level = cur !== -1
+    ? efforts[Math.max(0, Math.min(efforts.length - 1, cur + effortDelta))]
+    : effortDelta ? `${effortDelta > 0 ? '+' : '-'}${Math.abs(effortDelta)}` : '+/-';
+  return { level, cur, known: cur !== -1, pending: effortDelta !== 0, efforts };
 }
 
 function sourceInfo() {
@@ -366,7 +384,8 @@ const layoutWatch = createLayoutWatch({
   file: CONFIG_FILE, loadConfig, configError, resolve: Layout.resolve, stamp: configStamp, log,
   repaint: () => {
     if (page >= layout().pages) page = 0;
-    pictures.use(layout().controls);
+    usePictures();
+    updateAssistant();
     repaintAll();
   },
   onError: e => { layoutError = e; tellMenubar(); },
@@ -374,8 +393,25 @@ const layoutWatch = createLayoutWatch({
 let menubar = null;     // the menu bar helper's process (startMenubar)
 let layoutError = null; // why the default layout stands in for the one in config.json
 const pictures = createPictures({ dir: DECK_DIR, log, changed: () => repaintAll() });
-const layout = () => layoutWatch.current();
-const bind = id => layout().controls[id] || {};
+const layout = () => Layout.forApp(layoutWatch.current(), activeProviderId());
+// The assistant of an app on a PC, if it has one (assistant-page.js). It has a key on the first page
+// (layout.js), which is an ordinary session key everywhere else.
+const assistantOf = (pid, host) => (host === 'local' ? offered(getProvider(pid).assistant, loadConfig()) : null);
+const assistantHere = () => assistantOf(activeProviderId(), activeHost());
+const controls = () => Layout.controlsOn(layout(), page, !!assistantHere());
+// The pictures of every app's layout, so switching apps never waits for a file.
+function usePictures() {
+  const all = layoutWatch.current();
+  pictures.use([all, ...Object.values(all.apps)].flatMap(l => Object.values(l.controls)));
+}
+// The page of the assistant's subthreads lies over the session keys while it is open (assistant-page.js).
+const assistantPage = createAssistantPage({ changed: () => dropTaps(id => !assistantPage.changes(id, controls()[id] || {})) });
+const bind = id => assistantPage.bind(id, controls()[id] || {});
+function updateAssistant() {
+  // The assistant's key is its own to the page whatever page of sessions is on screen, so Back is there.
+  const assistant = assistantHere();
+  assistantPage.update(assistant, loadConfig(), Layout.controlsOn(layout(), 0, !!assistant));
+}
 const slotsPerPage = () => layout().slotsPerPage;
 // The pages worth turning to: up to the last one holding a session, and always the second when the
 // layout has one, so the Page key is never dead. Empty pages after that are skipped.
@@ -400,6 +436,8 @@ function faceFor(b) {
       title: aimed().title, tool: ask.tool, text: ask.summary, more: link.asksOf(ask.session).length - 1,
     });
   }
+  const over = R.assistantPageFace(b, assistantPage, tick);
+  if (over) return over;
   const image = pictures.get('image', b.image);
   if (Layout.LIVE_FACES.includes(b.face)) {
     const svg = liveFace(b);
@@ -426,18 +464,28 @@ function liveFace(b) {
       return R.slotFace(s && on && s.key === on.key ? { ...s, aimed: true } : s, tick);
     }
     case 'model': return R.modelFace(shownModel(), picksHeld(prov) ? heldLabel(prov) : !!modelPick, prov);
-    case 'effort': return R.effortFace(effortPick || currentEffort(), !!effortPick, tick, prov.effortsFor(picksHeld(prov) ? shownModel() : sessionModel()));
+    case 'effort': { const e = effortView(prov); return R.effortFace(e.level, e.pending, tick, e.efforts); }
     case 'next': {
-      const list = st.needsMe();
+      const list = A.needsYou(D);
       const err = list.some(s => s.state === 'error');
       return R.commandFace('next', list.length ? 'Needs you' : 'All clear',
         list.length ? { accent: err ? R.COLORS.error : R.COLORS.input, badge: String(list.length) } : {});
     }
-    case 'page': return R.pageFace(page, pagesShown(), st.overflow, sourceInfo(), slotsPerPage());
+    case 'assistant': return R.assistantFace(assistantPage.summary());
+    case 'page': return assistantPage.isOpen()
+      ? R.pageFace(assistantPage.page(), assistantPage.pages(), 0, sourceInfo(), assistantPage.perPage())
+      : R.pageFace(page, pagesShown(), st.overflow, sourceInfo(), slotsPerPage());
     case 'project': {
       const name = st.projectName();
       const i = name ? st.projects.findIndex(p => p.name.toLowerCase() === name.toLowerCase()) : -1;
-      return R.projectFace(name, Math.max(0, i), st.projects.length, st.needsMe(true).length, st.needsMe(false).length);
+      const here = st.needsMe(true).length;
+      const elsewhere = st.needsMe(false).length;
+      if (assistantPage.isPlace()) {
+        const s = assistantPage.summary();
+        return R.projectFace(s.name, 0, 0, s.waiting + s.failed, here + elsewhere, 'ASSISTANT');
+      }
+      const threads = assistantPage.needs().length;
+      return R.projectFace(name, Math.max(0, i), st.projects.length, here + (name ? 0 : threads), elsewhere + (name ? threads : 0));
     }
     default: return null;
   }
@@ -473,15 +521,16 @@ function stripData() {
   const st = active();
   const prov = activeProvider();
   const held = picksHeld(prov);
-  const waiting = st.needsMe();
+  const effort = effortView(prov);
+  const waiting = assistantPage.isPlace() ? assistantPage.waiting() : A.needsYou(D);
   const model = shownModel();
   return {
     tick,
     providerAccent: prov.accent,
     providerLabel: prov.label,
-    level: effortPick || currentEffort(),
-    pending: !!effortPick || held,
-    efforts: prov.effortsFor(held ? model : sessionModel()),
+    level: effort.level,
+    pending: effort.pending || held,
+    efforts: effort.efforts,
     listening: isListening(),
     opening: opening.has(prov.id),
     working: [...st.all.values()].filter(s => s.state === 'working').length,
@@ -490,10 +539,11 @@ function stripData() {
     waiting: waiting.length,
     waitingError: waiting.some(s => s.state === 'error'),
     waitingTitle: waiting.length ? waiting[0].title : '',
-    project: st.projectName(),
-    page,
-    pages: pagesShown(),
+    project: assistantPage.isPlace() ? assistantPage.summary().name : st.projectName(),
+    page: assistantPage.isOpen() ? assistantPage.page() : page,
+    pages: assistantPage.isOpen() ? assistantPage.pages() : pagesShown(),
     overflow: st.overflow,
+    pageOverflow: assistantPage.isOpen() ? 0 : st.overflow,
     // The sessions on the keys, in key order over all pages, up to the last one.
     sessions: st.slots.slice(0, Math.max(slotsPerPage(), pagesInUse() * slotsPerPage())).map((_, i) => (st.slot(i) || {}).state || null),
   };
@@ -541,7 +591,7 @@ function holdEnd(id) {
 // Which gesture of a control does what a strip widget names, or null: then the widget has nothing
 // to do with that control. It is what the widget's greying follows.
 function namedBy(b, face) {
-  return [...C.GESTURES, ...C.TURNS].find(g => b[g] && A.action(b[g]).face === face) || null;
+  return [...C.GESTURES, ...C.TURNS].find(g => b[g] && A.action(b[g])?.face === face) || null;
 }
 
 function drawStrip() {
@@ -616,11 +666,13 @@ async function refreshAndDraw() {
   try {
     syncRemotes();
     layoutWatch.poke();
+    updateAssistant();
     pictures.poke();
     await active().refresh();
     rememberLastUsed();
   } catch (e) { log(`refresh: ${e.stack || e}`); }
   refreshing = false;
+  checkActiveTarget(); // an rc session may have come or gone, and a pick for it must not go elsewhere
   draw();
 }
 
@@ -743,15 +795,33 @@ function applyEffort(i) {
       const s = getStore('claude', 'local').all.get(on.key);
       if (ok && s) link.setEffort(on.cliSessionId, level, s.effort); else effortSent = null;
     });
-    effortSent = { target: targetKey(), level, at: Date.now() };
+    effortSent = { target: effortTarget(), level, at: Date.now() };
     log(`effort -> ${level} on ${targetKey()}`);
     return;
   }
+  if (!prov.actions.applyEffort) return draw(); // picked while the app was closed, and it has opened since
   runAction(prov.actions.applyEffort(level));
-  effortSent = { target: targetKey(), level, at: Date.now() };
+  effortSent = { target: effortTarget(), level, at: Date.now() };
   log(`effort -> ${level} on ${targetKey()}`);
   if (i !== undefined) showOk(i);
   setTimeout(refreshAndDraw, 1500);
+}
+
+// Send the knob's steps to an app that takes relative ones.
+function sendEffortSteps(i) {
+  clearTimeout(effortTimer);
+  const prov = activeProvider();
+  const { level, known } = effortView(prov);
+  const n = effortDelta;
+  effortDelta = 0;
+  const cmds = effortSteps(prov) ? prov.actions.stepEffort(n) : null;
+  if (cmds) {
+    runAction(cmds);
+    if (known) effortSent = { target: effortTarget(), level, at: Date.now() };
+    log(`effort ${n > 0 ? '+' : ''}${n}${known ? ` (${level})` : ''} on ${targetKey()}`);
+    if (i !== undefined) showOk(i);
+  }
+  draw();
 }
 
 function applyModel(next, i) {
@@ -964,6 +1034,8 @@ function effortPress(i) {
   if (prov.modelPickerOnly && prov.actions.openModelSelector) {
     runAction(prov.actions.openModelSelector());
     showOk(i);
+  } else if (effortDelta) {
+    sendEffortSteps(i);
   } else if (effortPick) {
     applyEffort(i);
   } else {
@@ -991,7 +1063,11 @@ const D = {
   startWithPicks: (prov, st, voice) => startWithPicks(prov, st, voice),
   jump: (s, i) => jump(s, i),
   page: () => page,
-  setPage: n => { page = n; },
+  setPage: n => {
+    // A tap still being counted on the assistant's key was for what that key was on the old page.
+    if (n !== page && assistantHere()) dropTaps(id => id !== layout().assistant);
+    page = n;
+  },
   pageCount: () => pageCount(),
   slotsPerPage: () => slotsPerPage(),
   repaintAll: () => repaintAll(),
@@ -1002,11 +1078,28 @@ const D = {
   effortStep: delta => effortStep(delta),
   effortPress: i => effortPress(i),
   fireworks: () => startFireworks(),
+  // Made-up subthreads must not light Approve: it acts on the real chat on screen.
+  assistantWaiting: () => {
+    const s = assistantPage.summary();
+    if (!assistantPage.isOpen() || s.sample) return undefined;
+    return s.waiting > 0 || (assistantPage.isPlace() ? false : undefined);
+  },
+  assistantIsOpen: () => assistantPage.isOpen(),
+  assistantIsPlace: () => assistantPage.isPlace(),
+  assistantPeek: () => assistantPage.peek(),
+  environmentPeek: () => loadConfig().environmentPeek !== false,
+  assistantCanOpen: () => assistantPage.canOpen(),
+  assistantClose: () => assistantPage.close(),
+  assistantNeeds: () => assistantPage.needs(),
+  assistantReady: () => assistantPage.summary().ready,
+  assistantOpen: k => assistantPage.perform(D, OPEN_ASSISTANT, k),
+  openUrl: url => openUrl(url),
 };
 
 // Runs one action for a pressed control k ({ id, index, slot }), then refreshes the session
 // state soon after, so the keys catch up with what the press did.
 function perform(name, k) {
+  if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
   if (A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
 }
 
@@ -1014,6 +1107,21 @@ function perform(name, k) {
 function effortStep(delta) {
   const prov = activeProvider();
   if (prov.modelPickerOnly) return;
+  if (effortSteps(prov)) {
+    // The shortcuts are written for this computer: a Mac's do not exist on a Windows PC, where the
+    // arrow key in them could reach the message box.
+    if (process.platform === 'darwin' && activeHost() !== 'local') { log(`effort: no shortcut for ${targetKey()} from a Mac`); return; }
+    // Stop at the ends of a known range, so turning back from the end counts at once.
+    const { cur, efforts: range } = effortView(prov);
+    const [low, high] = cur === -1 ? [-9, 9] : [-cur, range.length - 1 - cur];
+    effortDelta = Math.max(low, Math.min(high, effortDelta + Math.sign(delta)));
+    effortPickAt = Date.now();
+    clearTimeout(effortTimer);
+    const rest = Number(loadConfig().effortApplyMs ?? 700);
+    if (effortDelta && rest > 0) effortTimer = setTimeout(() => sendEffortSteps(), rest);
+    draw();
+    return;
+  }
   const efforts = prov.effortsFor(picksHeld(prov) ? shownModel() : sessionModel());
   const curLevel = effortPick || currentEffort();
   const cur = efforts.indexOf(curLevel);
@@ -1039,9 +1147,15 @@ function checkActiveTarget() {
   if (now !== lastTarget) {
     log(`deck target -> ${now} (${fgInfo.proc}: ${fgInfo.title})`);
     lastTarget = now;
-    if (appKey() !== lastApp) page = 0; // another app or PC; turning to an rc session keeps the page
+    dropTaps();
+    if (appKey() !== lastApp) { // another app or PC; turning to an rc session keeps the page
+      page = 0;
+      assistantPage.close();
+    }
     lastApp = appKey();
+    updateAssistant();
     effortPick = null;
+    effortDelta = 0;
     effortDeferred = null;
     clearTimeout(effortTimer);
     modelPick = null;
@@ -1105,6 +1219,12 @@ const talk = createPushToTalk({
   startMs: () => Number(loadConfig().voiceHoldStartMs ?? 250),
   log,
 });
+// Taps still being counted belong to what the controls did until now: they must not act in the app
+// or on the page that has just come up. `same(id)`: a control that still does what it did.
+function dropTaps(same) {
+  talk.reset(same);
+  G.reset(same);
+}
 const hasHold = G.hasHold;
 const holdCancelMs = G.holdCancelMs;
 
@@ -1113,7 +1233,7 @@ const holdCancelMs = G.holdCancelMs;
 // `stride`: the page offset of the layout the press began under.
 function pressed(c, b = bind(c.id), stride = slotsPerPage()) {
   const index = c.kind === 'round' ? -1 - c.index : c.kind === 'knob' ? 'knob' : c.index;
-  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride };
+  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride, thread: b.thread };
 }
 
 function wire(d) {
@@ -1141,8 +1261,9 @@ function wire(d) {
     const { b, k } = downBinding.get(c.id) || snapshot(c);
     downBinding.delete(c.id);
     // Even across a layout change: dictation must not stay on after the button is let go.
-    if (talk.release(k, b, held)) return;
-    if (outdated(c.id, b)) { log(`press on ${c.id} dropped: the layout changed while it was held`); return; }
+    const stale = outdated(c.id, b);
+    if (talk.release(k, b, held, stale)) return;
+    if (stale) { log(`press on ${c.id} dropped: the layout changed while it was held`); return; }
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${c.row + 1}c${c.col + 1})`;
     log(`press ${where} -> ${b.single || b.face || 'nothing'}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > C.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
     G.release(k, held, { binding: b });
@@ -1252,13 +1373,14 @@ if (process.platform === 'darwin') {
 setInterval(() => {
   tick++;
   if (effortPick && !effortDeferred && Date.now() - effortPickAt > 15000) effortPick = null;
+  if (effortDelta && Date.now() - effortPickAt > 15000) effortDelta = 0;
   draw();
 }, 600);
 setInterval(refreshAndDraw, 1500);
 
 // ---------- layout reload ----------
 layoutWatch.start();
-pictures.use(layout().controls);
+usePictures();
 
 // ---------- menu bar (macOS) ----------
 // A small Swift helper shows the deck's icon in the menu bar, with launch at login, the config

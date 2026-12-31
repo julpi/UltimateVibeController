@@ -41,6 +41,8 @@ const ICONS = {
   folder: '<path d="M3 7.5a2 2 0 0 1 2-2h4.2l2 2.2H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" stroke-linejoin="round"/>',
   remote: '<rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/>',
   plugin: '<path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4M18.7 5.3 5.3 18.7"/>',
+  back: '<path d="M14.5 5 7.5 12l7 7"/>',
+  assistant: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.6" fill="currentColor"/>',
   model: '<path d="M12 3 3.5 7.6v8.8L12 21l8.5-4.6V7.6z" stroke-linejoin="round"/><path d="M3.5 7.6 12 12.2l8.5-4.6M12 12.2V21"/>',
 };
 
@@ -278,15 +280,17 @@ function effortColor(level, efforts = EFFORTS) {
   const i = efforts.indexOf(level);
   if (i > 0 && i === efforts.length - 1) return EFFORT_TOP;
   if (Object.hasOwn(EFFORT_COLORS, level)) return EFFORT_COLORS[level];
+  // Not a level at all: the knob's steps ("+2") or "+/-", when the level in force is not known.
+  if (i < 0) return '#ffffff';
   // A level name we don't know yet: coloured by where it sits in the list.
-  return EFFORT_RAMP[Math.round((Math.max(0, i) / Math.max(1, efforts.length - 1)) * (EFFORT_RAMP.length - 1))];
+  return EFFORT_RAMP[Math.round((i / Math.max(1, efforts.length - 1)) * (EFFORT_RAMP.length - 1))];
 }
 
 // Bars on a common baseline, growing to the right, each in its own level's colour up to the
 // current one. A pick not applied yet is drawn hollow, so its colours still show while turning.
 function effortBars(list, level, pending, { baseline, w, gap }) {
   const n = list.length;
-  const idx = Math.max(0, list.indexOf(level));
+  const idx = list.indexOf(level); // no bar lit when the level is not known
   const step = w + gap;
   const start = Math.round((U - (n * step - gap)) / 2);
   const grow = n > 5 ? 5 : 6;
@@ -355,13 +359,13 @@ function pageFace(page, pages, overflow, source, perPage = 6) {
 }
 
 // Project filter key. name '' = all projects.
-function projectFace(name, index, total, needsHere, needsElsewhere) {
+function projectFace(name, index, total, needsHere, needsElsewhere, caption = `PROJECT ${index + 1}/${total}`) {
   const all = !name;
   let inner = icon('folder', 46, 10, 52, '#1c1d21', 1.8);
   const label = all ? 'ALL' : name;
   const size = label.length > 11 ? 16 : label.length > 8 ? 19 : 23;
   inner += `<text x="72" y="90" text-anchor="middle" font-size="${size}" font-weight="700" fill="#1c1d21">${esc(label.slice(0, 15))}</text>`;
-  inner += `<text x="72" y="114" text-anchor="middle" font-size="14" font-weight="600" fill="#5d6068" letter-spacing="1">${all ? 'PROJECTS' : `PROJECT ${index + 1}/${total}`}</text>`;
+  inner += `<text x="72" y="114" text-anchor="middle" font-size="14" font-weight="600" fill="#5d6068" letter-spacing="1">${all ? 'PROJECTS' : caption}</text>`;
   if (needsHere) {
     inner += `<circle cx="118" cy="26" r="17" fill="${COLORS.input}"/><text x="118" y="33" text-anchor="middle" font-size="19" font-weight="700" fill="#111">${needsHere}</text>`;
   }
@@ -468,7 +472,7 @@ function readout(face, d) {
     case 'model': return { caption: 'MODEL', value: d.model || '?', color: d.modelPending ? COLORS.input : accent };
     case 'next': return { caption: 'NEEDS YOU', value: d.waiting ? String(d.waiting) : 'none', color: d.waiting ? (d.waitingError ? COLORS.error : COLORS.input) : '#8a8e99', detail: d.waitingTitle };
     case 'project': return { caption: 'PROJECT', value: d.project || 'all', color: accent };
-    case 'page': return { caption: 'PAGE', value: `${(d.page || 0) + 1}/${d.pages || 1}`, color: accent, detail: d.overflow ? `${d.overflow} more` : '' };
+    case 'page': return { caption: 'PAGE', value: `${(d.page || 0) + 1}/${d.pages || 1}`, color: accent, detail: (d.pageOverflow ?? d.overflow) ? `${d.pageOverflow ?? d.overflow} more` : '' };
     default: return { caption: '', value: '', color: accent };
   }
 }
@@ -601,7 +605,44 @@ function toDataUrl(svg) {
   return `data:image/png;base64,${toPng(svg).toString('base64')}`;
 }
 
+// The key that opens the assistant page. It lights up like a session slot: amber when a subthread
+// needs you, red when one failed, blue while some work. s: assistant-page.js summary().
+function assistantFace(s) {
+  const c = !s.ready ? COLORS.empty : s.waiting ? COLORS.input : s.failed ? COLORS.error : s.working ? COLORS.working : COLORS.idle;
+  const lit = s.ready && (s.waiting || s.failed || s.working);
+  let inner = `<defs><radialGradient id="g" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${c}" stop-opacity="${lit ? 0.5 : 0.12}"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient></defs>` +
+    `<rect width="${U}" height="${U}" fill="url(#g)"/><rect ${CAP} fill="none" stroke="${c}" stroke-opacity="${lit ? 0.95 : 0.6}" stroke-width="5"/>`;
+  inner += icon('assistant', 14, 14, 40, s.ready ? '#fff' : '#6f7380', 1.9);
+  if (s.waiting + s.failed) {
+    inner += `<circle cx="114" cy="34" r="20" fill="${c}"/><text x="114" y="42" text-anchor="middle" font-size="${s.waiting + s.failed > 9 ? 19 : 23}" font-weight="700" fill="#111">${s.waiting + s.failed > 99 ? '99+' : s.waiting + s.failed}</text>`;
+  }
+  inner += `<text x="14" y="88" font-size="${(s.name || '').length > 7 ? 20 : 28}" font-weight="700" fill="${s.ready ? '#fff' : '#6f7380'}">${esc((s.name || 'Assistant').slice(0, 11))}</text>`;
+  const status = !s.ready ? 'not here' : s.waiting ? 'needs you' : s.failed ? 'failed' : s.working ? 'working' : s.known === false ? 'open chat' : 'all quiet';
+  inner += `<text x="14" y="110" font-size="16" font-weight="600" fill="${lit ? c : '#8b8f99'}">${status}</text>`;
+  const foot = s.sample ? 'SAMPLE' : s.working ? `${s.working} active` : '';
+  if (foot) inner += `<text x="14" y="131" font-size="14" font-weight="600" fill="#9ea2ad">${foot}</text>`;
+  return frame(inner);
+}
+
+// The keys of the open assistant page, or null for a face that is not one of them.
+function assistantPageFace(b, view, tick) {
+  switch (b.face) {
+    case 'assistant.thread': return slotFace(view.thread(b.thread), tick);
+    case 'assistant.back': return commandFace('back', 'Back');
+    case 'assistant.next': return commandFace('page', `${view.page() + 1} of ${view.pages()}`);
+    case 'assistant.empty': return slotFace(null);
+    case 'assistant.chat': return commandFace('assistant', 'Chat');
+    case 'assistant.waiting': {
+      const { waiting, failed } = view.summary();
+      const n = waiting + failed;
+      return commandFace('next', n ? 'Needs you' : 'All clear', n ? { accent: waiting ? COLORS.input : COLORS.error, badge: String(n) } : {});
+    }
+    default: return null;
+  }
+}
+
 module.exports = {
+  assistantFace, assistantPageFace,
   pictureFace, behindFace, shrinkPicture, stripWidget,
   slotFace, commandFace, askFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
   toRgba, toPng, toJpeg, encodeJpeg, toDataUrl,

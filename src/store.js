@@ -19,6 +19,7 @@ const DEFAULT_CONFIG = {
   windowHours: 12,        // show sessions active in the last N hours
   projectDays: 7,         // the Project key cycles through projects active in the last N days
   projectCount: 5,        // ... at most this many, most recent first
+  environmentPeek: true,  // Project pressed on the assistant's page leaves the page open
   blockedState: 'input',  // desktop "blocked" (waiting on your word) -> input (yellow) or error (red)
   workingFallbackSec: 20, // no hook data: treat a session as working if its transcript changed this recently
   remotes: {},            // { "<rdp host name>": { "url": "http://<tailscale ip>:47615", "token": "..." } }

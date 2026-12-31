@@ -5,7 +5,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { resolve, DEFAULT } = require('../src/layout');
 
-const D = DEFAULT.controls;
+// The default as resolved: the assistant's key is a session key, marked.
+const D = { ...DEFAULT.controls, key1: { face: 'slot', slot: 1, single: 'slot.jump', long: 'slot.hide', assistant: true } };
 const withLayout = (controls, extra = {}) => resolve({ layout: { version: 1, controls }, ...extra });
 
 test('no layout section: the default layout', () => {

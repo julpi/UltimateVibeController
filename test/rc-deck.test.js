@@ -19,7 +19,8 @@ test('keys drive the chosen rc session', { skip: process.platform !== 'darwin' }
   assert.deepEqual(out.answers, { b: 'allow' });
   assert.deepEqual(out.states, ['input', 'working']);
   assert.deepEqual(out.answersAfter, { a: 'deny', b: 'allow' });
-  assert.deepEqual(out.aOnly, []);
+  assert.deepEqual(out.aOnly, []); // nor the knob turn that was waiting when a ended
+  assert.equal(out.effortsOnB, 1);
   assert.equal(out.bLast, 'push');
   assert.equal(out.typedWhileAimed, 0);
   assert.deepEqual(out.desktop, { typed: true, b: 0 });

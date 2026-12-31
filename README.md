@@ -53,13 +53,13 @@ The same, with each app's keystrokes (regenerate the picture with `node tools/ch
 
 | Key | Tap | Hold |
 |---|---|---|
-| **Slots 1-6** | Jump to that session (`claude://`, `codex://`, or Antigravity `Ctrl+K`) | Hide it until it does something new |
+| **Slots 1-6** (in Codex, key 1 on the first page is your Dot) | Jump to that session (`claude://`, `codex://`, or Antigravity `Ctrl+K`) | Hide it until it does something new |
 | **New** | New session in the current project's folder | |
 | **Approve** | Approve the open card (Claude: `Ctrl+Enter`, Codex: `Enter`, Antigravity: `Alt+Enter`) | |
 | **Reject** | Deny it (Claude/Codex: `Esc`, Antigravity: `Alt+Shift+Backspace`) | Clear the message box |
 | **Ship** | Types `push` | |
 | **Needs you** | Jump to whoever has waited longest (optional scroll to the bottom: set a key in `claudeShortcuts.bottom`) | |
-| **Project** | Next of your 5 recent projects | Back to all projects |
+| **Project** | Next of your 5 recent projects (and your assistant, where the app has one) | Back to all projects |
 | **Model** | Cycle models (Claude / Codex) or open model selector (Antigravity: `Ctrl+/`) | Back to default model |
 | **Plan** | Types `/plan` | `/code-review` (Claude), `/review` (Codex), `/boost` (Antigravity) |
 | **Page** | Next page of sessions (1-6, 7-12) | Cycle auto → Claude → Codex → Antigravity → remote PCs (only apps that are running) |
@@ -314,6 +314,7 @@ changing a setting.
   "slotScheme": "identity",
   "windowHours": 12,
   "projectCount": 5,
+  "environmentPeek": true,
   "effortApplyMs": 700,
   "voiceSendMs": 1000,
   "voiceHoldSendMs": 2500,
@@ -345,7 +346,11 @@ changing a setting.
   last; the Voice strip shows OPENING until then.
 - **`codexShortcuts`**: override the keys sent to the Codex app, as SendKeys strings (`^` Ctrl,
   `+` Shift, `%` Alt/Option, `#` Cmd on macOS): `focus` (put the cursor in the message box; none
-  on macOS), `clear`, `dictate`, `recentModels`. `""` turns a step off.
+  on macOS), `clear`, `dictate`, `recentModels`, `effortUp`, `effortDown`. `""` turns a step off.
+  Codex has no default key for the last two, so assign them once in its **Settings > Keyboard
+  Shortcuts**: "Increase reasoning effort" to Ctrl+Option+Cmd+Up and "Decrease reasoning effort" to
+  Ctrl+Option+Cmd+Down (Ctrl+Alt+Shift+Up and Down on Windows). Until then the knob does nothing in
+  Codex. In a chat the deck cannot identify, the strip shows the steps (`+1`) instead of the level.
 - **`layout`**: what every key, round button and knob gesture does, and what each key shows.
   See [Layout](#layout) below.
 - **`gestures`** (older, still read): per action, e.g. `{ "gestures": { "plan": { "double": "ship" } } }`
@@ -396,7 +401,7 @@ The deck picks up a saved change at once; no restart.
   press never becomes a tap. A key acts as soon as it reaches its highest bound count (single-only
   keys at once); taps count while they come within `tapWindowMs` (350 ms) of each other.
 - **`face`**: what the key shows: `slot`, `new`, `approve`, `reject`, `ship`, `plan`, `voice`,
-  `stop`, `model`, `effort`, `next`, `page`, `project` or `blank`. Left out, it is the face of the
+  `stop`, `model`, `effort`, `next`, `page`, `project`, `assistant` or `blank`. Left out, it is the face of the
   key's single action. The hold mark appears when `long` is bound; greying out follows the single
   action.
 - **`slot`**: which session of the page a `slot` face shows and the slot actions act on (1, 2, ...).
@@ -417,10 +422,50 @@ The deck picks up a saved change at once; no restart.
   folder `config.json` is in; PNG, JPEG or SVG, up to 2 MB. On a key with a fixed face (New,
   Ship, a `blank` key, ...) an `image` fills the key, with the key's name on a dark band; `label`
   changes the name, and `"label": ""` leaves the picture alone. An `icon` replaces only the symbol
-  on the standard cap. On a live face (`slot`, `model`, `effort`, `next`, `page`, `project`) an
+  on the standard cap. On a live face (`slot`, `model`, `effort`, `next`, `page`, `project`, `assistant`) an
   `image` sits dimmed behind it, and `icon` and `label` are ignored. A saved change to a picture
   shows at once; one that is missing, too large or unreadable is logged, and the key shows its
   normal face.
+- **`apps`**: what differs in one app. The deck uses it while it is on that app (`claude`, `codex`
+  or `antigravity`), over the layout above; each control listed replaces that control as a whole,
+  and `pages` can differ too. Here Codex gets a Ship key
+  where the others have Plan:
+
+  ```json
+  "layout": {
+    "version": 1,
+    "apps": { "codex": { "controls": { "key14": { "single": "ship" } } } }
+  }
+  ```
+
+  An app that is misspelled or cannot be read is ignored and named in `deck.log`; that app keeps
+  the common layout.
+- **`assistant.open`**, "Assistant or session", as a key's `single`: the key of your assistant, on
+  `key1` by default. It is one setting for every app. On the first page, in an app that has an
+  assistant (Codex: your Dot), the key is the assistant's. On the other pages, and in an app without
+  one, it is an ordinary session key: `slot` says which session (left out, the first number no other
+  key has) and `long` is Hide unless you give another. There is one such key: the first in key order,
+  and one you set wins over the default. Any further one is a session key. To have no assistant key,
+  make it a plain session key: `"key1": { "single": "slot.jump", "long": "slot.hide", "slot": 1 }`,
+  at the top or for one app under `apps`.
+  The deck cannot tell whether you have set your Dot up, so in Codex the key is always there: without
+  one, ChatGPT opens on its own page for Dots.
+- **The assistant's page**: the key shows how its subthreads are doing, and pressing it turns the
+  session keys into their page: the same key is Back, each session key is one subthread, those
+  that need you first, and Page turns their pages. The other keys keep
+  their place, but only the ones that mean something to an assistant work: New becomes Chat, which
+  opens the assistant's own chat, Needs you opens the subthread that has waited longest, and
+  Approve, Reject, Stop, Voice and the knob act on the chat on screen, as always. Ship, Plan and
+  Model go dark. Project goes through all, the assistant and each project in turn, so it opens this
+  page too, and shows how many wait elsewhere; held, it goes back to all. On this page it lets you
+  peek: the subthreads stay, while Needs you and New follow the place it is on. Back, New, or Needs
+  you when it goes to a session, leave the page. With `"environmentPeek": false` the Project key
+  leaves the page itself and the keys show that place's sessions. On all, Needs
+  you counts the subthreads with your sessions. A layout with no Page control turns the page with its last session key, and
+  one with fewer than three such keys, counting the assistant's own, uses the whole grid but for Project. It closes by itself when the deck changes app.
+  **There is no real data behind the page yet**, so for now the key opens the Dot's own chat. Set
+  `"assistantSample": true` next to `layout` to try the page in Codex with made-up subthreads, marked
+  SAMPLE.
 - **`null`** for a control leaves it dark and doing nothing.
 - **Mistakes never stop the deck**: a control with an unknown action or face, or a missing slot
   number, is turned off and named in `deck.log`; the rest of the layout applies. When `config.json`
@@ -449,11 +494,12 @@ The old names from the `gestures` setting, such as `model` or `page`, still work
 | `voice.hold` | As a long press on a key or round button: dictate while it is down, let go to send. On any other gesture, or on the knob, it is the same as Voice. | voice |
 | `model.next` | Next model. | model |
 | `model.default` | Back to the app's default model. | model |
-| `next` | Jump to the session that has waited longest on you, then scroll to the bottom. | next |
-| `project.next` | Next recent project: New opens there, and the slots show only its sessions. | project |
+| `next` | Jump to what has waited longest on you, in the chosen project or anywhere on All, then scroll to the bottom. | next |
+| `project.next` | Next place to look: all, your assistant if the app has one, then each recent project. The slots, Needs you and New follow it. | project |
 | `project.all` | Back to every project. | project |
 | `page.toggle` | Next page of sessions; after the last one, back to the first. | page |
 | `page.prev` | Previous page of sessions; before the first one, the last. | page |
+| `assistant.open` | On a key's single press: your assistant on the first page (Codex: your Dot), and an ordinary session key on the others and in apps without one. Opens the page of its subthreads, or the assistant itself when they are not known. | assistant |
 | `app.cycle` | Which app and PC the deck drives: auto (the app in front), each app, each remote PC. | page |
 | `effort.down` | One reasoning level down; applied once the knob rests. | effort |
 | `effort.up` | One reasoning level up; applied once the knob rests. | effort |

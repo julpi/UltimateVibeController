@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const C = require('./controls');
 const { ACTIONS, catalogue } = require('./actions');
-const { VERSION, MAX_PAGES, DEFAULT, KEY_FACES, STRIP_FACES, LIVE_FACES } = require('./layout');
+const { VERSION, MAX_PAGES, DEFAULT, APPS, KEY_FACES, STRIP_FACES, LIVE_FACES } = require('./layout');
 
 const ACTIONS_FILE = 'actions.json';
 const SCHEMA_FILE = 'layout.schema.json';
@@ -49,6 +49,8 @@ function actionsDoc() {
     maxPages: MAX_PAGES,
     // Faces a picture sits behind; on every other face it fills the key.
     liveFaces: LIVE_FACES,
+    // The apps that can have a layout of their own ("apps" in the layout section).
+    apps: APPS,
     actions: catalogue(),
     controls: controlsList(),
     defaultLayout: DEFAULT,
@@ -77,6 +79,16 @@ function controlSchema(c) {
   };
 }
 
+// The two parts of a layout that an app can also have of its own.
+const sectionSchema = () => ({
+  pages: { type: 'integer', minimum: 1, maximum: MAX_PAGES, description: 'How many pages of sessions, each as large as the number of session keys.' },
+  controls: {
+    type: 'object',
+    properties: Object.fromEntries(C.ALL.map(c => [c.id, controlSchema(c)])),
+    additionalProperties: false,
+  },
+});
+
 function schema() {
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -86,10 +98,13 @@ function schema() {
     type: 'object',
     properties: {
       version: { const: VERSION },
-      pages: { type: 'integer', minimum: 1, maximum: MAX_PAGES, description: 'How many pages of sessions, each as large as the number of session keys.' },
-      controls: {
+      ...sectionSchema(),
+      apps: {
         type: 'object',
-        properties: Object.fromEntries(C.ALL.map(c => [c.id, controlSchema(c)])),
+        description: 'Per app, the controls that differ from the layout above while the deck is on that app.',
+        properties: Object.fromEntries(APPS.map(app => [app, {
+          anyOf: [{ type: 'object', properties: sectionSchema(), additionalProperties: false }, { type: 'null' }],
+        }])),
         additionalProperties: false,
       },
     },

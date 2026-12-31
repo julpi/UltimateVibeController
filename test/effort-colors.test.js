@@ -40,3 +40,11 @@ test('a pending pick is hollow but keeps its level colour; the app accent does n
 test('a pending pick does not ask for a knob press: it applies itself once the knob rests', () => {
   assert.doesNotMatch(R.effortFace('high', true, 1, CLAUDE), /PRESS/);
 });
+
+test('knob steps with no known level: neutral text, no bar lit', () => {
+  for (const readout of ['+2', '-1', '+/-']) {
+    assert.equal(R.effortColor(readout, CLAUDE), '#ffffff');
+    const face = R.stripFace('effort', { level: readout, pending: true, efforts: CLAUDE });
+    assert.ok(!face.includes('fill-opacity="0.25"'), readout);
+  }
+});

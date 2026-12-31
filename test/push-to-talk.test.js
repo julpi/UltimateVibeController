@@ -326,3 +326,42 @@ test('the setups in the README resolve without problems', () => {
     assert.deepEqual(r.problems || [], []);
   }
 });
+
+// Another app, or the assistant page, comes up while a press or a run of taps is still going.
+test('switch: the second press of a double ends the dictation without sending or acting', () => {
+  b.double = 'voice.call';
+  T.press(K, b); wait(50); T.release(K, b, 50);
+  wait(100);
+  T.press(K, b);
+  assert.deepEqual(did, ['start']);
+  T.reset(); T.G.reset();
+  assert.deepEqual(did, ['start', 'cancel claude']);
+  T.release(K, b, 50, true);
+  wait(1000);
+  assert.deepEqual(did, ['start', 'cancel claude']);
+});
+
+test('switch: a held button still sends when it is let go', () => {
+  T.press(K, b); wait(900);
+  T.reset(); T.G.reset();
+  T.release(K, b, 900, true);
+  wait(1000);
+  assert.deepEqual(did, ['start', 'send claude']);
+});
+
+test('switch: a short press on a voice.hold control does nothing in the new app', () => {
+  b = { single: 'ship', long: 'voice.hold' };
+  T.press(K, b); wait(300);
+  T.reset(); T.G.reset();
+  T.release(K, b, 300, true);
+  wait(1000);
+  assert.deepEqual(did, ['start', 'cancel claude']);
+});
+
+test('switch: a tap waiting for a second one never runs', () => {
+  const plain = { single: 'voice.toggle', double: 'ship', long: 'none' };
+  T.G.tap(K, plain);
+  T.reset(); T.G.reset();
+  wait(1000);
+  assert.deepEqual(did, []);
+});

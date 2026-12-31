@@ -71,8 +71,16 @@ function createPushToTalk({ gestures, voice, startMs = () => 250, log = () => {}
     if (t.session) voice[how](t.session);
   }
 
-  // A control was let go after `held` ms. True: handled here.
-  function release(k, b, held) {
+  // What the controls do has just changed (another app, or a page over the layout), and the runs of
+  // taps are about to be dropped. A second press still down belonged to such a run: it ends without
+  // sending, as the double press it was becoming would have. `same(id)`: as in gestures.js reset().
+  function reset(same = () => false) {
+    for (const [id, t] of down) if (t.taps && !same(id)) end(t, 'cancel');
+  }
+
+  // A control was let go after `held` ms. True: handled here. `stale`: the control does something else
+  // now than when it was pressed, so only the dictation is ended and no tap counts.
+  function release(k, b, held, stale = false) {
     const w = waits.get(k.id);
     if (w) {
       waits.delete(k.id);
@@ -83,7 +91,8 @@ function createPushToTalk({ gestures, voice, startMs = () => 250, log = () => {}
         if (w.session) voice.finish(w.session);
       } else {
         if (w.session && !w.joined) voice.cancel(w.session);
-        gestures.release(k, held, { binding: b });
+        if (stale) gestures.forget(k.id);
+        else gestures.release(k, held, { binding: b });
       }
       return true;
     }
@@ -100,6 +109,7 @@ function createPushToTalk({ gestures, voice, startMs = () => 250, log = () => {}
       t.taps++;
       if (t.taps === (b.double ? 2 : b.triple ? 3 : 0)) end(t, 'cancel');
     }
+    if (stale) { gestures.forget(k.id); return true; }
     // Only a double or triple press is left for the gestures to find.
     gestures.release(k, held, { binding: { double: b.double, triple: b.triple } });
     return true;
@@ -118,7 +128,7 @@ function createPushToTalk({ gestures, voice, startMs = () => 250, log = () => {}
     last.clear();
   }
 
-  return { press, release, drop };
+  return { press, release, reset, drop };
 }
 
 module.exports = { createPushToTalk, applies };
