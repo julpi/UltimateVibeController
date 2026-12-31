@@ -1,6 +1,7 @@
 // Claude Deck hook. Claude Code runs this on session events and pipes the event JSON on stdin.
 // It writes one small state file per session for the VSD Craft plugin to read.
 // It must never fail or slow Claude down, so every error is swallowed.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +14,33 @@ const STATE_DIR = path.join(LOCAL, 'ClaudeDeck', 'state');
 
 // Tools that stop and wait for the user in the desktop app.
 const WAITING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
+
+// Cards still open in the session. Other calls, a subagent's too, go on and end beside an open card,
+// so an event that says "working" only counts once no card is left.
+const SAME_BATCH_MS = 2000;
+const CLOSES_ALL = new Set(['SessionStart', 'UserPromptSubmit', 'Stop', 'StopFailure', 'SessionEnd']);
+function openAsks(prev, ev, next, now) {
+  const name = ev.hook_event_name;
+  if (CLOSES_ALL.has(name)) return [];
+  const tool = ev.tool_name || '';
+  const agent = ev.agent_id || '';
+  const waits = WAITING_TOOLS.has(tool);
+  // A permission request has no call id, so the call is known by its input. Your answer changes the
+  // input of a question or a plan, but an agent has only one of those open.
+  const call = waits ? '' : createHash('sha1').update(JSON.stringify(ev.tool_input ?? null)).digest('hex').slice(0, 12);
+  const same = a => a.tool === tool && a.agent === agent && a.call === call;
+  const asks = Array.isArray(prev.asks) ? prev.asks : [];
+  if (name === 'PermissionRequest' || (name === 'PreToolUse' && waits)) {
+    return [...asks.filter(a => !(waits && same(a))), { tool, agent, call, detail: next.detail, at: now }];
+  }
+  // Rejecting with words tells no hook. The agent's next call does: later than those that began with it.
+  if (name === 'PreToolUse') return asks.filter(a => a.agent !== agent || now - a.at < SAME_BATCH_MS);
+  if (next && next.state === 'working') {
+    const i = asks.findIndex(same);
+    return i === -1 ? asks : asks.filter((_, n) => n !== i);
+  }
+  return asks;
+}
 
 function readStdin() {
   try { return fs.readFileSync(0, 'utf8'); } catch { return ''; }
@@ -48,16 +76,19 @@ try {
   const entry = process.env.CLAUDE_CODE_ENTRYPOINT || '';
   // Skip headless SDK and -p runs started by scripts: only desktop and interactive CLI sessions belong on the deck.
   const tracked = entry === 'claude-desktop' || entry === 'cli' || entry === '';
-  const next = tracked && ev.session_id ? stateFor(ev) : null;
-  if (next) {
+  let next = tracked && ev.session_id ? stateFor(ev) : null;
+  if (next || (tracked && ev.session_id && ev.hook_event_name === 'PreToolUse')) {
     const hostId = process.env.CLAUDE_CODE_HOST_SESSION_ID || '';
     const key = /^local_[A-Za-z0-9-]+$/.test(hostId) ? hostId : `cli_${ev.session_id}`;
     const file = path.join(STATE_DIR, `${key}.json`);
     const now = Date.now();
     let prev = {};
     try { prev = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+    const asks = openAsks(prev, ev, next, now);
+    if (!next && asks.length < (prev.asks || []).length) next = { state: 'working' };
+    if (next && next.state === 'working' && asks.length) next = { state: 'input', detail: asks[0].detail };
     // Async hooks can finish out of order. Keep the newest event.
-    if (!(prev.at > now)) {
+    if (next && !(prev.at > now)) {
       const out = {
         agent: 'claude',
         key,
@@ -71,6 +102,7 @@ try {
         prompt: ev.hook_event_name === 'UserPromptSubmit' ? String(ev.prompt || '').slice(0, 200) : (prev.prompt || ''),
         firstPrompt: prev.firstPrompt || (ev.hook_event_name === 'UserPromptSubmit' ? String(ev.prompt || '').slice(0, 200) : ''),
         at: now,
+        ...(asks.length ? { asks } : {}),
       };
       fs.mkdirSync(STATE_DIR, { recursive: true });
       const tmp = `${file}.${process.pid}.tmp`;

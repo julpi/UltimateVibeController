@@ -36,7 +36,7 @@ require('../src/device').Deck = Deck;
 require('../src/device').isPresent = () => true;
 require('../src/protocol').encodeImage = svg => svg;
 
-const { DECK_DIR } = require('../src/platform');
+const { DECK_DIR, CLAUDE_LOGS } = require('../src/platform');
 const STATE = path.join(DECK_DIR, 'state');
 fs.mkdirSync(STATE, { recursive: true });
 const write = (id, state, event = 'Stop') => fs.writeFileSync(path.join(STATE, `rc_${id}.json`), JSON.stringify({
@@ -115,5 +115,24 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   const n = got.b.length;
   await key(10); // Claude Desktop is open again: Ship is typed there, as before
   out.desktop = { typed: typed.length > 0, b: got.b.length - n };
+  // Aimed at b with Claude Desktop in front: a chat opened there takes the keys back; the log line of
+  // a chat this pad opened just before does not.
+  const logs = path.join(CLAUDE_LOGS, 'main.log');
+  fs.mkdirSync(CLAUDE_LOGS, { recursive: true });
+  const opened = async id => { fs.appendFileSync(logs, `2026-12-31 22:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=${id}\n`); await sleep(700); };
+  const ship = async () => { const m = got.b.length; await key(10); return got.b.length > m ? 'b' : 'app'; };
+  fs.writeFileSync(path.join(STATE, 'local_c.json'), JSON.stringify({
+    agent: 'claude', key: 'local_c', hostSessionId: 'local_c', cliSessionId: 'c', cwd: '/w/c', entrypoint: 'claude-desktop', state: 'stopped', firstPrompt: 'Task c', at: Date.now(),
+  }));
+  await sleep(1800);
+  out.follow = [];
+  await key(slotKey('b'));
+  out.follow.push(await ship());
+  await opened('local_d');
+  out.follow.push(await ship());
+  await key(slotKey('c'));
+  await key(slotKey('b'));
+  await opened('local_c');
+  out.follow.push(await ship());
   process.stdout.write(`RESULT ${JSON.stringify(out)}\n`, () => process.exit(0));
 })();

@@ -337,14 +337,21 @@ changing a setting.
   again past this time (default `5000`); releasing after that does nothing, so a long press
   is a way to change your mind.
 - **`dimUnavailable`**: draw keys that can do nothing right now under a black veil of this
-  opacity, from 0 to 1 (try `0.6`); 0 or unset turns it off. Approve and Reject dim when no
-  session of the app has an open card (a permission, a plan or a question); a chat that ended its
-  turn and waits for your reply lights only Needs you. Stop dims when none of the app's sessions is
-  working, Needs you when nothing needs you, and Project when there are no projects. Sessions in a
-  terminal or under `claude rc` do not count for Approve, Reject and Stop, which act on the app,
-  until the keys drive one of the `claude rc` ones (you tapped it, or it is the only one and the
-  Claude app is closed): then its own permission request or turn decides. Dimmed keys still respond
-  to presses.
+  opacity, from 0 to 1 (try `0.6`); 0 or unset turns it off. They follow what
+  the keys act on, and change with it, whether you move on the pad or in the app:
+  - Approve and Reject light while the chat on screen in the Claude app has an open card (a
+    permission, a plan or a question), and Stop while that chat is working. A card in another chat
+    lights Needs you, not them: go to it with Needs you or its session key. A chat that ended its
+    turn and waits for your reply lights only Needs you.
+  - Once the keys drive a `claude rc` session (you tapped it, Needs you took you there, or it is the
+    only one and the Claude app is closed), its own permission request or turn decides. Opening a
+    chat in the app, or going to the app, hands the keys back to the chat on screen.
+  - Needs you dims when nothing needs you, and Project when there are no projects.
+
+  Which chat is on screen comes from the Claude app's log (`main.log`). When that does not tell, and
+  in the other apps, a card in any chat of the app counts.
+  Dimmed keys still respond to presses, except that Approve, Reject and Stop send nothing while what
+  they are for is in a chat that is not on screen.
 - **`pageCycle`**: which apps holding Page cycles through. `"all"` (the default) offers every
   supported app; `"running"` offers only the ones that are open (on macOS the list follows apps
   opening and quitting; on Windows it is checked once a minute). On a closed app (macOS), New opens

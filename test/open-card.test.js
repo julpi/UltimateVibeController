@@ -74,3 +74,10 @@ test('a session of the app whose id the hook did not get still counts', () => {
 test('Stop lights while a session in the app works', () => {
   assert.deepEqual(lit({ records: [record({})], hooks: [hook({ state: 'working' })] }), { approve: false, stop: true, next: false });
 });
+
+test('a card the app itself reports is open though a hook said the session works', () => {
+  const at = now - 5000;
+  const rec = record({ rolloutState: 'input', rolloutAt: at });
+  assert.equal(lit({ records: [rec], hooks: [hook({ state: 'working', at: at - 1000 })] }).approve, true);
+  assert.equal(lit({ records: [rec], hooks: [hook({ state: 'working', at: at + 4000 })] }).approve, false, 'answered since');
+});
