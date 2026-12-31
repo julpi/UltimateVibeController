@@ -6,6 +6,7 @@
 //   protocol.js     the byte layouts (the only file that cares about the wire format)
 //   controls.js     the physical pad: keys, round buttons, knob, strip screens
 //   layout.js       what each control does and shows (default-layout.json + config.json)
+//   virtual-pad/    the pad as a window: its drawing, its page and the deck's side of it
 //   locale.js       every text, in the language chosen (lang/), and number and date formats
 //   actions.js      everything the deck can do, by name
 //   pictures.js     your own pictures on keys, loaded once and watched
@@ -44,6 +45,7 @@ const { createAim } = require('./aim');
 const { createArrival } = require('./open-chat');
 const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
 const { createPushToTalk } = require('./push-to-talk');
+const { createVirtualPad, page: virtualPadPage } = require('./virtual-pad');
 
 let protocol = null;
 try { protocol = require('./protocol'); } catch (e) { protocol = null; }
@@ -128,7 +130,13 @@ function onDone(cb, timeoutMs = 60000) {
   return id;
 }
 function sendLocal(cmd) {
-  try { sender().stdin.write(JSON.stringify(cmd) + '\n'); } catch (e) { log(`send failed: ${e.message}`); }
+  const write = () => { try { sender().stdin.write(JSON.stringify(cmd) + '\n'); } catch (e) { log(`send failed: ${e.message}`); } };
+  if (cmd.op === 'fg') { write(); return; }
+  virtual.beforeTyping(write, () => {
+    log(`${cmd.op} not sent: the virtual pad kept the keyboard`);
+    const cb = doneCallbacks.get(cmd.id);
+    if (cb) cb(false);
+  });
 }
 
 // ---------- remote PCs & per-provider stores ----------
@@ -299,6 +307,13 @@ const openUrl = (url, pid = activeProviderId(), host = activeHost()) => exec({ o
 
 // ---------- deck state ----------
 let deck = null;
+// The pad's window (virtual-pad/). It shows what the pad shows, and works without one.
+const virtual = createVirtualPad({
+  send: m => (menubar ? menubar.stdin.write(`pad ${JSON.stringify(m)}\n`) : true),
+  texts: () => L.padTexts(),
+  log,
+});
+const drawing = () => !!deck || virtual.isOpen();
 let page = 0;
 let tick = 0;
 const lastSent = new Map();  // key index -> hash of the image last written
@@ -606,7 +621,7 @@ function namedBy(b, face) {
 }
 
 function drawStrip() {
-  if (!deck || !protocol.stripCount) return;
+  if (!drawing() || !protocol.stripCount) return;
   const screens = C.STRIPS.slice(0, protocol.stripCount);
   const data = stripData();
   for (const strip of screens) {
@@ -626,7 +641,8 @@ function drawStrip() {
       }
       if (show) svg = show.applyStrip(svg, i);
       const key = `strip:${i}`;
-      if (lastSent.get(key) === svg) return;
+      virtual.show(key, svg);
+      if (!deck || lastSent.get(key) === svg) return;
       lastSent.set(key, svg);
       try {
         deck.setStripImage(i, protocol.encodeImage(svg, protocol.stripPx));
@@ -636,7 +652,7 @@ function drawStrip() {
 }
 
 function draw() {
-  if (!deck) return;
+  if (!drawing()) return;
   drawStrip();
   const now = Date.now();
   for (const k of C.KEYS) {
@@ -656,8 +672,9 @@ function draw() {
       else flash.delete(k.index);
     }
     if (show) svg = show.apply(svg, k.row, k.col);
+    virtual.show(k.index, svg);
     // Cheap change test: the SVG string is the face's identity.
-    if (lastSent.get(k.index) === svg) continue;
+    if (!deck || lastSent.get(k.index) === svg) continue;
     lastSent.set(k.index, svg);
     let image;
     try { image = protocol.encodeImage(svg); } catch (e) { log(`render key ${k.index}: ${e.message}`); continue; }
@@ -1207,13 +1224,13 @@ let show = null;
 let showTimer = null;
 let showBusy = false;
 function startShow() {
-  if (!deck) return;
+  if (!drawing()) return;
   const picked = createShow({ cols: C.COLS, rows: C.ROWS, strips: Math.min(C.STRIPS.length, protocol.stripCount || 0), only: loadConfig().easterEgg });
   show = picked.show;
   clearInterval(showTimer);
   log(`easter egg: ${picked.name}!`);
   showTimer = setInterval(() => {
-    if (!show || !deck) return;
+    if (!show || !drawing()) return;
     if (!show.active) {
       clearInterval(showTimer);
       show = null;
@@ -1225,7 +1242,7 @@ function startShow() {
     show.step();
     showBusy = true;
     draw();
-    Promise.resolve(deck.queue).then(() => { showBusy = false; }, () => { showBusy = false; });
+    Promise.resolve(deck && deck.queue).then(() => { showBusy = false; }, () => { showBusy = false; });
   }, 120);
 }
 
@@ -1272,7 +1289,8 @@ function pressed(c, b = bind(c.id), stride = slotsPerPage()) {
   return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride, thread: b.thread };
 }
 
-function wire(d) {
+// `knobReleases`: this pad is known to report when its knob is let go.
+function wire(d, { knobReleases = false } = {}) {
   // control id -> { b, k }: its binding when the press began, and the control as pressed then
   const downBinding = new Map();
   const snapshot = c => { const b = bind(c.id); return { b, k: pressed(c, b) }; };
@@ -1287,7 +1305,8 @@ function wire(d) {
     // The hold mark's light and cancel time do not apply to push-to-talk: its strip says that it listens.
     if (!talk.press(snap.k, snap.b)) holdStart(c.id);
   });
-  d.on('up', (kind, index) => {
+  // `cancelled`: let go without meaning it (the virtual pad's window closed under the finger).
+  d.on('up', (kind, index, cancelled = false) => {
     const id = `${kind}:${index}`;
     const held = Date.now() - (downAt.get(id) || Date.now());
     downAt.delete(id);
@@ -1296,10 +1315,11 @@ function wire(d) {
     holdEnd(c.id);
     const { b, k } = downBinding.get(c.id) || snapshot(c);
     downBinding.delete(c.id);
+    if (cancelled) talk.drop(); // as when the pad goes away: a dictation it started stops, unsent
     // Even across a layout change: dictation must not stay on after the button is let go.
-    const stale = outdated(c.id, b);
+    const stale = cancelled || outdated(c.id, b);
     if (talk.release(k, b, held, stale)) return;
-    if (stale) { log(`press on ${c.id} dropped: the layout changed while it was held`); return; }
+    if (stale) { log(`press on ${c.id} dropped: ${cancelled ? 'cancelled' : 'the layout changed while it was held'}`); return; }
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${c.row + 1}c${c.col + 1})`;
     log(`press ${where} -> ${b.single || b.face || 'nothing'}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > C.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
     G.release(k, held, { binding: b });
@@ -1313,7 +1333,6 @@ function wire(d) {
   // does not: until a release has been seen, every press counts as a tap straight away; once one
   // has, a press is timed from down to up, so the knob gets a long press too.
   let knobDownAt = 0;
-  let knobReleases = false;
   d.on('knobPress', () => {
     knobDownAt = Date.now();
     const snap = snapshot(C.KNOB);
@@ -1321,12 +1340,13 @@ function wire(d) {
     if (knobReleases) holdStart('knob');
     else G.tap(snap.k, snap.b);
   });
-  d.on('knobRelease', () => {
+  d.on('knobRelease', (cancelled = false) => {
     if (!knobReleases) { knobReleases = true; log('the knob reports releases'); return; }
     const held = Date.now() - knobDownAt;
     holdEnd('knob');
     const { b, k } = downBinding.get('knob') || snapshot(C.KNOB);
     downBinding.delete('knob');
+    if (cancelled) { log('knob press dropped: cancelled'); return; }
     if (outdated('knob', b)) { log('knob press dropped: the layout changed while it was held'); return; }
     G.release(k, held, { dropTaps: false, binding: b });
   });
@@ -1339,6 +1359,9 @@ function wire(d) {
     setTimeout(connect, 2000);
   });
 }
+
+wire(virtual, { knobReleases: true });
+virtual.on('open', () => draw());
 
 async function connect() {
   if (deck) return;
@@ -1420,6 +1443,7 @@ setInterval(refreshAndDraw, 1500);
 function localeChanged() {
   log(`language ${L.language()}, region ${L.region()}`);
   draw();
+  virtual.showTexts();
   tellMenubar();
   refreshAndDraw();
 }
@@ -1442,7 +1466,8 @@ usePictures();
 // The helper reads one line per change: "menu <json>" is all it shows, in the language in force,
 // with the Language and Region menus; "error <why>" turns the icon red, "ok" puts it back. It writes
 // "set <language|region> <value>" for a choice, "system changed" when the Mac's own changes, and
-// "quit". An older helper skips the lines it does not know.
+// "quit". Lines that begin with "pad" go between the deck and the virtual pad's window, both ways
+// (virtual-pad/index.js). An older helper skips the lines it does not know.
 function tellMenubar() {
   if (!menubar) return;
   const why = layoutError && (layoutError.unreadable
@@ -1450,6 +1475,12 @@ function tellMenubar() {
     : t('error.notObject', { where: layoutError.text.split(':')[0] })).replace(/\s+/g, ' ');
   const menu = { texts: L.menuTexts(), menus: L.menus(), error: why ? t('menu.layoutError', { why }) : '' };
   try { menubar.stdin.write(`menu ${JSON.stringify(menu)}\n${why ? `error ${why}` : 'ok'}\n`); } catch (e) { log(`menubar: ${e.message}`); }
+}
+// A message from the virtual pad's window, which the helper passes on as "pad <json>".
+function fromVirtualPad(json) {
+  let m;
+  try { m = JSON.parse(json); } catch { log('virtual pad: a message that is no JSON'); return; }
+  virtual.receive(m);
 }
 function startMenubar() {
   if (process.platform !== 'darwin' || loadConfig().menubar === false) return;
@@ -1461,21 +1492,35 @@ function startMenubar() {
   // A fresh copy of the sample config next to config.json, for Open Sample Config.
   const example = path.join(DECK_DIR, 'config.example.json');
   try { fs.copyFileSync(path.join(__dirname, '..', 'config.example.json'), example); } catch (e) { log(`sample config: ${e.message}`); }
+  // The page the helper shows in the virtual pad's window.
+  const pageFile = path.join(DECK_DIR, 'menubar', 'virtual-pad.html');
+  let padPage = [];
+  try {
+    fs.mkdirSync(path.dirname(pageFile), { recursive: true });
+    fs.writeFileSync(pageFile, virtualPadPage());
+    padPage = ['--pad', pageFile];
+  } catch (e) { log(`virtual pad: ${e.message}`); }
   const launch = () => {
     const label = process.env.XPC_SERVICE_NAME === 'com.vibecontroller.deck' ? ['--label', 'com.vibecontroller.deck'] : [];
-    menubar = spawn(bin, ['--config', path.join(DECK_DIR, 'config.json'), '--example', example, ...label], { stdio: ['pipe', 'pipe', 'pipe'] });
+    menubar = spawn(bin, ['--config', path.join(DECK_DIR, 'config.json'), '--example', example, ...padPage, ...label], { stdio: ['pipe', 'pipe', 'pipe'] });
+    menubar.stdout.setEncoding('utf8');
+    let buf = '';
     menubar.stdout.on('data', d => {
-      for (const line of String(d).split('\n').map(l => l.trim())) {
+      const lines = (buf + d).split('\n');
+      buf = lines.pop();
+      for (const line of lines.map(l => l.trim())) {
         const [, key, value] = /^set (\w+) ([\w-]+)$/.exec(line) || [];
         if (line === 'quit') quitAll();
+        else if (line.startsWith('pad ')) fromVirtualPad(line.slice(4));
         else if (key) setLocale(key, value);
         else if (line === 'system changed') L.rereadSystem(changed => { if (changed) localeChanged(); });
       }
     });
     menubar.stderr.on('data', d => log(`menubar err: ${String(d).trim()}`));
     menubar.on('error', e => log(`menubar failed: ${e.message}`));
-    menubar.on('exit', c => { if (!shuttingDown) log(`menubar exit ${c}`); menubar = null; });
+    menubar.on('exit', c => { if (!shuttingDown) log(`menubar exit ${c}`); menubar = null; virtual.closed(); });
     menubar.stdin.on('error', e => log(`menubar: ${e.message}`));
+    menubar.stdin.on('drain', () => virtual.drained());
     tellMenubar();
     log('menubar started');
   };

@@ -1,0 +1,191 @@
+// The virtual pad's window. It knows where the controls are and what the mouse and the keyboard do to
+// them; what they mean, and every picture and word, comes from the deck (../index.js has the messages).
+/* global DATA, EventSource, webkit */
+(() => {
+  const root = document.getElementById('pad');
+  const app = window.webkit && webkit.messageHandlers && webkit.messageHandlers.pad;
+  let keyboard = false;
+  let giving = false; // the keyboard is on its way back to the app
+  let held = new Map(); // control id -> 'mouse' or the code of a key
+
+  // The menu bar helper keeps some messages for itself: keyboard, drag and watch. In a browser the
+  // page answers those on its own.
+  const post = m => (app ? app.postMessage(m) : browser(m));
+  function browser(m) {
+    if (m.op === 'drag' || m.op === 'watch') return;
+    fetch('to', { method: 'POST', body: JSON.stringify(m) }).catch(() => {});
+    if (m.op === 'keyboard') receive(m);
+  }
+
+  // ---------- presses ----------
+  const buttons = {};
+  function down(id, by) {
+    if (held.has(id)) return;
+    held.set(id, by);
+    buttons[id].classList.add('down');
+    post({ op: 'down', control: id });
+  }
+  function up(id, op = 'up') {
+    if (!held.delete(id)) return;
+    buttons[id].classList.remove('down');
+    post({ op, control: id });
+  }
+  let angle = 0;
+  function turn(by) {
+    if (!by) return;
+    angle += by * 20;
+    buttons.knob.style.setProperty('--turn', `${angle}deg`);
+    post({ op: 'turn', by });
+  }
+
+  const add = (parent, tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; parent.append(e); return e; };
+  const place = (e, at) => { for (const k of Object.keys(at)) e.style[k] = `${at[k]}%`; };
+  const faces = {}; // screen id -> its <img>
+  const hint = (e, text) => { add(e, 'kbd').textContent = text; };
+
+  for (const c of DATA.controls) {
+    if (c.kind !== 'strip') {
+      const b = add(root, 'button', c.kind);
+      b.id = c.id;
+      place(b, c.at);
+      buttons[c.id] = b;
+      if (c.kind === 'knob') knob(b);
+      else {
+        b.addEventListener('pointerdown', e => { if (e.button === 0) { b.setPointerCapture(e.pointerId); down(c.id, 'mouse'); } });
+        b.addEventListener('pointerup', () => up(c.id));
+        b.addEventListener('pointercancel', () => up(c.id, 'cancel'));
+      }
+      // Pressed by a screen reader: a click with no finger behind it.
+      b.addEventListener('click', e => { if (e.detail === 0 && !held.has(c.id)) { down(c.id, 'click'); up(c.id); } });
+    }
+    if (c.face) {
+      faces[c.id] = add(root, 'img', `screen ${c.kind}`);
+      faces[c.id].alt = '';
+      faces[c.id].draggable = false;
+      place(faces[c.id], c.face);
+    }
+  }
+  for (const [code, [id]] of Object.entries(DATA.keyboard)) hint(buttons[id], code.replace(/^(Key|Digit)/, ''));
+
+  // The knob: a click presses it, dragging around it turns it, and so does the wheel over it.
+  function knob(b) {
+    add(b, 'i');
+    let from = null; // { x, y, angle, timer } while the mouse is down
+    const at = e => { const r = b.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) * 180 / Math.PI; };
+    b.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      b.setPointerCapture(e.pointerId);
+      // A moment to see whether it is a press or the start of a turn.
+      from = { x: e.clientX, y: e.clientY, angle: at(e), turned: false, timer: setTimeout(() => down('knob', 'mouse'), 120) };
+    });
+    b.addEventListener('pointermove', e => {
+      if (!from || held.has('knob')) return;
+      if (!from.turned && Math.hypot(e.clientX - from.x, e.clientY - from.y) < 5) return;
+      clearTimeout(from.timer);
+      from.turned = true;
+      b.classList.add('turning');
+      let d = at(e) - from.angle;
+      if (d > 180) d -= 360; else if (d < -180) d += 360;
+      const n = Math.trunc(d / 20);
+      if (n) { from.angle += n * 20; turn(n); }
+    });
+    const end = op => {
+      if (!from) return;
+      clearTimeout(from.timer);
+      if (!from.turned) { if (op === 'up') down('knob', 'mouse'); up('knob', op); }
+      from = null;
+      b.classList.remove('turning');
+    };
+    b.addEventListener('pointerup', () => end('up'));
+    b.addEventListener('pointercancel', () => end('cancel'));
+    // A wheel's click is a detent; a trackpad's glide is one for every 40 points.
+    let rolled = 0;
+    let last = 0;
+    b.addEventListener('wheel', e => {
+      e.preventDefault();
+      if (e.timeStamp - last > 250) rolled = 0;
+      last = e.timeStamp;
+      const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? -e.deltaY : e.deltaX;
+      rolled += e.deltaMode ? d * 40 : d;
+      const n = Math.trunc(rolled / 40);
+      if (n) { rolled -= n * 40; turn(Math.max(-3, Math.min(3, n))); }
+    }, { passive: false });
+  }
+  const arrow = (id, by, d) => {
+    const b = add(root, 'button', 'turn');
+    b.id = id;
+    b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+    hint(b, by < 0 ? '←' : '→');
+    b.addEventListener('click', () => turn(by));
+    buttons[id] = b;
+  };
+  arrow('left', -1, 'M14.5 5 7.5 12l7 7');
+  arrow('right', 1, 'M9.5 5l7 7-7 7');
+
+  // ---------- the keyboard ----------
+  const toggle = add(root, 'button');
+  toggle.id = 'keyboard';
+  toggle.innerHTML = '<svg viewBox="0 0 30 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="1.5" y="4" width="27" height="16" rx="3.5"/><path d="M7 9.5h.1M12.3 9.5h.1M17.6 9.5h.1M23 9.5h.1M9.5 15h11"/></svg>';
+  const toggleText = add(toggle, 'span');
+  toggle.addEventListener('click', () => post({ op: 'keyboard', on: !keyboard }));
+
+  const ARROWS = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
+  const focused = () => Object.keys(buttons).find(id => buttons[id] === document.activeElement && !buttons[id].classList.contains('turn'));
+  addEventListener('keydown', e => {
+    if (!keyboard || giving || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.code === 'Escape') { e.preventDefault(); post({ op: 'keyboard', on: false }); return; }
+    if (ARROWS[e.code]) { e.preventDefault(); turn(ARROWS[e.code]); return; }
+    const id = (DATA.keyboard[e.code] || [])[0] || (['Space', 'Enter'].includes(e.code) && focused());
+    if (!id) return;
+    e.preventDefault();
+    if (!e.repeat) down(id, e.code);
+  });
+  addEventListener('keyup', e => {
+    for (const [id, by] of [...held]) if (by === e.code) { e.preventDefault(); up(id); }
+  });
+  // Taken away while a key is down, the press is not finished: it does nothing.
+  addEventListener('blur', () => { if (!giving) for (const [id, by] of [...held]) if (by !== 'mouse') up(id, 'cancel'); });
+
+  // The case moves the window.
+  document.getElementById('case').addEventListener('pointerdown', e => { if (e.button === 0) post({ op: 'drag' }); });
+  addEventListener('contextmenu', e => e.preventDefault());
+
+  // ---------- from the deck ----------
+  const showing = {}; // screen id -> the face it is to have
+  let texts = {};
+  async function show(id, svg) {
+    showing[id] = svg;
+    // Loaded before it takes the old one's place, so a screen never blinks.
+    const next = new Image();
+    next.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+    try { await next.decode(); } catch { /* shown all the same */ }
+    if (showing[id] === svg) faces[id].src = next.src;
+  }
+  function label() {
+    document.title = texts.title || '';
+    toggleText.textContent = (keyboard ? texts.keyboardOn : texts.keyboardOff) || '';
+    for (const [id, b] of Object.entries(buttons)) if ((texts.controls || {})[id]) b.setAttribute('aria-label', texts.controls[id]);
+  }
+  function receive(m) {
+    if (m.op === 'screens') { for (const [id, svg] of Object.entries(m.screens)) if (faces[id]) show(id, svg); }
+    else if (m.op === 'texts') { texts = m.texts; label(); }
+    else if (m.op === 'giveBack') {
+      giving = true;
+      // The window hears no more keys from here on: the helper says when these are let go.
+      for (const [id, by] of held) if (DATA.keyboard[by]) post({ op: 'watch', control: id, key: DATA.keyboard[by][1] });
+      post({ op: 'keyboard', on: false });
+    } else if (m.op === 'released') up(m.control);
+    else if (m.op === 'keyboard') {
+      keyboard = m.on;
+      giving = false;
+      root.classList.toggle('keys', keyboard);
+      label();
+    }
+  }
+  window.pad = { receive };
+  if (!app) {
+    const deck = new EventSource('from');
+    deck.onopen = () => post({ op: 'open' });
+    deck.onmessage = e => receive(JSON.parse(e.data));
+  } else post({ op: 'open' });
+})();

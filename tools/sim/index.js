@@ -1,7 +1,7 @@
 // The simulator: the whole deck, src/main.js and all, in a process and a home folder of its own, with
 // a made-up pad (n1.js) and made-up apps (apps.js). Nothing it does reaches a real app, a real
 // session or the pad on the desk, so it can run beside the real deck. For tests, for pictures, and
-// for tools/sim.js, which opens it in a browser.
+// for browser.js, which opens it in a browser.
 //
 //   const sim = await startSim({ sessions: [{ id: 'a', title: 'Fix the login page', state: 'input' }] });
 //   await sim.tap('key8');                                 // controls as in src/controls.js
@@ -95,6 +95,8 @@ async function startSim({ sessions = [], open = null, front = 'claude', config =
     window: m => ask('window', m),
     onWindow: () => {},
     // ----------
+    // Calls f after everything that happens, until the function it returns is called.
+    watch(f) { watchers.add(f); return () => watchers.delete(f); },
     // Resolves as soon as `test` holds.
     until: (test, ms = 5000) => new Promise((yes, no) => {
       const end = why => {
