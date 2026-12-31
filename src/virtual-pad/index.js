@@ -1,0 +1,166 @@
+// The virtual pad: a window that shows the pad and is used with the mouse and the keyboard. To the
+// deck it is one more pad (the events of device.js), beside the real one or without it; both show the
+// same and do the same.
+//
+// The window is a page (page/), drawn by the menu bar helper on a Mac (DeckMenu.swift) and by a browser
+// in the simulator. Either way the two sides talk in small messages:
+//
+//   window to deck   { op: 'open' }                  it is up, and shows nothing yet
+//                    { op: 'close' }
+//                    { op: 'down' | 'up' | 'cancel', control }   cancel: let go without acting
+//                    { op: 'turn', by }              the knob, in detents
+//                    { op: 'keyboard', on }          whether it has the Mac's keyboard
+//   deck to window   { op: 'texts', texts }
+//                    { op: 'screens', screens: { key1: '<svg …>' } }   the ones that changed
+//                    { op: 'giveBack' }              the keyboard, to the app in front
+const fs = require('node:fs');
+const path = require('node:path');
+const EventEmitter = require('node:events');
+const C = require('../controls');
+const { WIDTH, HEIGHT, PLACES, padSvg } = require('./drawing');
+
+const GIVE_BACK_MS = 1000;
+// Claude takes no shortcuts for a moment after its window gets the keyboard (sendkeys-mac.js).
+const SETTLE_MS = 500;
+const MOST_DETENTS = 10; // in one message
+
+const targetId = target => (typeof target === 'number' ? `key${target + 1}` : `strip${Number(target.slice('strip:'.length)) + 1}`);
+const pressable = id => C.PRESSABLE.find(c => c.id === id) || null;
+
+// send(message): false when the window has not taken what it was sent before; then call drained()
+// once it has. texts(): the window's words, in the language in force.
+function createVirtualPad({ send, texts, log = () => {}, timers = globalThis }) {
+  const pad = new EventEmitter();
+  let open = false;
+  let keyboard = false;
+  const held = new Map();  // control id -> the control
+  const shown = new Map(); // control id -> the face it has, or is about to have
+  let next = {};           // faces to send
+  let due = false;
+  let full = false;
+
+  // ---------- faces ----------
+  function flush() {
+    due = false;
+    if (!open || full || !Object.keys(next).length) return;
+    const screens = next;
+    next = {};
+    full = send({ op: 'screens', screens }) === false;
+  }
+  function soon() { if (!due) { due = true; setImmediate(flush); } }
+  // `target`: a key's index, or "strip:0".
+  pad.show = (target, svg) => {
+    const id = targetId(target);
+    if (!open || shown.get(id) === svg) return;
+    shown.set(id, svg);
+    next[id] = svg;
+    soon();
+  };
+  pad.drained = () => { full = false; soon(); };
+  pad.showTexts = () => { if (open) send({ op: 'texts', texts: texts() }); };
+
+  // ---------- presses ----------
+  function down(c) {
+    if (held.has(c.id)) return;
+    held.set(c.id, c);
+    if (c.kind === 'knob') pad.emit('knobPress'); else pad.emit('down', c.kind, c.index);
+  }
+  function up(c, cancelled) {
+    if (!held.delete(c.id)) return;
+    if (c.kind === 'knob') pad.emit('knobRelease', cancelled); else pad.emit('up', c.kind, c.index, cancelled);
+  }
+  const letGo = () => { for (const c of [...held.values()]) up(c, true); };
+
+  // ---------- the keyboard ----------
+  // What the deck types goes to whatever has the keyboard. If that is the pad's window, it must give
+  // the keyboard back to the app first, and it keeps nothing of it: you go on in the app.
+  let waiting = []; // { type, refuse }, in order
+  let timer = null;
+  function stopWaiting(how) {
+    timer = null;
+    for (const w of waiting.splice(0)) w[how]();
+  }
+  function after(ms, how) {
+    timers.clearTimeout(timer);
+    timer = timers.setTimeout(() => stopWaiting(how), ms);
+  }
+  // `type` runs at once when it can, `refuse` when the window keeps the keyboard.
+  pad.beforeTyping = (type, refuse = () => {}) => {
+    if (!keyboard && !waiting.length) { type(); return; }
+    waiting.push({ type, refuse });
+    if (waiting.length > 1) return;
+    send({ op: 'giveBack' });
+    after(GIVE_BACK_MS, 'refuse');
+  };
+  function setKeyboard(on) {
+    if (keyboard === on) return;
+    keyboard = on;
+    if (!on && waiting.length) after(SETTLE_MS, 'type');
+  }
+
+  // ---------- the window ----------
+  pad.isOpen = () => open;
+  // It is gone, or it never said goodbye.
+  pad.closed = () => {
+    if (!open) return;
+    letGo();
+    open = false;
+    full = false;
+    shown.clear();
+    next = {};
+    setKeyboard(false);
+    log('virtual pad closed');
+  };
+  pad.receive = m => {
+    const op = m && m.op;
+    if (op === 'open') {
+      pad.closed(); // loaded anew
+      open = true;
+      log('virtual pad opened');
+      pad.showTexts();
+      pad.emit('open');
+      return;
+    }
+    if (!open) return;
+    if (op === 'close') pad.closed();
+    else if (op === 'keyboard') setKeyboard(m.on === true);
+    else if (op === 'turn') {
+      const by = Math.max(-MOST_DETENTS, Math.min(MOST_DETENTS, Math.trunc(Number(m.by)) || 0));
+      for (let i = 0; i < Math.abs(by); i++) pad.emit('knob', Math.sign(by));
+    } else {
+      const c = pressable(m && m.control);
+      if (!c) return;
+      if (op === 'down') down(c);
+      else if (op === 'up' || op === 'cancel') up(c, op === 'cancel');
+    }
+  };
+  return pad;
+}
+
+// Which key of the keyboard is which control, by where it is on the keyboard (KeyboardEvent.code), so
+// that it is the same with every language's letters. `mac`: its number on a Mac.
+const KEYBOARD = {
+  Digit1: ['key1', 18], Digit2: ['key2', 19], Digit3: ['key3', 20], Digit4: ['key4', 21], Digit5: ['key5', 23], Digit6: ['key6', 22],
+  KeyQ: ['key7', 12], KeyW: ['key8', 13], KeyE: ['key9', 14],
+  KeyA: ['key10', 0], KeyS: ['key11', 1], KeyD: ['key12', 2],
+  KeyZ: ['key13', 6], KeyX: ['key14', 7], KeyC: ['key15', 8],
+  KeyR: ['round1', 15], KeyT: ['round2', 17], KeyY: ['knob', 16],
+};
+
+// The window's page, whole in one file: it loads nothing, and in the app it can reach nothing.
+// `connect`: in a browser, where it talks to the simulator it came from.
+function page({ connect = false } = {}) {
+  const read = f => fs.readFileSync(path.join(__dirname, 'page', f), 'utf8');
+  const percent = p => ({ left: 100 * p.x / WIDTH, top: 100 * p.y / HEIGHT, width: 100 * p.size / WIDTH, height: 100 * p.size / HEIGHT });
+  const controls = Object.entries(PLACES).map(([id, p]) => ({ id, kind: p.kind, at: percent(p), face: p.face && percent(p.face) }));
+  const fill = {
+    __CSP__: `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'${connect ? "; connect-src 'self'" : ''}`,
+    __CSS__: read('pad.css'),
+    __CASE__: padSvg(),
+    __DATA__: JSON.stringify({ controls, keyboard: KEYBOARD, ratio: WIDTH / HEIGHT }),
+    __JS__: read('pad.js'),
+  };
+  return read('pad.html').replace(/__(CSP|CSS|CASE|DATA|JS)__/g, m => fill[m]);
+}
+
+module.exports = { createVirtualPad, page, KEYBOARD };

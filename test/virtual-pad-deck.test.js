@@ -1,0 +1,74 @@
+// The virtual pad on the running deck: beside the real pad, and without one.
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { startSim } = require('../tools/sim');
+
+let sim;
+const screens = {};   // what the window shows
+const told = [];
+before(async () => {
+  sim = await startSim({ sessions: [{ id: 'login', title: 'Fix the login page', project: 'web', state: 'input' }], open: 'login' });
+  sim.onWindow = m => { told.push(m); if (m.op === 'screens') Object.assign(screens, m.screens); };
+  await sim.window({ op: 'open' });
+  await sim.until(() => Object.keys(screens).length === 18);
+});
+after(() => sim.stop());
+const press = async control => { await sim.window({ op: 'down', control }); await sim.window({ op: 'up', control }); };
+
+test('it shows what the pad shows', async () => {
+  // The size it is drawn at apart: that is the pad's business.
+  const drawing = svg => svg.replace(/width="\d+" height="\d+"/, '');
+  await sim.until(() => Object.keys(screens).every(id => drawing(screens[id]) === drawing(sim.svg(id))));
+});
+
+test('a press on it does what the same press on the pad does, within 200 ms', async () => {
+  const at = Date.now();
+  await press('key8');
+  await sim.until(() => sim.sent.some(c => c.op === 'keys' && c.keys.includes('{ENTER}')));
+  assert.ok(Date.now() - at < 200, `${Date.now() - at} ms`);
+  await sim.until(() => sim.session('login').state === 'working');
+});
+
+test('the knob: turned, and held', async () => {
+  await sim.window({ op: 'turn', by: 1 });
+  await sim.until(() => sim.session('login').effort === 'xhigh');
+  await sim.config({ layout: { controls: { knob: { long: 'page.toggle' } } } });
+  await sim.until(() => sim.log.some(l => /layout reloaded/.test(l)));
+  const page = sim.texts('key15').join();
+  await sim.window({ op: 'down', control: 'knob' });
+  await new Promise(r => setTimeout(r, 900));
+  await sim.window({ op: 'up', control: 'knob' });
+  await sim.until(() => sim.texts('key15').join() !== page);
+});
+
+test('dictation started on it stops, unsent, when its window closes', async () => {
+  const from = sim.sent.length;
+  await sim.window({ op: 'down', control: 'round1' });
+  await sim.until(() => sim.sent.length === from + 1); // on
+  await sim.window({ op: 'close' });
+  await sim.until(() => sim.sent.length === from + 2); // off
+  await new Promise(r => setTimeout(r, 1300));
+  assert.ok(!sim.sent.slice(from).some(c => /ENTER/.test(c.keys)), JSON.stringify(sim.sent.slice(from)));
+  await sim.window({ op: 'open' });
+});
+
+test('with the keyboard in its window, keys for the app wait until it is given back', async () => {
+  await sim.window({ op: 'keyboard', on: true });
+  const from = sim.sent.length;
+  await press('key10');
+  await sim.until(() => told.some(m => m.op === 'giveBack'));
+  assert.equal(sim.sent.length, from);
+  await sim.window({ op: 'keyboard', on: false });
+  await sim.until(() => sim.sent.at(-1).text === 'push');
+});
+
+test('without a pad on USB it goes on alone', async () => {
+  await sim.unplug();
+  await sim.until(() => sim.log.some(l => /pad disconnected/.test(l)));
+  for (const id of Object.keys(screens)) delete screens[id];
+  await sim.window({ op: 'open' });
+  await sim.until(() => Object.keys(screens).length === 18);
+  await sim.set('docs', { title: 'Tidy the docs', state: 'error' });
+  await sim.until(() => screens.key11.includes('NEEDS YOU'));
+  assert.ok(!sim.log.some(l => /uncaught|unhandled|render/.test(l)), sim.log.join('\n'));
+});

@@ -1,0 +1,159 @@
+// The deck's side of the virtual pad's window: presses in, faces out, and whose the keyboard is.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { createVirtualPad, page } = require('../src/virtual-pad');
+
+const tick = () => new Promise(r => setImmediate(() => setImmediate(r)));
+function setup({ full = false } = {}) {
+  const out = [];
+  const events = [];
+  const timers = [];
+  const pad = createVirtualPad({
+    send: m => { out.push(m); return !full; },
+    texts: () => ({ title: 'Virtual Pad' }),
+    timers: { setTimeout: (f, ms) => { const t = { f, ms }; timers.push(t); return t; }, clearTimeout: t => { if (timers.includes(t)) timers.splice(timers.indexOf(t), 1); } },
+  });
+  for (const e of ['down', 'up', 'knob', 'knobPress', 'knobRelease', 'open']) pad.on(e, (...a) => events.push([e, ...a]));
+  const run = ms => { const t = timers.find(x => x.ms === ms); timers.splice(timers.indexOf(t), 1); t.f(); };
+  return { pad, out, events, run, timers };
+}
+
+test('opened, it gets its texts and asks for the faces', async () => {
+  const { pad, out, events } = setup();
+  assert.equal(pad.isOpen(), false);
+  pad.show(0, '<svg/>');
+  pad.receive({ op: 'open' });
+  assert.equal(pad.isOpen(), true);
+  assert.deepEqual(events, [['open']]);
+  assert.deepEqual(out, [{ op: 'texts', texts: { title: 'Virtual Pad' } }]);
+});
+
+test('faces go out together, each only when it changed', async () => {
+  const { pad, out } = setup();
+  pad.receive({ op: 'open' });
+  out.length = 0;
+  pad.show(0, 'a');
+  pad.show(0, 'b');
+  pad.show('strip:2', 'c');
+  await tick();
+  assert.deepEqual(out, [{ op: 'screens', screens: { key1: 'b', strip3: 'c' } }]);
+  pad.show(0, 'b');
+  await tick();
+  assert.equal(out.length, 1);
+  // The window was loaded anew: it has nothing.
+  pad.receive({ op: 'open' });
+  pad.show(0, 'b');
+  await tick();
+  assert.deepEqual(out.at(-1), { op: 'screens', screens: { key1: 'b' } });
+});
+
+test('while the window has not taken the last faces, only the newest wait', async () => {
+  const { pad, out } = setup({ full: true });
+  pad.receive({ op: 'open' });
+  pad.drained();
+  out.length = 0;
+  pad.show(0, 'a');
+  await tick();
+  pad.show(0, 'b');
+  await tick();
+  pad.show(0, 'c');
+  await tick();
+  assert.equal(out.length, 1);
+  pad.drained();
+  await tick();
+  assert.deepEqual(out.at(-1), { op: 'screens', screens: { key1: 'c' } });
+  assert.equal(out.length, 2);
+});
+
+test('presses and turns are the events of a real pad', () => {
+  const { pad, events } = setup();
+  pad.receive({ op: 'open' });
+  events.length = 0;
+  for (const control of ['key8', 'round2', 'knob']) { pad.receive({ op: 'down', control }); pad.receive({ op: 'up', control }); }
+  pad.receive({ op: 'turn', by: -2 });
+  assert.deepEqual(events, [
+    ['down', 'key', 7], ['up', 'key', 7, false], ['down', 'round', 1], ['up', 'round', 1, false],
+    ['knobPress'], ['knobRelease', false], ['knob', -1], ['knob', -1],
+  ]);
+});
+
+test('nonsense from the window does nothing', () => {
+  const { pad, events } = setup();
+  pad.receive({ op: 'down', control: 'key1' }); // closed
+  pad.receive({ op: 'open' });
+  events.length = 0;
+  for (const m of [null, {}, { op: 'x' }, { op: 'down', control: 'key99' }, { op: 'down', control: 'strip1' }, { op: 'down' }, { op: 'up', control: 'key1' }, { op: 'turn', by: 'x' }, { op: 'turn', by: 1e9 }, { op: 'down', control: 'constructor' }]) pad.receive(m);
+  assert.ok(events.length <= 10 && events.every(e => e[0] === 'knob'), JSON.stringify(events));
+  events.length = 0;
+  pad.receive({ op: 'down', control: 'key1' });
+  pad.receive({ op: 'down', control: 'key1' }); // once, like a held key
+  assert.equal(events.length, 1);
+});
+
+test('a control still down when the window goes away is let go without acting', () => {
+  for (const end of [p => p.receive({ op: 'close' }), p => p.closed(), p => p.receive({ op: 'open' })]) {
+    const { pad, events } = setup();
+    pad.receive({ op: 'open' });
+    pad.receive({ op: 'down', control: 'round1' });
+    pad.receive({ op: 'down', control: 'knob' });
+    events.length = 0;
+    end(pad);
+    assert.deepEqual(events.slice(0, 2), [['up', 'round', 0, true], ['knobRelease', true]]);
+  }
+  const { pad, events } = setup();
+  pad.receive({ op: 'open' });
+  pad.receive({ op: 'down', control: 'key3' });
+  pad.receive({ op: 'cancel', control: 'key3' });
+  assert.deepEqual(events.at(-1), ['up', 'key', 2, true]);
+});
+
+test('keys go to an app at once unless the pad has the keyboard', () => {
+  const { pad, out } = setup();
+  const typed = [];
+  pad.beforeTyping(() => typed.push(1));
+  pad.receive({ op: 'open' });
+  pad.beforeTyping(() => typed.push(2));
+  assert.deepEqual(typed, [1, 2]);
+  assert.ok(!out.some(m => m.op === 'giveBack'));
+});
+
+test('a pad with the keyboard gives it back first, and what is typed keeps its order', () => {
+  const { pad, out, run } = setup();
+  const typed = [];
+  pad.receive({ op: 'open' });
+  pad.receive({ op: 'keyboard', on: true });
+  pad.beforeTyping(() => typed.push(1));
+  pad.beforeTyping(() => typed.push(2));
+  assert.deepEqual(typed, []);
+  assert.equal(out.filter(m => m.op === 'giveBack').length, 1);
+  pad.receive({ op: 'keyboard', on: false });
+  pad.beforeTyping(() => typed.push(3));
+  assert.deepEqual(typed, []); // Claude ignores its shortcuts just after its window gets the keyboard
+  run(500);
+  assert.deepEqual(typed, [1, 2, 3]);
+  pad.beforeTyping(() => typed.push(4));
+  assert.equal(typed.length, 4);
+});
+
+test('a keyboard not given back in time: nothing is typed, and the deck is told', () => {
+  const { pad, run } = setup();
+  const got = [];
+  pad.receive({ op: 'open' });
+  pad.receive({ op: 'keyboard', on: true });
+  pad.beforeTyping(() => got.push('typed'), () => got.push('refused'));
+  run(1000);
+  assert.deepEqual(got, ['refused']);
+  // The window goes away meanwhile: the keyboard is the app's again.
+  pad.beforeTyping(() => got.push('typed'));
+  pad.closed();
+  run(500);
+  assert.deepEqual(got, ['refused', 'typed']);
+});
+
+test('the page is one file that loads nothing', () => {
+  const html = page();
+  assert.match(html, /^<!doctype html>/i);
+  assert.doesNotMatch(html, /<(script|link|img)[^>]+(src|href)=/);
+  assert.match(html, /Content-Security-Policy" content="default-src 'none'/);
+  assert.doesNotMatch(html, /__\w+__/); // a blank left unfilled
+});
