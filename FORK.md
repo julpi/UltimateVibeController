@@ -98,7 +98,7 @@ Words Jules uses for the key faces, so every session reads them the same way:
 
 Every control supports single, double, triple and long press (see `gestures` in the README).
 The pad reports one round button at a time, so two buttons held together cannot be detected;
-the knob's triple press sets off the fireworks instead.
+the knob's triple press sets off the Easter egg instead (fireworks, or the screens shatter).
 
 ## Menu bar (macOS)
 

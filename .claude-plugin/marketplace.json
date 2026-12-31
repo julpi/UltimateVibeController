@@ -1,0 +1,8 @@
+{
+  "name": "vibe-controller",
+  "description": "The Vibe Controller deck's own plugin.",
+  "owner": { "name": "Vibe Controller" },
+  "plugins": [
+    { "name": "deck-link", "source": "./plugin", "description": "Lets the deck show and drive `claude rc` sessions on this Mac." }
+  ]
+}

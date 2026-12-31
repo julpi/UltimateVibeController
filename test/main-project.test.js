@@ -2,7 +2,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
@@ -11,7 +10,8 @@ const skip = process.platform !== 'darwin' && 'the fake home needs macOS paths';
 
 // Runs `script` against a deck with these sessions: [id, minutes ago, in the project?, category].
 function run(sessions, layout, script, ready = 'Garden') {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'deck-main-')));
+  // A short path: the deck's Unix socket is in it, limited to about 100 characters.
+  const home = fs.realpathSync(fs.mkdtempSync('/tmp/deck-main-'));
   try {
     const support = path.join(home, 'Library', 'Application Support');
     const records = path.join(support, 'Claude', 'claude-code-sessions', 'a', 'o');
@@ -135,4 +135,27 @@ test('the real deck: with two session keys every session keeps its own', { skip 
   const out = run(FEW, { version: 1, controls: { key3: off, key4: off, key5: off, key6: off } }, "see('all');", 'ga');
   assert.match(out.all[1], /ga/);
   assert.match(out.all[2], /gb/);
+});
+
+test('the real deck: a claude rc session the keys drive and a project you are inside do not disturb each other', { skip }, () => {
+  const out = run(FEW, undefined, `
+    const net = require('node:net'); const path = require('node:path'); const os = require('node:os');
+    const dir = path.join(os.homedir(), '.claude', 'sessions'); fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, process.pid + '.json'), JSON.stringify({ pid: process.pid, sessionId: 'r1', bridgeSessionId: 'b', entrypoint: 'sdk-cli', name: 'remote one', cwd: '/w/app', status: 'idle', startedAt: Date.now(), statusUpdatedAt: Date.now() }));
+    const line = m => { const c = net.connect(path.join(path.dirname(CONFIG), 'link.sock')); c.got = ''; c.on('data', d => { c.got += d; }); c.on('error', () => {}); c.write(JSON.stringify(m) + '\\n'); return c; };
+    line({ type: 'session', session: 'r1' });
+    let at; await until(() => (at = keys.findIndex((_, i) => /remote/.test(texts(i)))) !== -1);
+    await press(at + 1);
+    await press(1); see('inside');
+    const ask = line({ type: 'permission', session: 'r1', tool: 'Bash', summary: 'ls' });
+    await until(() => /Bash/.test(texts(7))); await wait(700); see('asked');
+    await press(8); await until(() => ask.got); see('answered'); out.reply = ask.got;
+    sent.splice(0); await press(2); see('jumped'); out.sent = sent.splice(0);`);
+  assert.equal(out.inside[1], 'BACK');
+  assert.match(out.inside[2], /ga/);
+  assert.equal(out.asked[1], 'BACK');
+  assert.match(out.reply, /allow/);
+  assert.equal(out.answered[1], 'BACK');
+  assert.deepEqual(out.sent.filter(c => c.op === 'open').map(c => c.url), ['claude://code/continue?session=local_ga']);
+  assert.equal(out.jumped[1], 'BACK');
 });

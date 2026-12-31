@@ -130,6 +130,23 @@ function commandFace(name, label, opts = {}) {
   return frame(inner);
 }
 
+// Approve and Reject while a `claude rc` session waits on a permission: which session, which tool
+// and what it wants to do, since that session is on no screen here.
+function askFace(name, { title, tool, text, more = 0 }) {
+  const c = KEY_BORDERS[name];
+  const cut = (s, n) => (String(s).length > n ? `${String(s).slice(0, n - 1)}…` : String(s));
+  let inner = `<defs><radialGradient id="g" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${c}" stop-opacity="0.5"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient></defs>` +
+    `<rect ${CAP} fill="#e9eaee"/><rect ${CAP} fill="url(#g)"/><rect ${CAP} fill="none" stroke="${c}" stroke-width="6"/>`;
+  inner += icon(name, 12, 12, 30, '#1c1d21', 2.2);
+  inner += `<text x="48" y="33" font-size="17" font-weight="700" fill="#1c1d21">${esc(cut(String(tool).split('__').pop(), more ? 6 : 9))}</text>`;
+  if (more) inner += `<text x="132" y="33" text-anchor="end" font-size="15" font-weight="700" fill="#5d6068">+${more}</text>`;
+  wrap(text, 14, 4).forEach((ln, i) => {
+    inner += `<text x="13" y="${60 + i * 17}" font-size="15" font-weight="600" fill="#1c1d21">${esc(ln)}</text>`;
+  });
+  inner += `<text x="72" y="133" text-anchor="middle" font-size="13" font-weight="700" fill="#4a4d55">${esc(cut(title, 16))}</text>`;
+  return frame(inner);
+}
+
 // A key's name as its face shows it: capitals, cut to what fits across a key.
 function keyName(label) {
   const s = String(label).toUpperCase();
@@ -266,6 +283,13 @@ function slotFace(slot, tick) {
   lines.forEach((ln, i) => {
     inner += `<text x="14" y="${70 + i * 22}" font-size="19" font-weight="600" fill="${titleColor}">${esc(ln)}</text>`;
   });
+  // A `claude rc` session: tagged, and ringed in white while the action keys drive it.
+  // Only an outline: it runs without the deck-link plugin, so the keys cannot reach it.
+  if (slot.linked) {
+    inner += `<rect x="52" y="19" width="34" height="22" rx="11" ${slot.connected === false ? 'fill="none" stroke="#6f7380" stroke-width="1.5"' : `fill="${slot.aimed ? '#ffffff' : '#3a3d46'}"`}/>` +
+      `<text x="69" y="35" text-anchor="middle" font-size="14" font-weight="700" fill="${slot.aimed ? '#0d0e10' : '#d5d7de'}">RC</text>`;
+  }
+  if (slot.aimed) inner += `<rect x="8" y="8" width="${U - 16}" height="${U - 16}" rx="12" fill="none" stroke="#ffffff" stroke-width="3"/>`;
   const foot = st === 'idle' || st === 'seen' ? slot.project : LABELS[st];
   inner += `<text x="14" y="${U - 12}" font-size="16" font-weight="600" fill="${st === 'idle' || st === 'seen' ? '#6f7380' : c}">${esc(String(foot || '').slice(0, 16))}</text>`;
   if (slot.index !== undefined) {
@@ -581,10 +605,11 @@ function cached(key, make) {
 
 function render(svg) {
   if (!Resvg) throw new Error('@resvg/resvg-js is not installed, so key faces cannot be drawn');
-  return new Resvg(svg, {
-    fitTo: { mode: 'width', value: S },
-    font: { fontFiles: FONT_FILES, loadSystemFonts: FONT_FILES.length === 0, defaultFontFamily: FONT_FAMILY },
-  }).render();
+  // Reading the fonts takes longer than drawing a face, so a face without text does without them.
+  const font = svg.includes('<text')
+    ? { fontFiles: FONT_FILES, loadSystemFonts: FONT_FILES.length === 0, defaultFontFamily: FONT_FAMILY }
+    : { loadSystemFonts: false };
+  return new Resvg(svg, { fitTo: { mode: 'width', value: S }, font }).render();
 }
 
 // Raw RGBA pixels, for device code that has to rotate, mirror or swap channels before sending.
@@ -653,7 +678,7 @@ function assistantPageFace(b, view, tick) {
 module.exports = {
   assistantFace, assistantPageFace,
   pictureFace, behindFace, shrinkPicture, stripWidget,
-  slotFace, commandFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
+  slotFace, commandFace, askFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
   toRgba, toPng, toJpeg, encodeJpeg, toDataUrl,
   setKeySize, keySize, icon, frame,
   EFFORTS, effortColor, MODELS, COLORS, ICONS, KEY_BORDERS, HOLD_GREY, HOLD_REST, holdMark, modelFamily, modelLabel,

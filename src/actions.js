@@ -14,9 +14,13 @@
 // and, on a slot key, its 0-based slot. The stateful work (Voice, Model, the knob's effort pick)
 // stays in main.js behind `d`; these are the entry points.
 
-const typed = (label, description, face, cmd) => ({
+// `linked`: the same thing for a `claude rc` session the keys are aimed at (aim.js), sent over the
+// link to that one session instead of typed into the app in front.
+const typed = (label, description, face, cmd, linked) => ({
   label, description, face,
   run(d, k) {
+    const s = aimed(d);
+    if (s) return linked ? linked(d, k, s) : d.alert(k.index);
     const prov = d.provider();
     if (d.busyOpening(prov.id, k.index, d.host())) return;
     d.send(cmd(prov));
@@ -24,8 +28,11 @@ const typed = (label, description, face, cmd) => ({
   },
 });
 
+const aimed = d => (d.aimed ? d.aimed() : null);
+const answer = behavior => (d, k, s) => d.answer(s, behavior, k.index);
+const tell = cmd => (d, k, s) => d.tell(s, cmd, k.index);
+
 const anyState = (d, state) => [...d.store().all.values()].some(s => s.state === state);
-// Something waits for an answer: a session, or a subthread while the assistant's page is open.
 // What waits on you where the deck looks now, longest wait first: the sessions of the chosen project,
 // or on All every session and the assistant's subthreads. (On the assistant's own page Needs you is
 // that page's.) Inside a Claude project, only its sessions.
@@ -34,6 +41,7 @@ function needsYou(d) {
   const list = d.store().needsMe();
   return d.store().projectName() ? list : [...list, ...d.assistantNeeds()].sort((a, b) => a.since - b.since);
 }
+// Something waits for an answer: a session, or a subthread while the assistant's page is open.
 const canAnswer = d => (d.assistantWaiting && d.assistantWaiting()) ?? anyState(d, 'input');
 
 // The session a slot key points at, on the page shown.
@@ -88,21 +96,22 @@ const ACTIONS = {
     },
   },
   approve: {
-    ...typed('Approve', 'Approve the open card.', 'approve', p => p.actions.approve()),
-    available: d => canAnswer(d),
+    ...typed('Approve', 'Approve the open card.', 'approve', p => p.actions.approve(), answer('allow')),
+    available: d => (aimed(d) ? !!d.ask() : canAnswer(d)),
   },
   reject: {
-    ...typed('Reject', 'Deny the open card.', 'reject', p => p.actions.reject(false)),
-    available: d => canAnswer(d),
+    ...typed('Reject', 'Deny the open card.', 'reject', p => p.actions.reject(false), answer('deny')),
+    available: d => (aimed(d) ? !!d.ask() : canAnswer(d)),
   },
   'composer.clear': typed('Clear', 'Clear the message box.', 'reject', p => p.actions.reject(true)),
   stop: {
-    ...typed('Stop', 'Stop the agent.', 'stop', p => p.actions.stop()),
-    available: d => anyState(d, 'working'),
+    ...typed('Stop', 'Stop the agent.', 'stop', p => p.actions.stop(), tell({ op: 'stop' })),
+    available: d => (aimed(d) ? ['working', 'input'].includes(aimed(d).state) : anyState(d, 'working')),
   },
-  ship: typed('Ship', 'Type "push" and send it.', 'ship', p => p.actions.ship()),
-  plan: typed('Plan', 'Type /plan and send it.', 'plan', p => p.actions.plan(false)),
-  'code-review': typed('Review', 'Type /code-review and send it.', 'plan', p => p.actions.plan(true)),
+  ship: typed('Ship', 'Type "push" and send it.', 'ship', p => p.actions.ship(), tell({ op: 'prompt', text: 'push' })),
+  // A session with no terminal has no /plan command, so an rc session is asked in words.
+  plan: typed('Plan', 'Type /plan and send it.', 'plan', p => p.actions.plan(false), tell({ op: 'prompt', text: 'Enter plan mode.' })),
+  'code-review': typed('Review', 'Type /code-review and send it.', 'plan', p => p.actions.plan(true), tell({ op: 'command', name: 'code-review' })),
   'voice.toggle': {
     label: 'Voice', description: 'Tap to start dictation and tap again to send it, or hold to talk and let go to send.', face: 'voice',
     run: (d, k) => d.voice(k.index, false),
@@ -141,6 +150,7 @@ const ACTIONS = {
       // Jump to whoever waited longest, if anyone, then scroll the chat on screen to the bottom
       // (where the waiting message is), after the jump has had time to land.
       if (list.length) { if (!d.projectPage?.isPlace()) leavePage(d); d.jump(list[0], k.index); } else d.ok(k.index);
+      if (aimed(d)) return; // no window to scroll
       const cmds = prov.actions.scrollBottom && prov.actions.scrollBottom();
       if (cmds) d.after(() => d.send(cmds, pid, host), list.length ? 600 : 0);
     },
@@ -213,7 +223,7 @@ const ACTIONS = {
     run: (d, k) => d.effortPress(k.index),
   },
   fireworks: {
-    label: 'Fireworks', description: 'Fireworks across the pad for 15 seconds.', face: 'blank',
+    label: 'Easter egg', description: 'The Easter egg: fireworks across the pad, or its screens shatter and fall, at random.', face: 'blank',
     quiet: true,
     run: d => d.fireworks(),
   },
