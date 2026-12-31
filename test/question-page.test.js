@@ -212,10 +212,16 @@ test('several questions: Next goes on, the first key goes back, and the last Sen
   assert.deepEqual(r.sent, [['allow', { 'Which database?': 'DynamoDB', 'Which checks?': ['Lint', 'Types'], 'Which region?': 'Dublin' }]]);
 });
 
-test('on the first of several questions the first key goes back to the sessions', () => {
+test('the first key says where it goes: the question before, or on the first one the sessions', () => {
   const r = rig();
   r.ask(DB, REGION);
   r.press(r.approve);
+  assert.equal(r.show(r.slots[0]).back, 'Sessions');
+  r.press(r.option('SQLite'));
+  r.press(r.approve);
+  assert.equal(r.show(r.slots[0]).back, 'Previous');
+  r.press(r.slots[0]);
+  assert.equal(r.show(r.slots[0]).back, 'Sessions');
   r.press(r.slots[0]);
   assert.equal(r.page.isOpen(), false);
 });
@@ -343,7 +349,7 @@ test('the knob reads the question and each choice in full, and never picks', () 
   for (let i = 0; i < 20; i++) {
     if (card().label === 'Database') text += ` ${card().lines.join(' ')}`;
     if (seen.at(-1) !== r.page.strip().label) seen.push(r.page.strip().label);
-    assert.ok(card().lines.length <= 5 && card().lines.every(l => l.length <= 14));
+    assert.ok(card().lines.length <= 4 && card().lines.every(l => l.length <= 14));
     r.press('knob', 'right');
     if (i < 1) assert.equal(card().label, 'Database'); // the rest of the question comes before the choices
   }

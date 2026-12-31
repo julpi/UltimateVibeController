@@ -16,7 +16,7 @@ const C = require('./controls');
 const SETTLE_MS = 500;
 const GESTURES = [...C.GESTURES, ...C.TURNS];
 const LINE = 14; // characters on a line of the question's key, and how many lines it has
-const LINES = 5;
+const LINES = 4;
 
 // What the other controls do while the page is open. What only makes sense on a session, or would
 // send it a message, is off. Stop, Needs you and Project stay.
@@ -282,7 +282,7 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
       case 'question.answer': return { title: info.title || '', text: clean(ask.questions[0].question), count: ask.questions.length };
       case 'question.card': return {
         label: at.option === null ? clean(question().header) || 'Question' : `${letter(at.option)} in full`,
-        count: several() ? `${st.q + 1}/${ask.questions.length}` : '', lines: at.lines, more: at.more, title: info.title || '',
+        count: several() ? `${st.q + 1}/${ask.questions.length}` : '', lines: at.lines, more: at.more, back: st.q ? 'Previous' : 'Sessions',
       };
       case 'question.option': {
         const o = question().options[b.option];

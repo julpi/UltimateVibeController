@@ -174,11 +174,11 @@ function questionFace(b, v) {
     case 'question.send': return commandFace('approve', v.label, { inactive: v.inactive });
     case 'question.card': {
       let inner = `<defs><radialGradient id="g" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${amber}" stop-opacity="0.35"/><stop offset="1" stop-color="${amber}" stop-opacity="0"/></radialGradient></defs><rect width="${U}" height="${U}" fill="url(#g)"/>` +
-        `<rect ${CAP} fill="none" stroke="${amber}" stroke-width="5"/>` + icon('back', 8, 13, 24, '#fff', 2.6) + textAt(32, 32, cut(v.label, 10), 16, amber, 700);
+        `<rect ${CAP} fill="none" stroke="${amber}" stroke-width="5"/>` + textAt(14, 32, cut(v.label, v.count ? 11 : 13), 16, amber, 700);
       if (v.count) inner += textAt(132, 32, v.count, 15, '#c7c9d1', 700, 'end');
       v.lines.forEach((l, i) => { inner += textAt(14, 55 + i * 18, l, 15, '#fff'); });
       if (v.more) inner += '<path d="M119 125l5 5 5-5" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>';
-      else if (v.lines.length < 5) inner += textAt(14, 131, cut(v.title, 17), 12.5, '#9ea2ad');
+      inner += icon('back', 8, 115, 20, '#fff', 2.8) + textAt(28, 130, v.back, 15, '#fff', 700);
       return frame(inner);
     }
     case 'question.option': {
