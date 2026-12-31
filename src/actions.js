@@ -45,6 +45,7 @@ const arriving = d => !!(d.arriving && d.arriving());
 const here = (d, test) => !arriving(d) && anyInApp(d, s => s.onScreen !== false && test(s));
 const away = (d, test) => !here(d, test) && anyInApp(d, test);
 const hasCard = s => s.card;
+const hasQuestion = s => s.question;
 const works = s => s.state === 'working';
 // What waits on you where the deck looks now, longest wait first: the sessions of the chosen project,
 // or on All every session and the assistant's subthreads. (On the assistant's own page Needs you is
@@ -59,8 +60,8 @@ const canAnswer = d => (d.assistantWaiting && d.assistantWaiting()) ?? here(d, h
 const ELSEWHERE = 'it is for a chat that is not on screen';
 function noAnswer(d) {
   if ((d.assistantWaiting && d.assistantWaiting()) !== undefined || here(d, hasCard)) return null;
-  if (away(d, hasCard)) return ELSEWHERE;
-  return here(d, s => s.question) ? 'the chat on screen has a question open, not a request' : null;
+  if (here(d, hasQuestion)) return 'the chat on screen has a question open, not a request';
+  return away(d, s => s.card || s.question) ? ELSEWHERE : null;
 }
 
 // The session a slot key points at, on the page shown.

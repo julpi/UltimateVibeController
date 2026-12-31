@@ -196,8 +196,11 @@ test('a press on Approve or Reject while the chat on screen only has a question 
   // A permission request beside it is what the press is for.
   const asks = [{ tool: 'AskUserQuestion' }, { tool: 'Bash' }];
   assert.deepEqual(deck({ ...both, hooks: [{ ...q, asks }], openChat: 'local_a' }).press('approve'), ['approve', 'ok']);
-  // A question in another chat is not on screen: the press goes out as on any dimmed key.
-  assert.deepEqual(deck({ ...both, hooks: [q], openChat: 'local_b' }).press('approve'), ['approve', 'ok']);
+  // Nor may it land in the chat on screen while the question is in another.
+  for (const openChat of ['local_b', null]) {
+    assert.deepEqual(deck({ ...both, hooks: [q], openChat }).press('approve'), ['alert'], `${openChat} open`);
+    assert.deepEqual(deck({ ...both, hooks: [q], openChat }).press('reject'), ['alert'], `${openChat} open`);
+  }
 });
 
 test('on a claude rc session the keys still answer its question', () => {
@@ -208,4 +211,13 @@ test('on a claude rc session the keys still answer its question', () => {
   assert.deepEqual(k.press('approve'), []);
   assert.deepEqual(k.press('reject'), []);
   assert.deepEqual(said, ['allow', 'deny']);
+});
+
+test('a question of the Codex app is not a request either', () => {
+  for (const detail of ['request_user_input', 'Allow request_user_input?']) {
+    const k = deck({ records: [record({ id: 'c1' })], hooks: [{ key: 'c1', agent: 'codex', cwd: '/w/p', at: now - 1000, state: 'input', detail }] });
+    assert.equal(k.on('approve'), false, detail);
+    assert.equal(k.on('next'), true, detail);
+    assert.deepEqual(k.press('approve'), ['alert'], detail);
+  }
 });

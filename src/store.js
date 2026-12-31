@@ -88,10 +88,11 @@ const sameProject = (root, name) => base(root).toLowerCase() === String(name || 
 // Decide the shown state of one session. `now` is the snapshot PC's clock.
 // Whether all a session waits on is a question with choices. The hook lists what is open (`asks`);
 // one from before it did only has the tool in its text, worded by the hook or by Claude Code.
-const QUESTION = 'AskUserQuestion';
+const QUESTIONS = ['AskUserQuestion', 'request_user_input']; // Claude Code's, Codex's
+const QUESTION_TEXT = new RegExp(`(^|\\s)(${QUESTIONS.join('|')})\\??$`);
 const onlyAsks = hook => (Array.isArray(hook.asks) && hook.asks.length
-  ? hook.asks.every(a => a.tool === QUESTION)
-  : new RegExp(`(^|\\s)${QUESTION}\\??$`).test(hook.detail || ''));
+  ? hook.asks.every(a => QUESTIONS.includes(a.tool))
+  : QUESTION_TEXT.test(hook.detail || ''));
 
 // `card`: a card is open in it (a permission or a plan), which Approve and Reject answer. A question
 // with choices, or a turn that ended with something for you to reply to, is `input` as well, but
