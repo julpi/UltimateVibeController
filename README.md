@@ -235,7 +235,8 @@ To add a language, copy `src/lang/en.json` to `src/lang/<code>.json` and transla
 on the menu by itself. Code that draws a text reads it with `t('some.key')` from `src/locale.js`, and
 prints a number, date or time with `number()`, `date()` or `time()` from there. `npm test` fails when
 a language lacks a text, when a text is written into the drawing code, or when a word does not fit
-its screen.
+its screen. On the deck itself a text a language lacks is shown in English, and one missing in English
+too as its key.
 
 ### Mac shortcuts
 
