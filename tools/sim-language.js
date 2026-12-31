@@ -33,13 +33,13 @@ cp.execFile = (cmd, args, opts, cb = opts) => { if (typeof cb === 'function') se
 
 const faces = [];
 const strips = [];
-let drawnAt = 0;
+let drawn = []; // when each image was ready
 class Deck extends EventEmitter {
   constructor() { super(); this.keyCount = 15; this.keyPx = 96; }
   async open() {}
   close() {}
-  setKeyImage(i, image) { faces[i] = image.svg; drawnAt = performance.now(); }
-  setStripImage(i, image) { strips[i] = image.svg; drawnAt = performance.now(); }
+  setKeyImage(i, image) { faces[i] = image.svg; drawn.push(performance.now()); }
+  setStripImage(i, image) { strips[i] = image.svg; drawn.push(performance.now()); }
 }
 for (const m of ['setBrightness', 'clearKey', 'clearAll', 'wake', 'sleepPanel', 'shutdown']) Deck.prototype[m] = async () => {};
 require('../src/device').Deck = Deck;
@@ -68,10 +68,14 @@ const seen = () => ({
   await sleep(700);
   const out = { start: seen(), ms: {} };
   const pick = async (key, value) => {
+    drawn = [];
     const at = performance.now();
     menubar.write(`set ${key} ${value}\n`);
     await sleep(500);
-    out.ms[`${key} ${value}`] = Math.round(drawnAt - at);
+    // Up to the first pause: the deck's own animation draws again within the wait.
+    const pause = drawn.findIndex((x, i) => i && x - drawn[i - 1] > 150);
+    const own = pause === -1 ? drawn : drawn.slice(0, pause);
+    out.ms[`${key} ${value}`] = own.length ? Math.round(own.at(-1) - at) : 0;
   };
   await pick('language', 'it');
   out.italian = seen();
