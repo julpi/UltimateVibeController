@@ -86,13 +86,17 @@ const base = p => cleanPath(p).split(/[\\/]/).filter(Boolean).pop() || '';
 const sameProject = (root, name) => base(root).toLowerCase() === String(name || '').toLowerCase();
 
 // Decide the shown state of one session. `now` is the snapshot PC's clock.
+// `card`: a card is open in it (a permission, a plan, a question), which Approve and Reject answer.
+// A turn that ended with something for you to reply to is `input` as well, but has no card.
 function resolve(rec, hook, cfg, now) {
   let state = null;
   let since = 0;
   let detail = '';
+  let card = false;
   const tm = rec ? rec.tm || 0 : 0;
   if (hook && (hook.state === 'working' || hook.state === 'input' || hook.state === 'error')) {
     state = hook.state; since = hook.at; detail = hook.detail || '';
+    card = state === 'input';
     // Working with no hook event and no transcript write for 10 minutes is stale (interrupted, crashed, app closed).
     if (state === 'working' && !hook.busy && now - Math.max(hook.at, tm) > 10 * 60 * 1000) state = null;
   }
@@ -102,6 +106,7 @@ function resolve(rec, hook, cfg, now) {
     // Rollout-based working/input/error signal (used by Codex and Antigravity when no hook has fired yet).
     if (rec.rolloutState === 'input' && (!hook || hook.at <= (rec.rolloutAt || tm) + 2000)) {
       state = 'input'; since = rec.rolloutAt || tm || rec.lastActivityAt;
+      card = true;
     } else if (rec.rolloutState === 'working' && !hookStoppedAfter && now - Math.max(tm, rec.lastActivityAt) < 10 * 60 * 1000) {
       state = 'working'; since = rec.rolloutAt || tm || rec.lastActivityAt;
     } else if (rec.rolloutState === 'error' && (!hook || hook.at <= (rec.rolloutAt || tm) + 2000)) {
@@ -130,7 +135,7 @@ function resolve(rec, hook, cfg, now) {
       state = 'seen';
     }
   }
-  return { state: state || 'idle', since: since || now, detail };
+  return { state: state || 'idle', since: since || now, detail, card };
 }
 
 function slotsFile(name, providerId) {

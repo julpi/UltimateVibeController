@@ -211,11 +211,11 @@ test('fireworks and none, and the knob steps, skip the refresh after a press', (
   }
 });
 
-// Greying out (dimUnavailable), as the old unavailable() decided it.
+// Greying out (dimUnavailable). Which sessions light Approve, Reject and Stop: open-card.test.js.
 test('availability follows the session state', () => {
   const idle = fakeDeck({ sessions: [{ key: 'a', state: 'idle' }] }).d;
-  const waiting = fakeDeck({ sessions: [{ key: 'a', state: 'input' }] }).d;
-  const working = fakeDeck({ sessions: [{ key: 'a', state: 'working' }], projects: [{ name: 'x' }] }).d;
+  const waiting = fakeDeck({ sessions: [{ key: 'a', hostId: 'a', state: 'input', card: true }] }).d;
+  const working = fakeDeck({ sessions: [{ key: 'a', hostId: 'a', state: 'working' }], projects: [{ name: 'x' }] }).d;
   for (const n of ['approve', 'reject', 'next']) {
     assert.equal(available(idle, n), false, n);
     assert.equal(available(waiting, n), true, n);
