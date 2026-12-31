@@ -85,6 +85,7 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   session('b');
   await sleep(1800);
   const out = {};
+  const dim = () => faces.flatMap((f, i) => (f && f.includes('fill="#000" opacity="0.6"') ? [i + 1] : []));
   out.english = faces[7].includes('>APPROVE<');
   await key(10); // Ship with two sessions and none chosen: goes to neither
   out.unaimed = [...got.a, ...got.b];
@@ -131,7 +132,7 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
     return performance.now() - t;
   };
   const shown = await timed(8, 720, () => faces[2].includes('ACCEPT EDITS'));
-  out.allow = { page: faces[0].includes('rm made.txt') && faces[1].includes('>Allow once<') && faces[3].includes('WHOLE SESSION') && faces[7].includes('>APPROVE<') };
+  out.allow = { page: faces[0].includes('rm made.txt') && faces[1].includes('>Allow once<') && faces[3].includes('WHOLE SESSION') && faces[7].includes('>APPROVE<'), lit: [1, 2, 3, 4, 8, 9].every(n => !dim().includes(n)) };
   await sleep(700);
   const closed = await timed(4, 30, () => !faces[2].includes('ACCEPT EDITS'));
   await sleep(100);
@@ -240,7 +241,6 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   log8('local_e'); pad.emit('down', 'key', 9); pad.emit('up', 'key', 9); await sleep(250);
   out.afterLeavingB = { b: got.b.length - sent, app: typed.length - m };
   // No chat open and no rc session chosen: what acts on a chat is dim, the rest is not.
-  const dim = () => faces.flatMap((f, i) => (f && f.includes('fill="#000" opacity="0.6"') ? [i + 1] : []));
   await opened('null');
   await sleep(1200);
   out.nothingOpen = { dim: dim(), marked: marked() };

@@ -27,7 +27,7 @@ test('keys drive the chosen rc session', { skip: process.platform === 'win32' },
   assert.deepEqual(out.states, ['input', 'working']);
   assert.deepEqual(out.answersAfter, { a: 'deny', b: 'allow' });
   const { ms, ...allow } = out.allow;
-  assert.deepEqual(allow, { page: true, sent: [{ behavior: 'allow', choice: 'auto' }, { behavior: 'deny', note: 'Use the Trash' }] });
+  assert.deepEqual(allow, { page: true, lit: true, sent: [{ behavior: 'allow', choice: 'auto' }, { behavior: 'deny', note: 'Use the Trash' }] });
   assert.ok(ms.every(t => t < 200), `the pad must show a press within 200 ms, took ${ms}`);
   assert.deepEqual(out.question, {
     answer: true, skip: true, says: true, sessionsStay: true, page: true, send: true,
