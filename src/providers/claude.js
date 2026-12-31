@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('path');
 const { LOCAL, ROAMING: APPDATA, CLAUDE_HOME, IS_MAC } = require('../platform');
 const { STATE_DIR, DAY, loadConfig, readJson, projectRoot } = require('../store');
+const { projectOf } = require('../claude-project');
 
 const PROJECTS_DIR = path.join(CLAUDE_HOME, 'projects');
 
@@ -52,9 +53,9 @@ function stateDirs() {
 // Claude Code appends to the session transcript all through a turn, so a fresh mtime means "working".
 function transcriptMtime(cwd, cliSessionId) {
   if (!cwd || !cliSessionId) return 0;
-  const dir = String(cwd).replace(/[^A-Za-z0-9]/g, '-');
-  try { return fs.statSync(path.join(PROJECTS_DIR, dir, `${cliSessionId}.jsonl`)).mtimeMs; } catch { return 0; }
+  try { return fs.statSync(transcriptFile(cwd, cliSessionId)).mtimeMs; } catch { return 0; }
 }
+const transcriptFile = (cwd, cliSessionId) => path.join(PROJECTS_DIR, String(cwd).replace(/[^A-Za-z0-9]/g, '-'), `${cliSessionId}.jsonl`);
 
 // Desktop session records are 50-100 KB each and there can be hundreds. Parse only changed files.
 const recordCache = new Map(); // file -> { mtimeMs, rec }
@@ -95,6 +96,8 @@ function desktopRecords(sinceMs) {
             lastFocusedAt: j.lastFocusedAt || 0,
             latestUserFrameAt: j.latestUserFrameAt || 0,
             completedTurns: j.completedTurns || 0,
+            // A thread of a Claude project that has a coordinator chat (claude-project.js reads which).
+            projectThread: !!(j.remoteControlSpawn && j.remoteControlSpawn.projectThreadChild),
             summary: j.postTurnSummary ? { status_category: j.postTurnSummary.status_category, status_detail: j.postTurnSummary.status_detail, needs_action: j.postTurnSummary.needs_action } : null,
             summaryFresh: !!(j.postTurnSummary && j.postTurnSummaryFor && j.postTurnSummaryFor === j.lastAssistantUuid),
           };
@@ -123,11 +126,13 @@ function hookStates() {
   return [...byKey.values()];
 }
 
+const claudeProject = r => (r.projectThread && r.cwd && r.cliSessionId ? projectOf(r.id, transcriptFile(r.cwd, r.cliSessionId)) : null);
+
 function snapshot(cfg = loadConfig()) {
   const now = Date.now();
   const since = now - Math.max(cfg.windowHours * 3600 * 1000, cfg.projectDays * DAY);
   const records = desktopRecords(since).map(r => (now - r.lastActivityAt < cfg.windowHours * 3600 * 1000 + DAY
-    ? { ...r, tm: transcriptMtime(r.cwd, r.cliSessionId) } : r));
+    ? { ...r, tm: transcriptMtime(r.cwd, r.cliSessionId), claudeProject: claudeProject(r) } : r));
   return { now, host: process.env.COMPUTERNAME || os.hostname(), provider: 'claude', records, hooks: hookStates() };
 }
 
