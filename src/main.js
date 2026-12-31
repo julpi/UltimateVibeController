@@ -21,7 +21,7 @@ const http = require('node:http');
 const { spawn, execFile } = require('node:child_process');
 
 const R = require('./render');
-const { Fireworks } = require('./fireworks');
+const { createShow } = require('./easter-egg');
 const C = require('./controls');
 const A = require('./actions');
 const Layout = require('./layout');
@@ -566,7 +566,7 @@ function drawStrip() {
         svg = withHoldMark(svg, under, face, null, false, n === span - 1);
         svg = dimIfUnavailable(svg, bind(under)[namedBy(bind(under), face)]);
       }
-      if (fireworks) svg = fireworks.applyStrip(svg, i);
+      if (show) svg = show.applyStrip(svg, i);
       const key = `strip:${i}`;
       if (lastSent.get(key) === svg) return;
       lastSent.set(key, svg);
@@ -597,7 +597,7 @@ function draw() {
       if (f.until > now) svg = flashOverlay(svg, f.kind);
       else flash.delete(k.index);
     }
-    if (fireworks) svg = fireworks.apply(svg, k.row, k.col);
+    if (show) svg = show.apply(svg, k.row, k.col);
     // Cheap change test: the SVG string is the face's identity.
     if (lastSent.get(k.index) === svg) continue;
     lastSent.set(k.index, svg);
@@ -994,7 +994,7 @@ const D = {
   model: (i, long) => modelPress(i, long),
   effortStep: delta => effortStep(delta),
   effortPress: i => effortPress(i),
-  fireworks: () => startFireworks(),
+  fireworks: () => startShow(),
   // Made-up subthreads must not light Approve: it acts on the real chat on screen.
   assistantWaiting: () => {
     const s = assistantPage.summary();
@@ -1078,31 +1078,32 @@ function checkActiveTarget() {
 }
 
 // ---------- connect, and reconnect when the pad comes back ----------
-// ---------- easter egg: fireworks ----------
-// Fireworks across the keys and the strip for 15 s, drawn in front of the faces so their state
-// stays readable. Set off by a gesture binding (by default: the knob pressed three times).
-let fireworks = null;
-let fireworksTimer = null;
-let fireworksBusy = false;
-function startFireworks() {
+// ---------- easter egg ----------
+// Fireworks in front of the faces for 15 s, or the glass shatters and falls: one of the two at
+// random (easter-egg.js). Set off by a gesture binding (by default: the knob pressed three times).
+let show = null;
+let showTimer = null;
+let showBusy = false;
+function startShow() {
   if (!deck) return;
-  fireworks = new Fireworks(C.COLS, C.ROWS, 15000, Math.min(C.STRIPS.length, protocol.stripCount || 0));
-  clearInterval(fireworksTimer);
-  log('fireworks!');
-  fireworksTimer = setInterval(() => {
-    if (!fireworks || !deck) return;
-    if (!fireworks.active) {
-      clearInterval(fireworksTimer);
-      fireworks = null;
+  const picked = createShow({ cols: C.COLS, rows: C.ROWS, strips: Math.min(C.STRIPS.length, protocol.stripCount || 0), only: loadConfig().easterEgg });
+  show = picked.show;
+  clearInterval(showTimer);
+  log(`easter egg: ${picked.name}!`);
+  showTimer = setInterval(() => {
+    if (!show || !deck) return;
+    if (!show.active) {
+      clearInterval(showTimer);
+      show = null;
       repaintAll();
       return;
     }
     // One frame at a time: the next waits until the pad has taken the last one.
-    if (fireworksBusy) return;
-    fireworks.step();
-    fireworksBusy = true;
+    if (showBusy) return;
+    show.step();
+    showBusy = true;
     draw();
-    Promise.resolve(deck.queue).then(() => { fireworksBusy = false; }, () => { fireworksBusy = false; });
+    Promise.resolve(deck.queue).then(() => { showBusy = false; }, () => { showBusy = false; });
   }, 120);
 }
 

@@ -477,7 +477,7 @@ The old names from the `gestures` setting, such as `model` or `page`, still work
 | `effort.down` | One reasoning level down; applied once the knob rests. | effort |
 | `effort.up` | One reasoning level up; applied once the knob rests. | effort |
 | `effort.apply` | Apply the level picked with the knob now, without waiting. | effort |
-| `fireworks` | Fireworks across the pad for 15 seconds. | blank |
+| `fireworks` | The Easter egg: fireworks across the pad, or its screens shatter and fall, at random. | blank |
 | `none` | Does nothing. | blank |
 
 For editors, the deck writes two files next to `config.json` at every start, built from the same
