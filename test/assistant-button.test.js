@@ -90,6 +90,19 @@ test('the slot can be left out: the first number no other key has', () => {
   assert.deepEqual(r.problems, []);
 });
 
+test('a slot number another key shows does not cost the assistant its key', () => {
+  const r = layout({ key2: { single: OPEN, slot: 1 } });
+  assert.equal(r.assistant, 'key2');
+  assert.deepEqual([r.controls.key1.slot, r.controls.key2.slot, r.slotsPerPage], [1, 2, 6]);
+  assert.deepEqual(r.problems, []);
+});
+
+test('Hide on a hold needs no slot number either', () => {
+  const r = layout({ key1: { single: OPEN, long: 'slot.hide' } });
+  assert.deepEqual(r.controls.key1, SESSION);
+  assert.deepEqual(r.problems, []);
+});
+
 test('no key for it: every key keeps its sessions', () => {
   for (const key1 of [{ single: 'slot.jump', slot: 1 }, null]) {
     const r = layout({ key1 });

@@ -107,13 +107,15 @@ function control(id, entry, problems, where) {
     else b.face = 'blank'; // a round button jumping to a session: nothing to draw
   }
   const usesSlot = b.face === 'slot' || fields.some(g => (ACTIONS[b[g]]?.needs || []).includes('slot'));
-  if (usesSlot && !('slot' in entry)) fail(`${where}: a slot face or action needs "slot"`);
+  // The assistant's key needs no slot number: it gets one (placeAssistant).
+  const forAssistant = c.kind === 'key' && b.single === ASSISTANT;
+  if (usesSlot && !forAssistant && !('slot' in entry)) fail(`${where}: a slot face or action needs "slot"`);
   if (bad.length) {
     problems.push(...bad.map(m => `${m}; ${id} turned off`));
     return off();
   }
   // A slot nothing uses is dropped, so it does not count as a session key.
-  if (b.slot && !usesSlot && !(c.kind === 'key' && b.single === ASSISTANT)) {
+  if (b.slot && !usesSlot && !forAssistant) {
     ignored(`${where}.slot: nothing on this control uses a slot`);
     delete b.slot;
   }
@@ -153,7 +155,10 @@ function placeAssistant(controls, setBy, problems) {
   for (const id of ids) {
     const { icon, label, ...b } = controls[id];
     let slot = b.slot;
-    if (!slot) for (slot = 1; Object.values(controls).some(x => x.slot === slot);) slot++;
+    // Without a number, or with one an earlier key shows, the assistant's key takes the first free
+    // one: it must not be lost to a duplicate (dropDuplicates).
+    const taken = id === first && C.KEYS.some(k => k.index < C.BY_ID[id].index && controls[k.id].slot === slot && ['slot', 'assistant'].includes(controls[k.id].face));
+    if (!slot || taken) for (slot = 1; Object.values(controls).some(x => x.slot === slot);) slot++;
     controls[id] = { ...b, face: 'slot', slot, single: 'slot.jump', long: b.long || 'slot.hide', ...(id === first ? { assistant: true } : {}) };
     if (id !== first && rank(id) === top) problems.push(`${setBy.get(id)?.where || `layout.controls.${id}`}: the assistant is already on ${first}; ${id} is a session key`);
   }

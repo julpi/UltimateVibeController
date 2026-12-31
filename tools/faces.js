@@ -35,7 +35,7 @@ pictures.stop();
 // --assistant: the page of the assistant's subthreads, open (made-up ones with --demo).
 const assistantPage = createAssistantPage();
 assistantPage.update(demo && assistant ? { ...assistant, threads: () => sampleThreads() } : assistant, loadConfig(), LAYOUT.controls);
-if (process.argv.includes('--assistant')) assistantPage.perform({ log: console.log, alert() {}, repaintAll() {} }, 'assistant.open', {});
+if (process.argv.includes('--assistant') && assistantPage.canOpen()) assistantPage.perform({ log: console.log, alert() {}, repaintAll() {} }, 'assistant.open', {});
 
 const KEY_PX = 112;
 R.setKeySize(KEY_PX);
