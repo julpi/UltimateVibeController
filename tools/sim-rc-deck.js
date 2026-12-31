@@ -23,6 +23,10 @@ cp.spawn = (cmd, args) => {
   return p;
 };
 cp.execFile = () => new EventEmitter();
+// The made-up computer is set to English, whatever this one is set to.
+const { execFileSync } = cp;
+const system = { AppleLanguages: '( "en-US" )', AppleLocale: 'en_US' };
+cp.execFileSync = (cmd, args, ...more) => (String(cmd).endsWith('defaults') ? system[args.at(-1)] || '' : execFileSync(cmd, args, ...more));
 let pad;
 const faces = [];
 class Deck extends EventEmitter {
@@ -71,6 +75,7 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   session('b');
   await sleep(1800);
   const out = {};
+  out.english = faces[7].includes('>APPROVE<');
   await key(10); // Ship with two sessions and none chosen: goes to neither
   out.unaimed = [...got.a, ...got.b];
   typed.length = 0;
