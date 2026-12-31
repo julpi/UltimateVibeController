@@ -177,8 +177,10 @@ test('a chat you opened in the app is told from one the pad opened', () => {
   let t = 0;
   const a = createArrival({ now: () => t });
   a.go('local_b');
-  assert.equal(a.mine('local_b'), true);
   assert.equal(a.mine('local_a'), false);
+  assert.equal(a.mine('local_b'), true);
+  assert.equal(a.mine('local_b'), false, 'you went back there yourself');
+  a.go('local_b');
   t = 11e3;
   assert.equal(a.mine('local_b'), false);
 });

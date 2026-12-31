@@ -151,5 +151,11 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   m = typed.length;
   log8('local_d'); press8(); await sleep(50);
   out.justLeft = typed.length > m;
+  // The same with the keys on b: the press is not for b any more.
+  await sleep(1800);
+  await key(slotKey('b'));
+  const sent = got.b.length;
+  log8('local_e'); pad.emit('down', 'key', 9); pad.emit('up', 'key', 9); await sleep(250);
+  out.bAfterLeaving = got.b.length - sent;
   process.stdout.write(`RESULT ${JSON.stringify(out)}\n`, () => process.exit(0));
 })();

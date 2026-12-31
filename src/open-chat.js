@@ -82,8 +82,13 @@ function createArrival({ now = Date.now } = {}) {
       if (openChat === undefined || openChat === to.id || now() - to.at > ARRIVE_MS) to.there = true;
       return !to.there;
     },
-    // Whether the pad opened this chat, rather than you in the app.
-    mine: id => !!to && to.id === id && now() - to.at < MINE_MS,
+    // Asked when a chat comes on screen: whether the pad opened it, rather than you in the app. True
+    // once for each go(): coming back to it later is your doing.
+    mine(id) {
+      const yes = !!to && to.id === id && now() - to.at < MINE_MS;
+      if (yes) to = null;
+      return yes;
+    },
   };
 }
 

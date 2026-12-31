@@ -1109,6 +1109,7 @@ const D = {
 // Runs one action for a pressed control k ({ id, index, slot }), then refreshes the session
 // state soon after, so the keys catch up with what the press did.
 function perform(name, k) {
+  followChat(); // the press is for what is on screen now
   if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
   if (A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
 }
@@ -1151,7 +1152,7 @@ function effortStep(delta) {
 // Approve, Reject and Stop go to that chat, so they follow it as soon as it changes (open-chat.js).
 const { openChat } = getProvider('claude');
 let lastOpenChat = openChat();
-setInterval(() => {
+function followChat() {
   const id = openChat();
   if (id === lastOpenChat) return;
   lastOpenChat = id;
@@ -1160,7 +1161,8 @@ setInterval(() => {
   if (id && !arrival.mine(id)) aim.clear();
   checkActiveTarget();
   refreshAndDraw();
-}, 300);
+}
+setInterval(followChat, 300);
 
 // ---------- foreground-driven switching ----------
 let lastTarget = targetKey();
