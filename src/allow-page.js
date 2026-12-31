@@ -1,8 +1,8 @@
 // The other choices of a permission request, on the pad: hold Approve, and what the request offers
-// besides "allow once" and "deny" comes up over the session keys. Always allow, Allow and switch to
-// Auto, and a note for Claude that goes out with Reject.
+// comes up over the session keys: Allow once, which is Approve's own tap, Always allow, and Allow and
+// switch to Auto. Hold Reject, and a window takes a note that goes to Claude with the rejection.
 //
-// A tap on Approve does what it always did, and until the hold no other key changes. On the page a
+// Taps do what they always did, and until Approve is held no other key changes. On the page a
 // choice acts at once: the hold was the second thought. Approve still allows once, Reject rejects.
 //
 // Built like the page of a question's choices (question-page.js): it replaces whole bindings, and a
@@ -13,14 +13,15 @@ const { SETTLE_MS, OFF, LEAVES, areaOf, pieces, clean } = require('./question-pa
 const GESTURES = [...C.GESTURES, ...C.TURNS];
 const REMAP = {
   'page.toggle': 'allow.close', 'page.prev': 'allow.close',
-  'voice.toggle': 'allow.note', 'voice.send-slow': 'none', 'voice.call': 'none', 'voice.hold': 'none',
+  'voice.toggle': 'none', 'voice.send-slow': 'none', 'voice.call': 'none', 'voice.hold': 'none',
 };
 for (const a of OFF) REMAP[a] = 'none';
 
-const LABELS = { always: 'Always allow', auto: 'Allow, then Auto' };
+const ONCE = { id: 'once', scope: 'request', detail: '' };
+const LABELS = { once: 'Allow once', always: 'Always allow', auto: 'Allow, then Auto' };
 // How far a choice reaches, as the plugin names it (plugin/hooks/link.mjs, choicesOf).
-const CHIPS = { acceptEdits: 'ACCEPT EDITS', session: 'WHOLE SESSION', localSettings: 'THIS PROJECT', projectSettings: 'PROJECT, TEAM', userSettings: 'EVERYWHERE' };
-const known = c => c && Object.hasOwn(LABELS, c.id) && Object.hasOwn(CHIPS, c.scope);
+const CHIPS = { request: 'THIS REQUEST', acceptEdits: 'ACCEPT EDITS', session: 'WHOLE SESSION', localSettings: 'THIS PROJECT', projectSettings: 'PROJECT, TEAM', userSettings: 'EVERYWHERE' };
+const known = c => c && c.id !== ONCE.id && Object.hasOwn(LABELS, c.id) && Object.hasOwn(CHIPS, c.scope);
 
 // base(id)      the control's binding without this page
 // controls()    the layout in force
@@ -29,13 +30,12 @@ const known = c => c && Object.hasOwn(LABELS, c.id) && Object.hasOwn(CHIPS, c.sc
 function createAllowPage({ base, controls, canType = () => true, changed = () => {}, now = Date.now }) {
   let ask = null;
   let info = {};
-  let st = null;     // { id, at, read, note } for `ask`
+  let st = null;     // { id, at, read } for `ask`
   let open = false;
   let window = null; // the open window for the note
   let seq = 0;
-  const kept = new WeakMap(); // ask -> its st, so a note outlives a visit to another session
 
-  const choices = () => ask.choices.filter(known);
+  const choices = () => [ONCE, ...ask.choices.filter(known)];
 
   function change(fn) {
     const all = () => new Map(C.PRESSABLE.map(c => [c.id, JSON.stringify(bind(c.id))]));
@@ -49,20 +49,22 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
     window = null;
     if (w) w.close();
   }
-  const close = () => { if (open) { closeWindow(); change(() => { open = false; }); } };
+  const close = () => { if (open) change(() => { open = false; }); };
+  // What holding Reject does meanwhile. The layout's own hold wins, but for clearing the message box:
+  // these sessions have none.
+  const rejectHold = b => (canType() && (!b.long || b.long === 'composer.clear') ? { long: 'allow.note' } : {});
 
   // The request the keys are on now, or null. A question has its own page, and a plugin from before
   // this page sends no choices.
   function update(a, more = {}) {
     info = more;
-    const next = a && !a.questions && Array.isArray(a.choices) && (a.choices.some(known) || canType()) ? a : null;
+    const next = a && !a.questions && Array.isArray(a.choices) ? a : null;
     if (next === ask) return;
     closeWindow();
     change(() => {
       open = false;
       ask = next;
-      if (ask && !kept.has(ask)) kept.set(ask, { id: ++seq, at: 0, read: 0, note: '' });
-      st = ask && kept.get(ask);
+      st = ask && { id: ++seq, at: 0, read: 0 };
     });
   }
 
@@ -70,9 +72,11 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
     const b = open ? controls()[id] || {} : base(id);
     if (!ask) return b;
     const on = { on: st.id };
-    if (!open) return b.single === 'approve' && !b.long ? { ...b, long: 'allow.open', ...on } : b;
+    if (!open) {
+      if (b.single === 'approve' && !b.long) return { ...b, long: 'allow.open', ...on };
+      return b.single === 'reject' && rejectHold(b).long ? { ...b, ...rejectHold(b), ...on } : b;
+    }
     const items = choices().map(c => ({ face: 'allow.choice', single: 'allow.pick', option: c.id }));
-    if (canType()) items.push({ face: 'allow.note', single: 'allow.note', ...(st.note ? { long: 'allow.clear' } : {}) });
     const area = areaOf(controls(), items.length + 1);
     if (id === area.card) return { face: 'allow.card', single: 'allow.close', ...on };
     const at = area.rest.indexOf(id);
@@ -80,19 +84,17 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
     const turns = Object.fromEntries(C.TURNS.filter(g => b[g]).map(g => [g, b[g]]));
     if (id === 'knob') Object.assign(turns, { left: 'allow.read-prev', right: 'allow.read-next' });
     if (b.single === 'approve') return { face: 'allow.once', single: 'allow.once', ...turns, ...on };
-    if (b.single === 'reject') return { face: 'allow.reject', single: 'allow.reject', ...turns, ...on };
+    if (b.single === 'reject') return { face: 'allow.reject', single: 'allow.reject', ...rejectHold(b), ...turns, ...on };
     const own = { ...b, ...turns, ...(id === 'knob' ? on : {}) };
     for (const g of C.GESTURES) {
       if (b[g] === 'approve') own[g] = 'allow.once';
       else if (b[g] === 'reject') own[g] = 'allow.reject';
       else if (Object.hasOwn(REMAP, b[g])) own[g] = REMAP[b[g]];
-      if (own[g] === 'allow.note' && !canType()) own[g] = 'none';
       if (own[g] !== b[g] && /^allow\./.test(own[g])) Object.assign(own, on);
     }
     if (own.single !== b.single) {
       for (const f of ['image', 'icon', 'label', 'slot']) delete own[f];
-      if (own.single === 'allow.note') Object.assign(own, { face: 'voice', label: 'Note' });
-      else own.face = own.single === 'allow.close' ? 'allow.page' : 'blank';
+      own.face = own.single === 'allow.close' ? 'allow.page' : 'blank';
     }
     return own;
   }
@@ -108,10 +110,9 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
     }
     const no = why => { d.log(`allow: ${why}`); d.alert(k.index); return true; };
     const yes = () => { d.ok(k.index); return true; }; // which draws what changed, and only that
-    if (!ask || k.on !== st.id || open === (action === 'allow.open')) return no('the keys changed under this press');
+    if (!ask || k.on !== st.id || (action !== 'allow.note' && open === (action === 'allow.open'))) return no('the keys changed under this press');
     const send = (behavior, more) => {
       if (now() - st.at < SETTLE_MS) return no('the choices only just came up');
-      if (window) return no('the note is still being written');
       const why = d.answerRequest(ask, behavior, more);
       return why ? no(why) : yes();
     };
@@ -119,24 +120,26 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
     switch (action) {
       case 'allow.open': change(() => { open = true; st.at = now(); st.read = 0; }); return yes();
       case 'allow.close': close(); return yes();
-      case 'allow.pick': return send('allow', { choice: k.option });
+      case 'allow.pick': return send('allow', k.option === ONCE.id ? {} : { choice: k.option });
       case 'allow.once': return send('allow', {});
-      case 'allow.reject': return send('deny', st.note ? { note: st.note } : {});
+      case 'allow.reject': return send('deny', {});
       case 'allow.read-next': return read(1);
       case 'allow.read-prev': return read(-1);
-      case 'allow.clear': change(() => { st.note = ''; }); return yes();
       case 'allow.note': {
         if (window) return no('the window is already open');
         const mine = { close: () => {} };
         window = mine;
+        const about = ask;
         mine.close = d.typeAnswer({
-          title: info.title || '', question: `${ask.tool}: ${clean(ask.summary)}\n\nYour note goes to Claude when you press Reject on the pad.`,
-          text: st.note, button: 'Use this note',
+          title: info.title || '', text: '', button: 'Reject with note',
+          question: `${ask.tool}: ${clean(ask.summary)}\n\nReject this, and tell Claude what to do instead:`,
         }, text => {
-          if (window !== mine) return;
+          if (window !== mine) return; // answered elsewhere meanwhile
           window = null;
-          if (text !== null) change(() => { st.note = String(text).trim(); });
-          d.draw();
+          const note = String(text || '').trim();
+          if (!note) return;
+          const why = d.answerRequest(about, 'deny', { note });
+          if (why) no(why); else yes();
         }) || mine.close;
         return yes();
       }
@@ -164,7 +167,6 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
         const c = choices().find(x => x.id === b.option);
         return { id: c.id, label: LABELS[c.id], chip: CHIPS[c.scope], detail: clean(c.detail), reading: readAt().option === c.id };
       }
-      case 'allow.note': return { text: clean(st.note), waiting: !!window };
       default: return null;
     }
   }
@@ -173,11 +175,14 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
     const { option } = readAt();
     return {
       label: option === null ? 'Q' : letter(option), at: option === null ? 0 : choices().findIndex(c => c.id === option) + 1,
-      of: choices().length + 1, other: canType(), voice: 'NOTE',
+      of: choices().length + 1, other: false,
     };
   }
 
-  return { update, bind, perform, show, strip, isOpen: () => open };
+  // Which choice a tap on Approve is, for the circle on that key.
+  const tap = () => (ask ? ONCE.id : null);
+
+  return { update, bind, perform, show, strip, tap, isOpen: () => open };
 }
 
 module.exports = { createAllowPage, SETTLE_MS };

@@ -38,7 +38,6 @@ function rig({ controls = DEFAULT.controls, canType = true } = {}) {
   r.slots = C.KEYS.map(k => k.id).filter(id => ['slot', 'assistant'].includes((controls[id] || {}).face));
   r.faces = () => r.slots.map(id => r.bind(id).face.replace('allow.', ''));
   r.key = option => r.slots.find(id => r.bind(id).option === option);
-  r.note = () => r.slots.find(id => r.bind(id).face === 'allow.note');
   return r;
 }
 
@@ -52,48 +51,52 @@ test('nothing changes without a request, for a question, or for a plugin that se
   same();
 });
 
-test('a request only gives Approve a hold: its tap and every other key stay', () => {
+test('a request only changes what holding Approve and Reject does: taps and every other key stay', () => {
   const r = rig();
   r.ask();
-  for (const c of C.PRESSABLE) if (c.id !== r.approve) assert.deepEqual(r.bind(c.id), DEFAULT.controls[c.id] || {}, c.id);
+  for (const c of C.PRESSABLE) if (![r.approve, r.reject].includes(c.id)) assert.deepEqual(r.bind(c.id), DEFAULT.controls[c.id] || {}, c.id);
   const { single, long, face } = r.bind(r.approve);
   assert.deepEqual([single, long, face], ['approve', 'allow.open', 'approve']);
+  assert.deepEqual([r.bind(r.reject).single, r.bind(r.reject).long], ['reject', 'allow.note']);
+  assert.equal(r.page.tap(), 'once'); // what the circle on Approve says
   assert.equal(r.page.perform(r.d, 'approve', {}), false); // the tap is still the deck's own
 });
 
-test('a hold you set yourself on Approve wins', () => {
-  const id = at(DEFAULT.controls, 'approve');
-  const controls = { ...DEFAULT.controls, [id]: { ...DEFAULT.controls[id], long: 'next' } };
-  const r = rig({ controls });
-  r.ask();
-  assert.deepEqual(r.bind(id), controls[id]);
+test('a hold you set yourself on Approve or Reject wins', () => {
+  for (const id of [at(DEFAULT.controls, 'approve'), at(DEFAULT.controls, 'reject')]) {
+    const controls = { ...DEFAULT.controls, [id]: { ...DEFAULT.controls[id], long: 'next' } };
+    const r = rig({ controls });
+    r.ask();
+    assert.deepEqual(r.bind(id), controls[id]);
+  }
 });
 
 test('held: only what this request offers, then the first key leads back', () => {
   const r = rig();
   r.ask();
   r.press(r.approve, 'long');
-  assert.deepEqual(r.faces(), ['card', 'choice', 'choice', 'note', 'blank', 'blank']);
+  assert.deepEqual(r.faces(), ['card', 'choice', 'choice', 'choice', 'blank', 'blank']);
+  assert.deepEqual(r.show(r.key('once')), { id: 'once', label: 'Allow once', chip: 'THIS REQUEST', detail: '', reading: false });
   assert.deepEqual(r.show(r.key('always')), { id: 'always', label: 'Always allow', chip: 'ACCEPT EDITS', detail: '', reading: false });
   assert.equal(r.show(r.key('auto')).chip, 'WHOLE SESSION');
   assert.equal(r.show(r.slots[0]).back, 'Sessions');
-  assert.deepEqual([r.bind(r.approve).long, r.bind(r.reject).long], [undefined, undefined]);
+  assert.deepEqual([r.bind(r.approve).long, r.bind(r.reject).long], [undefined, 'allow.note']);
   r.press(r.slots[0]);
   assert.equal(r.page.isOpen(), false);
   assert.deepEqual(r.sent, []);
   r.ask([AUTO]);
   r.press(r.approve, 'long');
-  assert.deepEqual(r.faces(), ['card', 'choice', 'note', 'blank', 'blank', 'blank']);
+  assert.deepEqual(r.faces(), ['card', 'choice', 'choice', 'blank', 'blank', 'blank']);
 });
 
 test('a choice acts at once, and once', () => {
-  for (const id of ['always', 'auto']) {
+  for (const id of ['once', 'always', 'auto']) {
     const r = rig();
     r.ask();
     r.press(r.approve, 'long');
     const b = r.bind(r.key(id));
     r.press(r.key(id));
-    assert.deepEqual(r.sent, [['allow', { choice: id }]]);
+    assert.deepEqual(r.sent, [['allow', id === 'once' ? {} : { choice: id }]]);
     assert.equal(r.page.isOpen(), false);
     r.run(r.slots[1], 'single', b); // the same press again, late
     assert.equal(r.sent.length, 1);
@@ -136,66 +139,56 @@ test('a choice that could not be sent leaves the page as it was', () => {
   assert.deepEqual([r.sent, r.alerts, r.page.isOpen()], [[], 1, true]);
 });
 
-test('a note goes out with Reject, only from the page that shows it, and a hold clears it', () => {
+test('Reject held: a window for a note, and using it rejects with your words', () => {
+  for (const open of [false, true]) {
+    const r = rig();
+    r.ask();
+    if (open) r.press(r.approve, 'long');
+    r.press(r.reject, 'long');
+    assert.match(r.window.opts.question, /Bash: rm created-file.txt/);
+    assert.equal(r.window.opts.button, 'Reject with note');
+    r.press(r.reject, 'long'); // already open
+    assert.deepEqual([r.sent, r.alerts], [[], 1]);
+    r.window.done('  Use the Trash ');
+    assert.deepEqual(r.sent, [['deny', { note: 'Use the Trash' }]]);
+  }
+});
+
+test('a cancelled or empty note rejects nothing, and an answer elsewhere closes the window', () => {
   const r = rig();
-  const a = r.ask();
-  r.press(r.approve, 'long');
-  r.press(r.note());
-  assert.match(r.window.opts.question, /Reject/);
-  assert.equal(r.show(r.note()).waiting, true);
-  r.window.done('  Use the Trash ');
-  assert.equal(r.show(r.note()).text, 'Use the Trash');
+  r.ask();
+  for (const text of [null, '  ']) {
+    r.press(r.reject, 'long');
+    r.window.done(text);
+  }
   assert.deepEqual(r.sent, []);
-  r.press(r.slots[0]);
-  assert.deepEqual(r.bind(r.reject), DEFAULT.controls[r.reject]); // out of sight: a plain Reject
-  r.page.update(a, {});
-  r.press(r.approve, 'long');
-  assert.equal(r.show(r.note()).text, 'Use the Trash');
-  r.press(r.reject);
-  assert.deepEqual(r.sent, [['deny', { note: 'Use the Trash' }]]);
-  r.ask();
-  r.press(r.approve, 'long');
-  r.press(r.note());
-  r.window.done('No');
-  r.press(r.note(), 'long');
-  assert.equal(r.show(r.note()).text, '');
-  r.press(r.reject);
-  assert.deepEqual(r.sent[1], ['deny', {}]);
-});
-
-test('while the note is being typed Reject waits for it; a cancelled window keeps the old note', () => {
-  const r = rig();
-  r.ask();
-  r.press(r.approve, 'long');
-  r.press(r.note());
-  r.press(r.reject);
-  assert.deepEqual([r.sent, r.alerts], [[], 1]);
-  r.window.done('one');
-  r.press(r.note());
-  assert.equal(r.window.opts.text, 'one');
-  r.window.done(null);
-  assert.equal(r.show(r.note()).text, 'one');
-  r.press(r.note());
-  r.page.update(null); // answered on the phone
+  r.press(r.reject, 'long');
+  const { done } = r.window;
+  r.page.update(null);
   assert.equal(r.closedWindows, 1);
+  r.ask();
+  done('late');
+  assert.deepEqual(r.sent, []);
+  r.press(r.reject, 'long');
+  r.refuse = 'gone';
+  r.window.done('x');
+  assert.equal(r.alerts, 1);
 });
 
-test('where nothing can be typed there is no note, and with no choices either no hold', () => {
+test('where nothing can be typed, holding Reject is what the layout says', () => {
   const r = rig({ canType: false });
   r.ask();
+  assert.deepEqual(r.bind(r.reject), DEFAULT.controls[r.reject]);
   r.press(r.approve, 'long');
-  assert.equal(r.note(), undefined);
-  r.ask([]);
-  assert.deepEqual(r.bind(r.approve), DEFAULT.controls[r.approve]);
+  assert.equal(r.bind(r.reject).long, undefined);
 });
 
-test('while it is open nothing sends a message or changes the session; Voice is the note', () => {
+test('while it is open nothing sends a message or changes the session', () => {
   const r = rig();
   r.ask();
   r.press(r.approve, 'long');
   const by = action => at(DEFAULT.controls, action);
-  for (const a of ['new', 'ship', 'plan', 'model.next']) for (const g of C.GESTURES) assert.ok([undefined, 'none'].includes(r.bind(by(a))[g]), `${a} ${g}`);
-  assert.equal(r.bind(by('voice.toggle')).single, 'allow.note');
+  for (const a of ['new', 'ship', 'plan', 'model.next', 'voice.toggle']) for (const g of C.GESTURES) assert.ok([undefined, 'none'].includes(r.bind(by(a))[g]), `${a} ${g}`);
   for (const a of ['stop', 'next', 'project.next']) assert.equal(r.bind(by(a)).single, a);
   assert.equal(r.page.perform(r.d, 'next', { index: 0 }), false); // leads elsewhere: closes, and does its own work
   assert.equal(r.page.isOpen(), false);
@@ -210,8 +203,7 @@ test('few session keys: the choices take other keys rather than go missing', () 
   r.ask();
   r.press(r.approve, 'long');
   const faces = C.KEYS.map(k => r.bind(k.id).face);
-  assert.equal(faces.filter(f => f === 'allow.choice').length, 2);
-  assert.ok(faces.includes('allow.note'));
+  assert.equal(faces.filter(f => f === 'allow.choice').length, 3);
   assert.equal(r.bind(r.approve).face, 'allow.once');
 });
 
@@ -225,7 +217,7 @@ test('the knob reads the whole request, then each choice', () => {
   for (let i = 0; i < 20; i++) { r.run('knob', 'right'); seen += ` ${r.show(r.slots[0]).lines.join(' ')}`; }
   assert.match(seen, /npm test/);
   assert.equal(r.show(r.key('always')).reading, true);
-  assert.deepEqual(r.page.strip(), { label: 'A', at: 1, of: 2, other: true, voice: 'NOTE' });
+  assert.deepEqual(r.page.strip(), { label: 'B', at: 2, of: 3, other: false });
 });
 
 test('faces: amber says it reaches further, and text from outside cannot break one', () => {
@@ -233,12 +225,24 @@ test('faces: amber says it reaches further, and text from outside cannot break o
   const face = (name, v) => R.allowFace({ face: `allow.${name}` }, v);
   const all = [face('choice', { id: 'always', label: 'Always allow', chip: 'THIS PROJECT', detail: evil, reading: true }),
     face('choice', { id: 'auto', label: 'Allow, then Auto', chip: 'WHOLE SESSION', detail: '', reading: false }),
-    face('note', { text: evil, waiting: false }), face('note', { text: '', waiting: true }), face('once', null), face('reject', null),
+    face('once', null), face('reject', null),
     face('card', { label: evil, count: '', lines: [evil], more: false, back: 'Sessions' })];
   for (const svg of all) { assert.ok(!svg.includes('<b>')); assert.doesNotThrow(() => R.toPng(svg)); }
   assert.ok(all[0].includes(R.COLORS.input) && all[0].includes('THIS PROJECT'));
-  assert.match(all[2], /WITH REJECT/);
   assert.equal(R.allowFace({ face: 'slot' }, null), null);
-  const voice = R.stripWidget('voice', { level: 'high', tick: 0, question: { label: 'Q', at: 0, of: 2, other: true, voice: 'NOTE' } })[0];
-  assert.match(voice, />NOTE</);
+});
+
+test('every choice has its own icon, and the circle on Approve carries the one a tap runs', () => {
+  const icons = ['once', 'always', 'auto'].map(id => R.CHOICE_ICONS[id]);
+  assert.equal(new Set([...icons, R.ICONS.approve]).size, 4);
+  for (const id of ['once', 'always', 'auto']) {
+    assert.ok(R.allowFace({ face: 'allow.choice' }, { id, label: 'x', chip: 'y', detail: '', reading: false }).includes(R.CHOICE_ICONS[id]));
+  }
+  assert.ok(R.allowFace({ face: 'allow.once' }, null).includes(R.CHOICE_ICONS.once));
+  const ask = { title: 'Tidy up', tool: 'Bash', text: 'rm x', more: 2 };
+  assert.ok(R.askFace('approve', { ...ask, tap: 'once' }).includes(R.CHOICE_ICONS.once));
+  assert.match(R.askFace('approve', { ...ask, tap: 'once' }), />\+2</);
+  assert.ok(!R.askFace('approve', ask).includes(R.CHOICE_ICONS.once));
+  const once = R.allowFace({ face: 'allow.choice' }, { id: 'once', label: 'Allow once', chip: 'THIS REQUEST', detail: '', reading: false });
+  assert.ok(!once.includes(R.COLORS.input)); // amber is for what reaches further
 });

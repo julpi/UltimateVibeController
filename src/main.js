@@ -430,7 +430,7 @@ const questionPage = createQuestionPage({
   canType: () => process.platform === 'darwin',
   changed: same => dropTaps(same),
 });
-// Approve held on a permission request: its other choices (allow-page.js). A request is a question or
+// Approve held on a permission request: its choices; Reject held: a note (allow-page.js). A request is a question or
 // not, so only one of the two pages is ever in play.
 const allowPage = createAllowPage({
   base: id => questionPage.bind(id),
@@ -484,6 +484,7 @@ function faceFor(b) {
   if (ask) {
     return R.askFace(b.single, {
       title: aimed().title, tool: ask.tool, text: ask.summary, more: link.asksOf(ask.session).length - 1,
+      tap: b.single === 'approve' ? allowPage.tap() : null,
     });
   }
   if (b.face === 'question.page') return R.pageFace(questionPage.page(), questionPage.pages(), 0, sourceInfo(), questionPage.perPage());

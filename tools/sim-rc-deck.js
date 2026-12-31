@@ -123,14 +123,22 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
     while (!there() && performance.now() - t < 2000) await sleep(2);
     return performance.now() - t;
   };
-  const opened = await timed(8, 700, () => faces[1].includes('ACCEPT EDITS'));
-  out.allow = { page: faces[0].includes('rm made.txt') && faces[2].includes('WHOLE SESSION') && faces[3].includes('>Add note<') && faces[7].includes('>APPROVE<') };
+  const opened = await timed(8, 700, () => faces[2].includes('ACCEPT EDITS'));
+  out.allow = { page: faces[0].includes('rm made.txt') && faces[1].includes('>Allow once<') && faces[3].includes('WHOLE SESSION') && faces[7].includes('>APPROVE<') };
   await sleep(700);
-  const closed = await timed(3, 30, () => !faces[1].includes('ACCEPT EDITS'));
+  const closed = await timed(4, 30, () => !faces[2].includes('ACCEPT EDITS'));
   await sleep(100);
   out.allow.sent = allowed;
   out.allow.ms = [Math.round(opened), Math.round(closed)];
-  await sleep(800); // the last press's flash is over
+  // Reject held: the window for a note, and using it rejects.
+  write('a', 'input', 'PermissionRequest');
+  connect({ type: 'permission', session: 'a', tool: 'Bash', summary: 'rm it', choices: [] }, m => allowed.push(m));
+  await sleep(1300);
+  await timed(9, 700, () => windows.length === 1);
+  windows[0].stdout.end(JSON.stringify({ text: 'Use the Trash' }));
+  await sleep(50);
+  windows[0].emit('close', 0);
+  await sleep(1300); // and the last press's flash is over
   // A question to the session the keys drive: nothing but Approve and Reject changes until Answer.
   const wait = async () => { await sleep(800); };
   const has = (n, t) => faces[n - 1].includes(t);
@@ -153,9 +161,9 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await key(2);
   pad.emit('knob', 1);
   await key(4);
-  windows[0].stdout.end(JSON.stringify({ text: 'A smoke test' }));
+  windows[1].stdout.end(JSON.stringify({ text: 'A smoke test' }));
   await sleep(50);
-  windows[0].emit('close', 0);
+  windows[1].emit('close', 0);
   watcher.write(`fg ${JSON.stringify({ proc: 'Claude', title: '', bundle: 'com.anthropic.claudefordesktop' })}\n`); // it was in front before the window
   await sleep(100);
   out.question.send = has(8, '>SEND 2<') && has(8, '#16a34a');
