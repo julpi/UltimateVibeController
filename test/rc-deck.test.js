@@ -29,6 +29,6 @@ test('keys drive the chosen rc session', { skip: process.platform !== 'darwin' }
   assert.equal(out.justLeft, false);
   assert.deepEqual(out.afterLeavingB, { b: 0, app: 0 });
   assert.deepEqual(out.inApp, {
-    sent: ['claude://code/session_01B'], onTheWay: 'b', there: 'b', back: 'b', left: 'app', byHand: 'b', closed: [],
+    sent: ['claude://code/session_01B'], onTheWay: 'b', there: 'b', back: 'b', left: 'app', byHand: 'b', gone: 'app', second: 'b', closed: [],
   });
 });

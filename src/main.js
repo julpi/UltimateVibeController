@@ -1160,18 +1160,24 @@ function effortStep(delta) {
 // Approve, Reject and Stop go to that chat, so they follow it as soon as it changes (open-chat.js).
 const { openChat } = getProvider('claude');
 let lastOpenChat = openChat();
+const rcOn = id => id && [...getStore('claude', 'local').all.values()].find(s => s.linked && s.remoteId === id);
 // Turns the keys to the chat on screen: over the link if it is an rc session, else to the app.
 function aimAtScreen(id) {
-  const s = id && [...getStore('claude', 'local').all.values()].find(x => x.linked && x.remoteId === id);
+  const s = rcOn(id);
   if (s && link.connected(s.cliSessionId)) aim.set(s.cliSessionId); else aim.clear();
 }
 function followChat() {
   const id = openChat();
-  if (id === lastOpenChat) return;
+  const was = lastOpenChat;
+  if (id === was) return;
   lastOpenChat = id;
   log(`chat on screen: ${id === undefined ? 'unknown' : id || 'none'}`);
   // Opening a chat in the app hands the keys to it, like going to the app does.
-  if (id && !arrival.mine(id)) aimAtScreen(id);
+  // An rc session takes them even if the pad opened it: after two keys in a row, the app may have
+  // shown the first one in between.
+  if (id && (!arrival.mine(id) || rcOn(id))) aimAtScreen(id);
+  // Left for a page with no chat, such as a project's: the keys do not stay on what is gone.
+  if (id === null && was && (aimed() || {}).remoteId === was) aim.clear();
   checkActiveTarget();
   refreshAndDraw();
 }
@@ -1393,7 +1399,8 @@ function watchFrontmost() {
       if (matchProvider(fgInfo) === 'claude') {
         const id = openChat();
         const s = aimed();
-        if (!(s && s.remoteId && arrival.toward(id) === s.remoteId)) aimAtScreen(id);
+        if (!arrival.pending(id)) aimAtScreen(id);
+        else if (!s || arrival.toward(id) !== s.remoteId) aim.clear();
       }
       checkActiveTarget();
     }

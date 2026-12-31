@@ -184,6 +184,13 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   out.inApp.left = await ship();
   await opened('session_01B'); // opened in the app, not from the pad
   out.inApp.byHand = await ship();
+  await opened('null'); // to a page with no chat, such as a project's
+  out.inApp.gone = await ship();
+  await key(slotKey('c')); // two keys in a row: the app shows both, and the last one counts
+  await key(slotKey('b'));
+  await opened('local_c');
+  await opened('session_01B');
+  out.inApp.second = await ship();
   // With the app closed the key only turns the keys to b: it must not start the app.
   watcher.write(`apps ${JSON.stringify({ names: [], bundles: [] })}\n`);
   await sleep(300);
