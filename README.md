@@ -397,7 +397,8 @@ The deck picks up a saved change at once; no restart.
 
   The names are `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`, any other level an app
   offers, and `top`: the highest level the model offers, whatever it is called. A level you colour
-  shows its colour even where it is the highest, unless you set `top` too. A value that is not a
+  shows its colour even where it is the highest, unless you set `top` too. A model
+  with a single level has no top one: that level keeps its own colour. A value that is not a
   colour is named in `deck.log`, and the default stays.
 - **Strip widgets**: each strip screen's `face` is one of `effort`, `voice`, `stop`, `model`,
   `next` (how many sessions need you), `project`, `page`, `sessions` (a dot per session, in its

@@ -83,11 +83,10 @@ function controlSchema(c) {
 function effortColorsSchema() {
   // JSON Schema patterns have no flags, so both cases are spelled out.
   const color = { type: 'string', pattern: HEX_COLOR.source.replaceAll('a-f', 'a-fA-F') };
+  const properties = Object.fromEntries(Object.entries(DEFAULT.effortColors).map(([level, c]) => [level, { ...color, default: c }]));
   return {
-    type: 'object',
     description: 'Colour of each effort level, the same in every app. "top" is the highest level a model offers, unless that level has a colour here and "top" has none.',
-    properties: Object.fromEntries(Object.entries(DEFAULT.effortColors).map(([level, c]) => [level, { ...color, default: c }])),
-    additionalProperties: color,
+    anyOf: [{ type: 'object', properties, additionalProperties: color }, { type: 'null' }],
   };
 }
 

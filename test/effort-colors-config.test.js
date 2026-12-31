@@ -1,6 +1,8 @@
 // layout.effortColors in config.json: the colour of each effort level, and of the top one.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const Layout = require('../src/layout');
 const R = require('../src/render');
 const { schema } = require('../src/editor-files');
@@ -117,11 +119,30 @@ test('a save that changes only the colours redraws the pad, once', () => {
 });
 
 test('the schema takes the same colours, and refuses the same mistakes', () => {
-  const s = schema().properties.effortColors;
+  const s = schema().properties.effortColors.anyOf[0];
   assert.ok(s, 'effortColors in the schema');
   for (const name of Object.keys(D)) assert.ok(s.properties[name], name);
   const re = new RegExp(s.additionalProperties.pattern);
   for (const ok of ['#abc', '#A1b2C3', ...Object.values(D)]) assert.ok(re.test(ok), ok);
   for (const bad of ['red', '#12', '#12345', '#1234567']) assert.ok(!re.test(bad), bad);
   assert.equal(schema().properties.apps.properties.codex.anyOf[0].properties.effortColors, undefined);
+});
+
+test('a model with a single level has no top one: the level shows its own colour', () => {
+  assert.equal(color({ top: '#ffffff' }, 'medium', ['medium']), D.medium);
+  assert.equal(color({ medium: '#3b82f6', top: '#ffffff' }, 'medium', ['medium']), '#3b82f6');
+});
+
+test('the schema takes null, as the deck does', () => {
+  assert.ok(schema().properties.effortColors.anyOf?.some(s => s.type === 'null'));
+});
+
+// main.js opens the pad when loaded, so what it hands to the drawings is checked in its source.
+test('the deck and the preview hand the configured colours to the key and to the strip', () => {
+  const src = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  for (const [file, layout] of [['src/main.js', 'layout()'], ['tools/faces.js', 'LAYOUT']]) {
+    const key = src(file).match(/R\.effortFace\(.*\)/g);
+    assert.ok(key.length && key.every(call => call.includes(`${layout}.effortColors)`)), `${file}: key`);
+    assert.ok(src(file).includes(`effortColors: ${layout}.effortColors,`), `${file}: strip`);
+  }
 });
