@@ -187,4 +187,4 @@ function sampleThreads(now = Date.now()) {
   ].map(([state, title, ago], i) => ({ id: `sample-${i + 1}`, state, title, since: now - ago * min, sample: true }));
 }
 
-module.exports = { createAssistantPage, offered, sampleThreads, OPEN };
+module.exports = { createAssistantPage, areaOf, offered, sampleThreads, OPEN };

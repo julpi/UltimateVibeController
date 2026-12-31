@@ -216,7 +216,31 @@ function ago(ms) {
 }
 
 // One agent slot: dark face with a state-colored glow, title and age.
+// The key of a Claude project: a session key's box and glow, with a second edge behind it, the name,
+// how many sessions there are and the most urgent of their states.
+const GROUP_LABELS = { input: 'needs you', error: 'error', working: 'working', done: 'done' };
+function groupFace(g, tick) {
+  const st = GROUP_LABELS[g.state] ? g.state : 'idle';
+  const c = COLORS[st];
+  const lit = st !== 'idle';
+  const pulse = st === 'working' ? (tick % 2 ? 0.5 : 0.26) : lit ? 0.5 : 0.12;
+  const box = 'x="3" y="9" width="138" height="132" rx="16"';
+  let inner = `<defs><radialGradient id="g" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${c}" stop-opacity="${pulse}"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient></defs>` +
+    `<rect x="9" y="3" width="126" height="20" rx="10" fill="none" stroke="${c}" stroke-opacity="0.5" stroke-width="3"/>` +
+    `<rect ${box} fill="#0d0e10"/><rect ${box} fill="url(#g)" stroke="${c}" stroke-opacity="${lit ? 0.95 : 0.35}" stroke-width="5"/>`;
+  inner += icon('folder', 12, 20, 38, '#fff', 1.9);
+  const needs = g.waiting + g.failed;
+  if (needs) inner += `<circle cx="116" cy="38" r="18" fill="${c}"/><text x="116" y="45" text-anchor="middle" font-size="${needs > 9 ? 17 : 21}" font-weight="700" fill="#111">${needs > 99 ? '99+' : needs}</text>`;
+  const name = g.title.length > 13 ? `${g.title.slice(0, 12).trimEnd()}\u2026` : g.title;
+  const size = Math.max(15, Math.min(24, Math.floor(116 / (name.length * 0.57))));
+  inner += `<text x="14" y="84" font-size="${size}" font-weight="700" fill="#fff">${esc(name)}</text>`;
+  inner += `<text x="14" y="106" font-size="16" font-weight="600" fill="#b9bcc5">${g.count} sessions</text>`;
+  inner += `<text x="14" y="131" font-size="16" font-weight="600" fill="${lit ? c : '#8b8f99'}">${GROUP_LABELS[st] || 'quiet'}</text>`;
+  return frame(inner);
+}
+
 function slotFace(slot, tick) {
+  if (slot && slot.group) return groupFace(slot, tick);
   if (!slot) {
     return frame(`<rect x="10" y="10" width="${U - 20}" height="${U - 20}" rx="18" fill="none" stroke="${COLORS.empty}" stroke-width="3" stroke-dasharray="7 7"/>`);
   }

@@ -75,6 +75,13 @@ test('a second session turns the first one into the project key, in place; the l
   assert.deepEqual(show(st, [rec('a', 1), rec('b', 3), rec('g2', 0, { p: GARDEN })]), ['a', 'g2', 'b']);
 });
 
+test('forming and dissolving keep the key even when an earlier one falls free at the same moment', () => {
+  const st = store();
+  show(st, [rec('a', 1), rec('g1', 2, { p: GARDEN })]);
+  assert.deepEqual(show(st, [rec('g1', 2, { p: GARDEN }), rec('g2', 0, { p: GARDEN })]), [null, G]);
+  assert.deepEqual(show(st, [rec('g2', 0, { p: GARDEN })]), [null, 'g2']);
+});
+
 test('same name, two projects: two keys', () => {
   const twin = { id: 'chan_T', name: 'Garden' };
   assert.deepEqual(show(store(), [rec('g1', 1, { p: GARDEN }), rec('g2', 2, { p: GARDEN }), rec('t1', 3, { p: twin }), rec('t2', 4, { p: twin })]), [G, 'project:chan_T']);

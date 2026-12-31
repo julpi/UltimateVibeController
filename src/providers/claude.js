@@ -177,6 +177,8 @@ module.exports = {
   snapshot,
   diagnose,
   jumpUrl: s => (s && s.hostId ? `claude://code/continue?session=${encodeURIComponent(s.hostId)}` : null),
+  // The chat of a project that has one, with its coordinator.
+  projectUrl: id => `claude://claude.ai/code/project/${encodeURIComponent(id)}`,
   // /model and /effort are plain commands in a new session, so New and Voice on a closed app can
   // apply the stored picks (see startWithPicks in main.js).
   picksOnNewSession: true,

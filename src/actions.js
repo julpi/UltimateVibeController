@@ -28,8 +28,9 @@ const anyState = (d, state) => [...d.store().all.values()].some(s => s.state ===
 // Something waits for an answer: a session, or a subthread while the assistant's page is open.
 // What waits on you where the deck looks now, longest wait first: the sessions of the chosen project,
 // or on All every session and the assistant's subthreads. (On the assistant's own page Needs you is
-// that page's.)
+// that page's.) Inside a Claude project, only its sessions.
 function needsYou(d) {
+  if (d.projectPage?.isPlace()) return d.projectPage.needs();
   const list = d.store().needsMe();
   return d.store().projectName() ? list : [...list, ...d.assistantNeeds()].sort((a, b) => a.since - b.since);
 }
@@ -48,17 +49,22 @@ function stillOpening(d, k, what) {
 
 const ACTIONS = {
   'slot.jump': {
-    label: 'Slot', description: 'Jump to the session in this slot.', face: 'slot', needs: ['slot'],
+    label: 'Slot', description: 'Jump to the session in this slot, or open the Claude project it stands for.', face: 'slot', needs: ['slot'],
     run(d, k) {
+      const s = slotOf(d, k);
+      // The key of a Claude project: its sessions take the session keys (project-page.js).
+      if (s && s.group) { d.projectPage.open(d.store(), s, k); d.log(`inside project ${s.group}`); d.repaintAll(); return; }
       if (stillOpening(d, k, 'slot')) return;
-      d.jump(slotOf(d, k), k.index);
+      d.jump(s, k.index);
     },
   },
   'slot.hide': {
     label: 'Hide', description: 'Hide the session in this slot until it does something new.', face: 'slot', needs: ['slot'],
     run(d, k) {
-      if (stillOpening(d, k, 'slot')) return;
       const s = slotOf(d, k);
+      // A project's key hides nothing: there may be more behind it than you can see.
+      if (s && s.group) return;
+      if (stillOpening(d, k, 'slot')) return;
       // An empty slot has nothing to hide: it reacts like a tap on it.
       if (!s) return d.jump(s, k.index);
       d.store().hide(s.key);
@@ -71,7 +77,7 @@ const ACTIONS = {
     run(d, k) {
       const st = d.store();
       const prov = d.provider();
-      leaveAssistant(d);
+      leavePage(d);
       if (d.appClosed(prov.id, d.host())) { d.startWithPicks(prov, st, false); d.ok(k.index); return; }
       const cmds = prov.actions.newSession
         ? prov.actions.newSession(st.projectFolder(), st.projectName())
@@ -134,7 +140,7 @@ const ACTIONS = {
       if (list.length && list[0].url && !list[0].key) { d.openUrl(list[0].url); d.ok(k.index); return; }
       // Jump to whoever waited longest, if anyone, then scroll the chat on screen to the bottom
       // (where the waiting message is), after the jump has had time to land.
-      if (list.length) { leaveAssistant(d); d.jump(list[0], k.index); } else d.ok(k.index);
+      if (list.length) { if (!d.projectPage?.isPlace()) leavePage(d); d.jump(list[0], k.index); } else d.ok(k.index);
       const cmds = prov.actions.scrollBottom && prov.actions.scrollBottom();
       if (cmds) d.after(() => d.send(cmds, pid, host), list.length ? 600 : 0);
     },
@@ -144,6 +150,11 @@ const ACTIONS = {
     available: d => d.store().projects.length > 0 || d.assistantCanOpen(),
     run(d, k) {
       const st = d.store();
+      const inside = d.projectPage;
+      if (inside?.isOpen()) {
+        project(d, k, s => { if (d.environmentPeek()) inside.peek(s); else { inside.close(); s.cycleProject(); } });
+        return;
+      }
       const onAssistant = d.assistantIsPlace();
       if (!onAssistant && !st.projectName() && d.assistantCanOpen()) { d.assistantOpen(k); d.ok(k.index); return; }
       project(d, k, s => {
@@ -159,6 +170,7 @@ const ACTIONS = {
     label: 'All projects', description: 'Back to every project.', face: 'project',
     available: d => d.store().projects.length > 0 || d.assistantCanOpen(),
     run: (d, k) => project(d, k, st => {
+      d.projectPage?.close();
       const wasOpen = d.assistantIsOpen();
       moveOn(d);
       // Clearing gives the sessions new keys, so only when there is a project to clear.
@@ -225,9 +237,10 @@ function turnPage(d, k, step) {
 const moveOn = d => (d.environmentPeek() ? d.assistantPeek() : d.assistantClose());
 
 // Off to a session, so the pad shows the sessions again.
-function leaveAssistant(d) {
-  if (!d.assistantIsOpen()) return;
+function leavePage(d) {
+  if (!d.assistantIsOpen() && !d.projectPage?.isOpen()) return;
   d.assistantClose();
+  d.projectPage?.close();
   d.repaintAll();
 }
 
