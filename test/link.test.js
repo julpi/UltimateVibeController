@@ -9,6 +9,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createLink, SETTLE_MS } = require('../src/link');
 const { createAim } = require('../src/aim');
+const { createQuestionPage } = require('../src/question-page');
 const { ACTIONS, available } = require('../src/actions');
 
 const HOOK = path.join(__dirname, '../plugin/hooks/link.mjs');
@@ -142,6 +143,39 @@ test('a request behind the one on the keys leaves: the one shown keeps its time'
   await until(() => link.asksOf('a').length === 1);
   assert.equal(link.answer('a', 'allow'), null);
   await shell;
+});
+
+test('Answer, a choice and Send in quick succession reach the session; Skip still needs its moment', async () => {
+  const { link, clock } = await deck();
+  const controls = require('../src/default-layout.json').controls;
+  const ask = () => {
+    const s = net.connect(link.file);
+    s.got = '';
+    s.on('data', d => { s.got += d; });
+    s.write(JSON.stringify({ type: 'permission', session: 'a', tool: 'AskUserQuestion', summary: 'Which?', questions: [{ question: 'Which?', header: '', multiSelect: false, options: [{ label: 'This', description: '' }, { label: 'That', description: '' }] }] }) + '\n');
+    return s;
+  };
+  const sock = ask();
+  await until(() => link.asksOf('a').length);
+  const since = clock.t; // the keys turned to it just now
+  const page = createQuestionPage({ base: id => controls[id] || {}, controls: () => controls, now: () => clock.t });
+  page.update(link.asksOf('a')[0]);
+  const why = [];
+  const d = { ok() {}, alert() {}, log: m => why.push(m), repaintAll() {}, answerQuestion: (a, behavior, answers) => link.answer(a.session, behavior, since, answers) };
+  const press = action => {
+    clock.t += 150;
+    const id = Object.keys(controls).find(k => page.bind(k).single === action);
+    page.perform(d, action, { ...page.bind(id), id, index: 0 });
+  };
+  press('question.open'); press('question.pick'); press('question.send');
+  assert.deepEqual(why, []);
+  await until(() => sock.got);
+  assert.deepEqual(JSON.parse(sock.got), { behavior: 'allow', answers: { 'Which?': 'This' } });
+  sock.destroy();
+  const next = ask();
+  await until(() => link.asksOf('a').length);
+  assert.match(link.answer('a', 'deny', clock.t), /only just/);
+  next.destroy();
 });
 
 test('two questions with the same words stay with the app: answers go by the words', async () => {

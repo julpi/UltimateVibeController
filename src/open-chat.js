@@ -64,7 +64,7 @@ function createOpenChat(dirs) {
       const o = stat(older(file));
       if (o && o.ino === at.ino) readFrom(older(file), at.pos);
       at = { file, ino: st.ino, pos: readFrom(file, 0) };
-    } else if (st.size > at.pos) {
+    } else { // also when nothing was added: it must still open
       at.pos = readFrom(file, at.pos);
     }
     return chat;

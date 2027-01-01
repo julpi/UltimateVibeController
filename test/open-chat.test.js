@@ -62,6 +62,16 @@ test('a log that is gone or cannot be read: the last answer stands, but it is no
   assert.equal(log().sure(), false, 'never read');
 });
 
+test('a log that can no longer be opened is not sure either, though it looks the same', () => {
+  const l = log(FOCUS('local_a'));
+  l.read();
+  const { openSync } = fs;
+  fs.openSync = () => { throw new Error('EACCES'); };
+  try { l.read(); assert.equal(l.sure(), false); } finally { fs.openSync = openSync; }
+  assert.equal(l.read(), 'local_a');
+  assert.equal(l.sure(), true);
+});
+
 test('a line written in two parts counts once it is whole', () => {
   const l = log(FOCUS('local_a'));
   l.read();
