@@ -12,20 +12,25 @@
 const fs = require('fs');
 const path = require('path');
 const C = require('./controls');
+const B = require('./buttons');
 const { ACTIONS, catalogue } = require('./actions');
-const { VERSION, MAX_PAGES, HEX_COLOR, DEFAULT, APPS, KEY_FACES, STRIP_FACES, LIVE_FACES } = require('./layout');
+const { VERSION, MAX_PAGES, HEX_COLOR, DEFAULT, APPS, LIVE_FACES } = require('./layout');
 
 const ACTIONS_FILE = 'actions.json';
 const SCHEMA_FILE = 'layout.schema.json';
 
-// The faces a control can show: keys every key face, round buttons all but the slot face (only
-// keys show a slot), strip screens their own few. The knob has no screen.
-function facesFor(c) {
-  if (c.kind === 'key') return KEY_FACES;
-  if (c.kind === 'round') return KEY_FACES.filter(f => f !== 'slot');
-  if (c.kind === 'strip') return STRIP_FACES;
-  return [];
+// The faces a control can show. The knob has no screen.
+const facesFor = c => B.facesOn(c.kind);
+const takes = (c, field) => B.EXTRAS[c.kind].includes(field);
+
+// Every button and widget, with what can be set on it on each kind of control (buttons.js).
+function buttonsList() {
+  return Object.entries(B.BUTTONS).map(([face, b]) => ({
+    face, on: b.on, many: !!b.many, live: !!b.live, presses: b.presses,
+    options: Object.fromEntries(b.on.map(kind => [kind, B.optionsOf(kind, face)])),
+  }));
 }
+const widgetsList = () => Object.entries(B.WIDGETS).map(([face, w]) => ({ face, many: !!w.many }));
 
 function controlsList() {
   return C.ALL.map(c => {
@@ -33,9 +38,9 @@ function controlsList() {
     if (c.kind === 'key') Object.assign(entry, { row: c.row + 1, col: c.col + 1 });
     if (c.below) Object.assign(entry, { below: c.below, spans: C.spansFor(c) });
     // Whether the control takes a "slot": every pressable control does, for the slot actions.
-    entry.slot = c.kind !== 'strip';
+    entry.slot = takes(c, 'slot');
     // Whether it takes a picture, a symbol and a name of its own.
-    entry.pictures = c.kind === 'key';
+    entry.pictures = takes(c, 'image');
     return entry;
   });
 }
@@ -52,6 +57,8 @@ function actionsDoc() {
     // The apps that can have a layout of their own ("apps" in the layout section).
     apps: APPS,
     actions: catalogue(),
+    buttons: buttonsList(),
+    widgets: widgetsList(),
     controls: controlsList(),
     defaultLayout: DEFAULT,
   };
@@ -109,6 +116,7 @@ function schema() {
     type: 'object',
     properties: {
       version: { const: VERSION },
+      name: { type: 'string', description: 'The name of the first profile, in the menus.' },
       ...sectionSchema(),
       effortColors: effortColorsSchema(),
       apps: {

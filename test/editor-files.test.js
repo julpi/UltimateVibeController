@@ -56,7 +56,7 @@ test('every action, face and control the deck reads is in the schema', () => {
   for (const c of C.ALL) {
     const props = controls[c.id].anyOf[0].properties;
     for (const g of C.fieldsFor(c.id)) assert.deepEqual(props[g].anyOf[0].enum, Object.keys(ACTIONS), `${c.id}.${g}`);
-    const faces = c.kind === 'strip' ? STRIP_FACES : c.kind === 'knob' ? undefined : KEY_FACES.filter(f => c.kind === 'key' || f !== 'slot');
+    const faces = c.kind === 'strip' ? STRIP_FACES : c.kind === 'knob' ? undefined : KEY_FACES.filter(f => c.kind === 'key' || !['slot', 'assistant'].includes(f));
     assert.deepEqual(props.face?.enum, faces, `${c.id}.face`);
   }
 });
@@ -90,6 +90,7 @@ test('the schema refuses what the deck reports as a mistake', () => {
     assert.notDeepEqual(resolve({ layout: { effortColors } }).problems, []);
   }
   assert.deepEqual(valid({ effortColors: { low: '#ABC', ultra: '#123abc' } }), []);
+  assert.deepEqual(valid({ version: 1, name: 'Everyday' }), []);
   assert.deepEqual(valid({ version: 1, pages: 10, controls: { strip1: { face: 'sessions', span: 3 }, key7: { single: 'new', icon: 'a.svg', label: '' } } }), []);
 });
 

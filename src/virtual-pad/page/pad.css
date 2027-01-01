@@ -1,0 +1,57 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+body {
+  display: grid; place-items: center; font: 500 11px/1 -apple-system, "Helvetica Neue", "Segoe UI", sans-serif;
+  user-select: none; -webkit-user-select: none; cursor: default;
+}
+/* 1u is one unit of the drawing, so text and gaps grow with the window. */
+#pad { --u: calc(min(100vw, 100vh * 0.50567) / 624); position: relative; width: calc(624 * var(--u)); height: calc(1234 * var(--u)); }
+#case, #case svg { display: block; width: 100%; height: 100%; }
+
+button { position: absolute; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; outline: none; touch-action: none; }
+button:focus-visible::after { content: ""; position: absolute; inset: calc(-5 * var(--u)); border: 2px solid #7ab7ff; border-radius: inherit; }
+.key { border-radius: calc(20 * var(--u)); }
+.round, .knob { border-radius: 50%; }
+.screen { position: absolute; display: block; pointer-events: none; border-radius: calc(4 * var(--u)); }
+.screen.strip { border-radius: 0; }
+.screen:not([src]) { visibility: hidden; }
+
+/* A finger on it: the cap goes down. */
+.key::before, .round::before, .knob::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: #000; opacity: 0; transition: opacity .06s; }
+.key:hover::before, .round:hover::before { background: #fff; opacity: .05; }
+.key.down::before, .round.down::before, .knob.down::before { background: #000; opacity: .38; }
+.key.down { box-shadow: 0 0 0 calc(3 * var(--u)) #7ab7ff inset; z-index: 1; }
+
+.knob { cursor: grab; }
+.knob.turning { cursor: grabbing; }
+.knob i { position: absolute; left: 50%; top: 13%; width: 4%; height: 15%; margin-left: -2%; border-radius: 9px; background: #c9ccd3; transform-origin: 50% 247%; transform: rotate(var(--turn, 0deg)); transition: transform .12s; }
+.turn { width: calc(52 * var(--u)); height: calc(26 * var(--u)); top: calc(192 * var(--u)); border-radius: calc(8 * var(--u)); color: #a4a7af; }
+.turn:hover { background: #ffffff1c; color: #fff; }
+.turn svg { display: block; margin: auto; height: 74%; }
+#left { left: calc(458 * var(--u)); }
+#right { left: calc(530 * var(--u)); }
+
+/* Which key of the keyboard is which, while the pad has it. */
+kbd {
+  position: absolute; left: calc(-24 * var(--u)); top: calc(-16 * var(--u)); min-width: calc(38 * var(--u)); height: calc(38 * var(--u)); padding: 0 calc(8 * var(--u));
+  display: none; place-items: center; border-radius: calc(9 * var(--u)); background: #7ab7ff; color: #06121f;
+  font: 700 calc(24 * var(--u))/1 -apple-system, "Helvetica Neue", "Segoe UI", sans-serif; box-shadow: 0 1px 3px #000a; z-index: 2;
+}
+.keys kbd { display: grid; }
+.knob kbd { left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.turn kbd { left: 50%; top: 30%; transform: translate(-50%, -50%); }
+.keys .turn svg { visibility: hidden; }
+
+#bar { position: absolute; left: 0; width: calc(624 * var(--u)); bottom: calc(38 * var(--u)); display: flex; justify-content: center; gap: calc(12 * var(--u)); pointer-events: none; }
+#keyboard, #edit, #ask {
+  position: relative; pointer-events: auto; display: flex; align-items: center; gap: calc(12 * var(--u)); white-space: nowrap;
+  height: calc(50 * var(--u)); padding: 0 calc(22 * var(--u)); border-radius: calc(25 * var(--u)); background: #ffffff12; color: #b9bcc4; font-size: max(10px, calc(23 * var(--u)));
+}
+#keyboard:hover, #edit:hover, #ask:hover { background: #ffffff22; color: #fff; }
+#keyboard svg, #edit svg { height: calc(26 * var(--u)); }
+.keys #keyboard, .helping #ask { background: #7ab7ff; color: #06121f; }
+#close { left: calc(48 * var(--u)); top: calc(48 * var(--u)); width: calc(40 * var(--u)); height: calc(40 * var(--u)); border-radius: 50%; background: #ffffff12; color: #a4a7af; opacity: .55; }
+#pad:hover #close, #close:focus-visible { opacity: 1; }
+#close:hover { background: #ffffff2e; color: #fff; }
+#close svg { display: block; width: 70%; margin: auto; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

@@ -35,8 +35,8 @@ cp.spawn = (cmd, args) => {
       if (c.chat !== 'local_d' || !(c.until > Date.now()) || fs.statSync(c.log.file).size !== c.log.pos || fs.statSync(c.log.file).ino !== c.log.ino || !fs.readFileSync(c.request.file, 'utf8').includes(c.request.asks)) cards.push('not told which chat, or until when');
       if (c.do === 'read' && cardMs) { setTimeout(() => p.stdout.write(`card ${c.id} ${JSON.stringify(CARD)}\ndone ${c.id} ok\n`), cardMs); return; }
       if (c.do === 'read') p.stdout.write(`card ${c.id} ${JSON.stringify(CARD)}\n`);
-      p.stdout.write(`done ${c.id} ok\n`);
     } else if (c.op !== 'fg') typed.push(c);
+    if (c.id) p.stdout.write(`done ${c.id} ok\n`); // as the helper says once it has run
   }));
   if (args.some(a => String(a).includes('frontmost'))) watcher = p.stdout;
   return p;

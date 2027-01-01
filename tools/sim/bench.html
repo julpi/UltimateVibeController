@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Pad simulator</title>
+<style>
+:root { color-scheme: light dark; --bg: #eceae6; --panel: #fff; --line: #dad7d0; --text: #1d1d1f; --soft: #6b6a66; --accent: #b4532f; }
+@media (prefers-color-scheme: dark) { :root { --bg: #131416; --panel: #1d1e21; --line: #303237; --text: #ececee; --soft: #9a9ca3; --accent: #e08a68; } }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; display: grid; grid-template-columns: minmax(260px, 46vh) minmax(0, 1fr); gap: 28px; padding: 24px 28px; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, "Segoe UI", "Helvetica Neue", sans-serif; }
+iframe { width: 100%; height: 100%; border: 0; color-scheme: normal; background: transparent; }
+main { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 20px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+h1 { font-size: 19px; margin: 0 auto 0 0; }
+h2 { font-size: 13px; margin: 0 0 8px; color: var(--soft); font-weight: 600; }
+select, button, a.button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; text-decoration: none; cursor: pointer; }
+:is(select, button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+label { color: var(--soft); display: inline-flex; align-items: center; gap: 7px; }
+label select { color: var(--text); }
+table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; border-spacing: 0; }
+td { padding: 6px 12px; border-top: 1px solid var(--line); }
+tr:first-child td { border-top: 0; }
+td:first-child { width: 100%; }
+td small { color: var(--soft); margin-left: 8px; }
+tr.open td:first-child { font-weight: 650; }
+.lists { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.lists section { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+ol { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 8px 12px; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; font: 12px/1.7 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+ol:empty::before { content: "Nothing yet. Press a key on the pad."; color: var(--soft); font-family: -apple-system, "Segoe UI", sans-serif; }
+@media (max-width: 860px) { body { height: auto; grid-template-columns: 1fr; } iframe { height: 88vh; } .lists { grid-template-columns: 1fr; } ol { max-height: 40vh; } }
+</style>
+</head>
+<body>
+<iframe src="pad/" title="The pad"></iframe>
+<main>
+<header>
+<h1>Pad simulator</h1>
+<label>App in front <select id="front"><option value="claude">Claude</option><option value="codex">Codex</option><option value="antigravity">Antigravity</option><option value="other">Another app</option></select></label>
+<button id="usb">Unplug the made-up pad</button>
+<a class="button" href="picture" target="_blank" rel="noopener">Picture</a>
+</header>
+<section><h2>Made-up sessions</h2><table><tbody id="sessions"></tbody></table></section>
+<div class="lists">
+<section><h2>What the deck told the apps</h2><ol id="sent"></ol></section>
+<section><h2>The deck's log</h2><ol id="log"></ol></section>
+</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const tell = m => fetch('bench/to', { method: 'POST', body: JSON.stringify(m) });
+const STATES = { idle: 'New', working: 'Working', input: 'Asks to approve', question: 'Asks a question', done: 'Done', seen: 'Done, seen', error: 'Error' };
+// A command as you would say it: "types push and Return", "presses ⌘ Return, twice".
+const KEYS = { ENTER: 'Return', ESC: 'Esc', BACKSPACE: 'Backspace' };
+function strokes(keys) {
+  const list = [];
+  let mods = '';
+  for (const [part] of keys.matchAll(/\{[^}]+\}|./g)) {
+    if ('^+%#'.includes(part)) { mods += { '^': '⌃', '+': '⇧', '%': '⌥', '#': '⌘' }[part]; continue; }
+    if (/^\{WAIT/.test(part)) continue;
+    list.push(`${mods}${mods && part.length > 1 ? ' ' : ''}${KEYS[part.slice(1, -1)] || part.replace(/[{}]/g, '').toUpperCase()}`);
+    mods = '';
+  }
+  return [...new Set(list)].map(s => (list.filter(x => x === s).length > 1 ? `${s} twice` : s)).join(', ');
+}
+function words(c) {
+  const to = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' }[c.target] || 'app';
+  if (c.op === 'open') return `opens ${c.url}`;
+  if (c.op === 'keys') return `${to}: presses ${strokes(c.keys)}`;
+  if (c.op === 'type') return `${to}: types "${c.text}"${c.enter ? ' and Return' : ''}`;
+  return `${to}: ${JSON.stringify(c)}`;
+}
+function list(el, lines) {
+  const end = el.scrollTop + el.clientHeight > el.scrollHeight - 20;
+  el.replaceChildren(...lines.map(l => { const li = document.createElement('li'); li.textContent = l; return li; }));
+  if (end) el.scrollTop = el.scrollHeight;
+}
+const rows = new Map();
+function row(s) {
+  const tr = document.createElement('tr');
+  const [name, state, show] = [0, 1, 2].map(() => tr.appendChild(document.createElement('td')));
+  const title = name.appendChild(document.createElement('span'));
+  const project = name.appendChild(document.createElement('small'));
+  const pick = state.appendChild(document.createElement('select'));
+  pick.setAttribute('aria-label', `State of ${s.title}`);
+  for (const [v, text] of Object.entries(STATES)) pick.add(new Option(text, v));
+  pick.onchange = () => tell({ do: 'set', id: s.id, changes: { state: pick.value } });
+  if (!s.rc) { const b = show.appendChild(document.createElement('button')); b.textContent = 'Open'; b.onclick = () => tell({ do: 'open', id: s.id }); }
+  $('sessions').append(tr);
+  return { tr, title, project, pick };
+}
+new EventSource('bench/from').onmessage = e => {
+  const { apps, sent, log } = JSON.parse(e.data);
+  for (const s of Object.values(apps.sessions)) {
+    if (!rows.has(s.id)) rows.set(s.id, row(s));
+    const r = rows.get(s.id);
+    r.title.textContent = s.title;
+    r.project.textContent = `${s.project}${s.rc ? ', claude rc' : ''}, ${s.model.replace('claude-', '')}, ${s.effort}`;
+    if (document.activeElement !== r.pick) r.pick.value = s.state;
+    r.tr.classList.toggle('open', s.id === apps.open);
+  }
+  $('front').value = apps.front;
+  list($('sent'), sent.map(words));
+  list($('log'), log.map(l => l.replace(/^\[\S+T(\S+)\.\d+Z\]/, '$1')));
+};
+$('front').onchange = e => tell({ do: 'front', app: e.target.value });
+let plugged = true;
+$('usb').onclick = () => {
+  tell({ do: plugged ? 'unplug' : 'plug' });
+  plugged = !plugged;
+  $('usb').textContent = plugged ? 'Unplug the made-up pad' : 'Plug the made-up pad in';
+};
+</script>
+</body>
+</html>

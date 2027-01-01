@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createLink, SETTLE_MS } = require('../src/link');
+const { Store } = require('../src/store');
 const { createAim } = require('../src/aim');
 const { createQuestionPage } = require('../src/question-page');
 const { ACTIONS, available } = require('../src/actions');
@@ -341,6 +342,81 @@ test('a question answered in the Claude app leaves the deck, also when its hook 
     assert.equal(link.asksOf('a').length, 0);
   }
   assert.equal(fs.existsSync(path.join(dir, 'state')), false);
+});
+
+// Claude Code took a hook's allow for a tool served through claude.ai and the call was refused all
+// the same ("MCP tool call requires approval"), so the keys must not offer it. The mcp_server values
+// are those a real `claude rc` session gives its hooks.
+test('a connector\'s request is left to the phone; other tools still ask the deck', async () => {
+  const { dir, link, state } = await deck();
+  const mcp = (name, source) => ({ tool_name: 'mcp__x__do', tool_input: { title: 't' }, mcp_server: { name, source } });
+  for (const [id, server] of [['a', ['claude-code-remote', 'dynamic']], ['b', ['claude.ai Claude Academy', 'claudeai']]]) {
+    const s = session(link, id);
+    await until(() => link.connected(id));
+    const run = hook(dir, 'permission', request(id, mcp(...server)));
+    await until(() => link.elsewhere(id) || link.asksOf(id).length);
+    assert.equal(link.asksOf(id).length, 0, `${server[0]} is not on the keys`);
+    assert.match(link.answer(id, 'allow'), /nothing/);
+    assert.equal(state(id).state, 'input', 'the session still shows that it waits');
+    s.say({ type: 'state', session: id, n: 1, status: 'waiting' });
+    s.say({ type: 'state', session: id, n: 2, status: 'busy' });
+    assert.equal(await run, '', 'answered on the phone: the hook decides nothing');
+    await until(() => !link.elsewhere(id));
+    assert.equal(state(id).state, 'working');
+  }
+  const local = hook(dir, 'permission', request('c', mcp('files', 'user')));
+  await until(() => link.asksOf('c').length);
+  link.asksOf('c')[0].at -= SETTLE_MS;
+  assert.equal(link.answer('c', 'allow'), null);
+  assert.equal(JSON.parse(await local).hookSpecificOutput.decision.behavior, 'allow');
+});
+
+// Both kinds can wait in one session at once. Whichever came last, the phone's is still open after the
+// other one was answered on the deck, and after that tool ran.
+for (const phoneFirst of [false, true]) {
+  test(`a request on the phone still shows after one on the deck is answered (phone ${phoneFirst ? 'first' : 'last'})`, async () => {
+    const { dir, link, clock, state } = await deck();
+    let phone = null;
+    const connector = async () => {
+      phone = hook(dir, 'permission', request('a', { tool_name: 'mcp__x__do', mcp_server: { name: 'x', source: 'claudeai' } }));
+      await until(() => link.elsewhere('a'));
+    };
+    if (phoneFirst) await connector();
+    const shell = hook(dir, 'permission', request('a'));
+    await until(() => link.asksOf('a').length);
+    if (!phoneFirst) await connector();
+    clock.t += SETTLE_MS;
+    assert.equal(link.answer('a', 'allow'), null);
+    assert.equal(JSON.parse(await shell).hookSpecificOutput.decision.behavior, 'allow');
+    assert.equal(state('a').state, 'input', 'still waiting, on the phone');
+    await hook(dir, 'event', { hook_event_name: 'PostToolUse', session_id: 'a', tool_name: 'Bash' });
+    const shown = () => link.withWaiting({ now: clock.t, hooks: [state('a'), { ...state('a'), cliSessionId: 'b' }] }).hooks.map(h => h.state);
+    assert.deepEqual(shown(), ['input', 'working'], 'and after the command ran');
+    link.stop(); // the deck goes: the hook ends and leaves it to the phone
+    assert.equal(await phone, '');
+    await until(() => !link.elsewhere('a'));
+    assert.deepEqual(shown(), ['working', 'working']);
+  });
+}
+
+test('a hidden session that waits on the phone comes back with new activity, as waiting', async () => {
+  const { dir, link, clock, state } = await deck();
+  const phone = hook(dir, 'permission', request('a', { tool_name: 'mcp__x__do', mcp_server: { name: 'x', source: 'claudeai' } }));
+  await until(() => link.elsewhere('a'));
+  const store = new Store(() => {}, `t${process.pid}`);
+  store.save = () => {};
+  const show = hooks => { store.apply(link.withWaiting({ now: clock.t, records: [], hooks })); return store.all.get('rc_a'); };
+  const first = { ...state('a'), pid: process.pid, live: true };
+  assert.equal(show([first]).state, 'input');
+  clock.t = first.at + 1000;
+  store.hide('rc_a');
+  assert.equal(show([first]), undefined);
+  clock.t = first.at + 5000;
+  const back = show([{ ...first, state: 'working', event: 'PostToolUse', at: clock.t }]);
+  assert.ok(back, 'it is listed again');
+  assert.equal(back.state, 'input');
+  link.stop();
+  await phone;
 });
 
 test('a command goes to one session and reports back; the model it says it uses is shown', async () => {
