@@ -70,6 +70,15 @@ launchctl kickstart -k gui/$(id -u)/com.vibecontroller.deck
 
 Rebase only unpublished or PR feature branches onto `upstream-main`, never `main`.
 
+## QA before a merge
+
+After the review, the feature a pull request changes is used as a person would: `npm run qa -- <number> --feature "<what changed>" --checks "<words>"`, on the Mac where Claude Code is signed in (see "QA of a change" in README.md).
+The status `qa` on its last commit says whether it passed. GitHub does not ask for it, so look at it yourself before merging.
+
+- Name only the checks that bear on the feature. A change that adds something brings its own check.
+- On the simulator, or on the real pad with `--on pad`. That one needs the deck stopped, so Jules has to say yes each time.
+- `--full` is for a release, and only when Jules asks for it.
+
 ## Propose a change upstream
 
 Open the PR from a `feature/` branch that was cut from `upstream-main`, with `--repo DandanITman/UltimateVibeController --head julpi:feature/<name>`.

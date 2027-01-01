@@ -11,6 +11,7 @@ const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { startClaude, Unavailable, clean } = require('./claude');
 const { SESSIONS } = require('./checks');
+const { simOf } = require('./run');
 
 // How thorough: one feature is a few minutes, everything is for a release. `dollars`: where it is stopped, at
 // the price without a plan. Fewer steps than `least` is no test.
@@ -78,8 +79,8 @@ const SCHEMA = {
 };
 
 // The deck behind ./pad. Every command gives back the text to print.
-function desk({ tree, folder, realModel }) {
-  const { startSim } = require(path.join(tree, 'tools', 'sim'));
+function desk({ tree, folder, realModel, pad }) {
+  const startSim = simOf(tree, pad);
   let sim = null;
   let claude = null;
   let pictures = 0;
@@ -88,7 +89,7 @@ function desk({ tree, folder, realModel }) {
   let inWindow = false;
   let steps = 0;
   const open = async () => {
-    sim = await startSim({ sessions: SESSIONS, open: 'login' });
+    sim = await startSim({ pad, sessions: SESSIONS, open: 'login' });
     // As the window does: asked for the keyboard, it lets go of it.
     sim.onWindow = m => { if (m.op === 'giveBack') sim.window({ op: 'keyboard', on: false }).catch(() => {}); };
     await sim.window({ op: 'open' });
@@ -160,10 +161,10 @@ fetch(url, { method: 'POST', body: JSON.stringify(args) }).then(async r => { con
 `;
 
 // `feature`: what to try, in words. Without it the whole change, with its code in `diff`.
-async function startTester({ tree, pull, feature = '', diff = '', realModel = 'haiku', env = process.env, log = () => {} }) {
+async function startTester({ tree, pull, feature = '', diff = '', pad = 'made-up', realModel = 'haiku', env = process.env, log = () => {} }) {
   const size = SIZES[feature ? 'feature' : 'full'];
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-tester-'));
-  const at = desk({ tree, folder, realModel });
+  const at = desk({ tree, folder, realModel, pad });
   const secret = `/${crypto.randomBytes(16).toString('hex')}`;
   let unavailable = null;
   let turn = Promise.resolve(); // one command at a time

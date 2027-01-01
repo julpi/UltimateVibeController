@@ -82,6 +82,16 @@ test('everything, for a release: all parts and the whole change; it covers any f
   assert.deepEqual(ran, []);
 });
 
+test('a pass on the real pad also counts for the simulator, and not the other way round', async () => {
+  await run();
+  ran.length = 0;
+  await run({ pad: 'real' });
+  assert.equal(ran.length, 2);
+  assert.match(told.at(-1).text, /^The feature on the real pad: /);
+  await run();
+  assert.equal(ran.length, 2);
+});
+
 test('the checks for a feature: by words of their names, and always one of each kind', () => {
   const names = words => choose(CHECKS, words).map(c => c.name);
   assert.equal(names([]).length, 2);

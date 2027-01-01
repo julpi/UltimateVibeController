@@ -41,13 +41,20 @@ function hands(sim, slow, answerMs = ANSWER_MS) {
   return { until, press, shows };
 }
 
-async function one(check, kind, { tree, sessions, model, realModel, answerMs }) {
-  const { startSim } = require(path.join(tree, 'tools', 'sim'));
+// The simulator of the change under test. An older one would quietly use its made-up pad.
+function simOf(tree, pad) {
+  const { startSim, deckRuns } = require(path.join(tree, 'tools', 'sim'));
+  if (pad === 'real' && !deckRuns) throw new Error('this change does not have the simulator that can use the real pad yet');
+  return startSim;
+}
+
+async function one(check, kind, { tree, sessions, model, realModel, answerMs, pad }) {
+  const startSim = simOf(tree, pad);
   const mock = kind === 'mock';
   const slow = [];
   const at = Date.now();
   let claude = null;
-  const sim = await startSim(mock || check.beside ? { sessions, open: check.open || 'login' } : {});
+  const sim = await startSim({ pad, ...(mock || check.beside ? { sessions, open: check.open || 'login' } : {}) });
   try {
     const hand = hands(sim, slow, answerMs);
     if (!mock) claude = await startClaude({ sim, plugin: path.join(tree, 'plugin'), ...(kind === 'scripted' ? { url: model.url } : { model: realModel }) });
@@ -68,13 +75,13 @@ async function one(check, kind, { tree, sessions, model, realModel, answerMs }) 
 }
 
 // told(result): after each check. A failed check is not tried again: a fault that comes and goes is one.
-async function runChecks({ tree, checks, sessions, kinds = KINDS, realModel = 'haiku', answerMs = ANSWER_MS, told = () => {} }) {
+async function runChecks({ tree, checks, sessions, kinds = KINDS, realModel = 'haiku', answerMs = ANSWER_MS, pad = 'made-up', told = () => {} }) {
   const results = [];
   const model = await startModel();
   try {
     for (const kind of kinds) {
       for (const check of checks.filter(c => c.kinds.includes(kind))) {
-        const r = await one(check, kind, { tree, sessions, model, realModel, answerMs });
+        const r = await one(check, kind, { tree, sessions, model, realModel, answerMs, pad });
         results.push(r);
         told(r);
       }
@@ -83,4 +90,4 @@ async function runChecks({ tree, checks, sessions, kinds = KINDS, realModel = 'h
   return results;
 }
 
-module.exports = { runChecks, hands, find, KINDS, ANSWER_MS };
+module.exports = { runChecks, simOf, hands, find, KINDS, ANSWER_MS };

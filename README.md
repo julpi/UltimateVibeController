@@ -745,6 +745,10 @@ Exit code 0 passed, 2 failed, 1 it broke.
 report says how much. While you work on a change, `-- 24 --only mock,scripted` runs some parts and tells
 GitHub nothing (`scripted` is `real` with a made-up model).
 
+**On the real pad**: add `--on pad`. The same run then also goes over the cable, so its screens show it, under a
+striped band on the strip. The presses are still made by the run, and a finger on the pad changes nothing but
+fails it. The deck has to be stopped for that, so ask whoever uses the pad each time.
+
 **`npm run qa -- 24 --full`** runs every check and has the tester go through the whole change. It is slow
 and uses far more of the plan, so it is for a release, when somebody asks for it.
 
