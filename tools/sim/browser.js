@@ -4,17 +4,20 @@
 //   npm run sim                          opens it in the browser
 //   npm run sim -- --scenario empty      other sessions to begin with: busy (the default), quiet, empty
 //   npm run sim -- --language it         any setting of config.json: --<name> <value>
-//   npm run sim -- --window              in the window the menu bar opens instead (Mac)
+//   npm run sim -- --window              in the window the menu bar opens instead (Mac); not beside
+//                                        the real deck, whose icon looks the same
 //   npm run sim -- --shot pad.png        a picture of the pad instead, and nothing opens
 //   npm run sim -- --shot pad.png --press key12 --press hold:key12   ... after some presses
 const fs = require('node:fs');
 const http = require('node:http');
+const os = require('node:os');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { startSim } = require('./index');
 const { SCENARIOS } = require('./scenarios');
 const { page } = require('../../src/virtual-pad');
+const OnlyOne = require('../../src/only-one');
 
 const MOST = 1e5; // bytes in one message
 
@@ -86,8 +89,24 @@ function options(argv) {
   return o;
 }
 
+// The window has the deck's icon in the menu bar, so there is never one beside the other (src/only-one.js).
+async function alone({ deckIn, closeWindows } = OnlyOne) {
+  const pid = deckIn(path.join(os.homedir(), 'Library', 'Application Support', 'ClaudeDeck', 'deck.pid'));
+  if (pid) throw new Error(`Vibe Controller is running (pid ${pid}), and only one can be in the menu bar. \`npm run sim\` without --window opens the simulator in the browser instead.`);
+  await closeWindows({ log: m => console.log(m) });
+}
+
+// Calls `stop` once the process that started this one is gone: a terminal closed, an npm that was killed.
+function endWith(stop, parent = () => process.ppid, ms = 1000, first = parent()) {
+  const timer = setInterval(() => { if (parent() !== first) { clearInterval(timer); stop(); } }, ms);
+  timer.unref();
+  return timer;
+}
+
 async function main() {
   const o = options(process.argv.slice(2));
+  const starter = process.ppid;
+  if (o.window) await alone();
   const sim = await startSim({ ...SCENARIOS[o.scenario], config: o.config });
   const stop = async () => { await sim.stop(); process.exit(0); };
   process.on('SIGINT', stop);
@@ -105,8 +124,15 @@ async function main() {
     return;
   }
   if (o.window) {
-    const { openWindow } = require('./mac-window');
-    const { over } = openWindow(sim);
+    const { openWindow, build } = require('./mac-window');
+    let window;
+    try {
+      const helper = build();
+      await alone(); // building takes a while, and a deck may have started since
+      window = openWindow(sim, helper);
+    } catch (e) { await sim.stop(); throw e; }
+    const { over } = window;
+    endWith(stop, undefined, undefined, starter); // also when it went during the start
     console.log('The simulator is in its window, with a menu bar icon of its own. Ctrl+C or Quit in its menu stops it.');
     await over;
     return stop();
@@ -119,4 +145,4 @@ async function main() {
 
 if (require.main === module) main().catch(e => { console.error(e.message); process.exit(1); });
 
-module.exports = { serve, options };
+module.exports = { serve, options, alone, endWith };
