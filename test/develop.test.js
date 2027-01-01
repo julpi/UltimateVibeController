@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { build, fromHere } = require('../tools/develop');
+const { build, fromHere, tester } = require('../tools/develop');
 
 const dirs = [];
 process.env.TMPDIR = fs.mkdtempSync(path.join(os.tmpdir(), 'develop-test-')); // where the builds are made
@@ -191,4 +191,32 @@ test('tests that fail whatever is left out: develop stays as it was', () => {
 test('only pull requests from this repository: develop runs on your Mac, and anyone can open one', () => {
   const pull = (number, repo) => ({ number, title: 't', head: { sha: 's', ref: 'x', repo: repo && { full_name: repo } }, base: { ref: 'main', repo: { full_name: 'me/deck' } } });
   assert.deepEqual(fromHere([pull(1, 'me/deck'), pull(2, 'someone/deck'), pull(3, null)]).map(p => p.number), [1]);
+});
+
+test('a test that fails only because the computer is busy is not held against anyone', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'suite-'));
+  const tree = name => { const at = path.join(dir, name); fs.mkdirSync(path.join(at, 'test'), { recursive: true }); fs.mkdirSync(path.join(at, 'node_modules')); return at; };
+  const write = (at, name, body) => fs.writeFileSync(path.join(at, 'test', `${name}.test.js`), `require('node:fs').appendFileSync(${JSON.stringify(path.join(at, 'ran'))}, '${name} ');\nrequire('node:test').test('${name} works', () => { ${body} });\n`);
+  const ran = at => fs.readFileSync(path.join(at, 'ran'), 'utf8').trim().split(' ').sort().join(' ');
+  const check = tester(dir, path.join(dir, 'out.txt'));
+  const busy = tree('busy');
+  write(busy, 'good', '');
+  write(busy, 'slow', `const f = ${JSON.stringify(path.join(busy, 'once'))}, fs = require('node:fs'); if (!fs.existsSync(f)) { fs.writeFileSync(f, ''); throw new Error('late'); }`);
+  assert.equal(check(busy), null);
+  assert.equal(ran(busy), 'good slow slow'); // only what failed ran again
+  const bad = tree('bad');
+  write(bad, 'good', '');
+  write(bad, 'broken', 'throw new Error("no")');
+  assert.equal(check(bad), 'tests fail: broken works');
+  // The next build tried goes straight to what failed, and runs the rest only once that passes.
+  const still = tree('still');
+  write(still, 'good', '');
+  write(still, 'broken', 'throw new Error("no")');
+  assert.equal(check(still), 'tests fail: broken works');
+  assert.equal(ran(still), 'broken');
+  const fine = tree('fine');
+  write(fine, 'good', '');
+  write(fine, 'broken', '');
+  assert.equal(check(fine), null);
+  assert.equal(ran(fine), 'broken broken good');
 });

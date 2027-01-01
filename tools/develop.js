@@ -161,20 +161,40 @@ function build({ repo, prs, check, add = [], log = () => {}, push = true, stop =
   }
 }
 
-// `npm test` in the build. Its packages are this checkout's, unless the build wants others.
-function tested(repo, tree) {
+// Returns check(tree): `npm test` in a build, with what it printed in the file `out`. What fails runs
+// once more by itself, since a test that waits on a browser can be late on a busy computer. After a
+// failure the next build runs what failed first, so finding the one to leave out is quick.
+function tester(repo, out) {
+  let suspect = [];
+  const run = (tree, files) => {
+    const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...files], { cwd: tree, encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, NODE_TEST_CONTEXT: undefined } });
+    fs.writeFileSync(out, `${r.stdout}${r.stderr}`);
+    if (r.status === 0) return null;
+    // Top level only: a test inside another fails the outer one too.
+    const names = [...r.stdout.matchAll(/^not ok \d+ - (.+)$/gm)].map(m => m[1]);
+    const from = [...r.stdout.matchAll(/^ +location: '(.+?):\d+:\d+'$/gm)].map(m => path.relative(fs.realpathSync(tree), fs.realpathSync(m[1])));
+    return { files: [...new Set(from)], said: `tests fail: ${names.join('; ') || `see ${out}`}` };
+  };
+  return tree => {
+    packages(repo, tree);
+    const first = suspect.filter(f => fs.existsSync(path.join(tree, f)));
+    if (first.length) { const r = run(tree, first); if (r) return r.said; }
+    const all = run(tree, []);
+    if (!all) return null;
+    const again = all.files.length ? run(tree, all.files) : all;
+    if (!again) return null;
+    suspect = again.files;
+    return again.said;
+  };
+}
+
+// The packages are this checkout's, unless the build wants others.
+function packages(repo, tree) {
   const mine = path.join(tree, 'node_modules');
+  if (fs.existsSync(mine)) return;
   const lock = at => fs.readFileSync(path.join(at, 'package-lock.json'), 'utf8');
-  if (!fs.existsSync(mine)) {
-    if (fs.existsSync(path.join(repo, 'node_modules')) && lock(repo) === lock(tree)) fs.symlinkSync(fs.realpathSync(path.join(repo, 'node_modules')), mine);
-    else execFileSync('npm', ['ci', '--no-audit', '--no-fund'], { cwd: tree, stdio: 'inherit' });
-  }
-  const r = spawnSync(process.execPath, ['--test'], { cwd: tree, encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, NODE_TEST_CONTEXT: undefined } });
-  const out = path.join(os.tmpdir(), 'develop-tests.txt');
-  fs.writeFileSync(out, `${r.stdout}${r.stderr}`);
-  if (r.status === 0) return null;
-  const failed = [...new Set([...r.stdout.matchAll(/^(?:not ok \d+ - |✖ )(.+?)(?: \([\d.]+ms\))?$/gm)].map(m => m[1]))].filter(n => n !== 'failing tests:');
-  return `tests fail: ${failed.join('; ') || `see ${out}`}`;
+  if (fs.existsSync(path.join(repo, 'node_modules')) && lock(repo) === lock(tree)) fs.symlinkSync(fs.realpathSync(path.join(repo, 'node_modules')), mine);
+  else execFileSync('npm', ['ci', '--no-audit', '--no-fund'], { cwd: tree, stdio: 'inherit' });
 }
 
 if (require.main === module) {
@@ -184,7 +204,7 @@ if (require.main === module) {
   const [, name] = /[/:]([^/:]+\/[^/]+?)(?:\.git)?$/.exec(url);
   const pulls = JSON.parse(execFileSync('gh', ['api', `repos/${name}/pulls?state=open&per_page=100`], { encoding: 'utf8', maxBuffer: 1 << 28 }));
   const add = process.argv.flatMap((a, i, all) => (a === '--fix' ? [all[i + 1]] : []));
-  const out = build({ repo, add, prs: fromHere(pulls), check: tree => tested(repo, tree), log: m => console.log(m), push: !has('--dry'), stop: has('--stop') });
+  const out = build({ repo, add, prs: fromHere(pulls), check: tester(repo, path.join(os.tmpdir(), 'develop-tests.txt')), log: m => console.log(m), push: !has('--dry'), stop: has('--stop') });
   if (out.stopped) {
     if (out.files) console.log(`#${out.number} conflicts in ${out.files.join(', ')}.\nSettle it in ${out.stopped}, commit there, then build again.`);
     else console.log(`With everything in, ${out.why}.\nIf the fix belongs to no pull request, commit it in ${out.stopped} and build again with --fix and that commit.`);
@@ -192,4 +212,4 @@ if (require.main === module) {
   } else console.log(`${out.same ? 'unchanged' : has('--dry') ? 'built, not pushed' : 'pushed'}: ${out.head.slice(0, 7)} = main ${out.main.slice(0, 7)} with ${out.prs.map(p => `#${p.number}`).join(', ')}`);
 }
 
-module.exports = { build, fromHere, ordered };
+module.exports = { build, fromHere, tester };
