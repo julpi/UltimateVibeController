@@ -106,5 +106,9 @@
   "allow.reading": "Reading the card…",
   "allow.unread": "Could not read the card",
   "window.reject": "Reject with note",
-  "window.rejectHint": "Reject this, and tell Claude what to do instead:"
+  "window.rejectHint": "Reject this, and tell Claude what to do instead:",
+  "project.inside": "INSIDE",
+  "project.unnamed": "Project",
+  "group.count": "{n} sessions",
+  "group.quiet": "quiet"
 }

@@ -40,6 +40,7 @@ function faces() {
   const states = { voice: [{}, { listening: true }, { opening: true }], stop: [{}, { working: 12 }], effort: [{}], model: [{ model: '#' }], next: [{}, { waiting: 2 }], project: [{}, { project: '#' }], page: [{}], sessions: [{}] };
   for (const [face, list] of Object.entries(states)) for (const [i, o] of list.entries()) for (const span of [1, 2, 3]) R.stripWidget(face, { ...data, ...o }, span).forEach((svg, n) => { out[`strip ${face} ${i} ${span}/${n}`] = svg; });
   for (const questions of [1, 12]) out[`slot asks ${questions}`] = slot({ state: 'input', questions });
+  for (const state of ['working', 'done', 'input', 'error', 'idle']) out[`group ${state}`] = R.slotFace({ group: '#', title: '#', count: 12, waiting: 0, failed: 0, state }, 0);
   Object.assign(out, questionFaces(), allowFaces());
   return out;
 }
