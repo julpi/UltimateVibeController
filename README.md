@@ -53,6 +53,8 @@ A thick white border marks the session the keys act on: the chat on screen in th
 `claude rc` session you chose. No key has it when that session is on another page or not listed, when
 no chat is open, while the app is still opening one, or when the app does not tell which one is on
 screen (always so in Codex and Antigravity).
+While a Mac is still opening the chat you pressed, a key that would type into it flashes red and sends
+nothing: press it again once the chat is there.
 A session inside a project has it on its own key, so you see it once you open the project.
 
 The same, with each app's keystrokes (regenerate the picture with `node tools/cheatsheet.js`):
@@ -244,7 +246,9 @@ the real hold: with Shift, Voice starts and the next press sends it.
 
 Clicking it leaves the app you work in in front, so its keys act on the chat you see. It has the
 keyboard only after **Use the keyboard**, and gives it back on `Esc`, when you click elsewhere, or
-when a key you press has to type something in the app. Drag the case to move the window, its edges to
+when a key you press has to type something in the app. That takes about half a second, because Claude
+ignores its shortcuts just after it gets the keyboard; if you open another chat meanwhile, or the
+request on screen is another one, nothing is typed and the key turns red. Drag the case to move the window, its edges to
 resize it.
 
 ### Language and region

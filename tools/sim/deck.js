@@ -51,14 +51,19 @@ n1.on('screens', slots => slots.forEach(s => say({ face: SLOT_IDS[s - 1], svg: d
 // ---------- everything the deck starts ----------
 const started = {}; // the helper of each kind: { stdout, lines }
 function line(kind, text) { if (started[kind]) started[kind].stdout.write(`${text}\n`); }
+let typing = Promise.resolve();
 const TAKES = {
   keys(l) {
     const { id, ...cmd } = JSON.parse(l);
     if (cmd.op === 'fg') return;
-    say({ sent: cmd });
-    apps.take(cmd);
-    line('keys', `ok ${cmd.op}`);
-    if (id) line('keys', `done ${id} ok`);
+    // One at a time, as the real one; it takes a while over a link (sendkeys-mac.js).
+    typing = typing.then(async () => {
+      say({ sent: cmd });
+      apps.take(cmd);
+      if (cmd.op === 'open' && setup.openMs) await new Promise(r => setTimeout(r, setup.openMs));
+      line('keys', `ok ${cmd.op}`);
+      if (id) line('keys', `done ${id} ok`);
+    });
   },
   menu(l) { if (l.startsWith('pad ')) say({ window: JSON.parse(l.slice(4)) }); },
 };

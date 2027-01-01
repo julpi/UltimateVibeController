@@ -9,7 +9,7 @@
 //   await sim.stop();
 //
 // Options: sessions (see apps.js), open (the id of the chat on screen), front (the app in front),
-// config (config.json), files ({ name: contents }, put beside it).
+// config (config.json), files ({ name: contents }, put beside it), openMs (how long a link takes to open).
 const fs = require('node:fs');
 const path = require('node:path');
 const { fork } = require('node:child_process');
@@ -18,7 +18,7 @@ const TAP_MS = 30;
 const unescape = s => s.replace(/&(amp|lt|gt|quot|apos);/g, (_, n) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[n]));
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-async function startSim({ sessions = [], open = null, front = 'claude', config = {}, files = {} } = {}) {
+async function startSim({ sessions = [], open = null, front = 'claude', config = {}, files = {}, openMs = 0 } = {}) {
   // Short, because the path of a socket goes in here, and those have to be.
   const home = fs.mkdtempSync('/tmp/sim-');
   const child = fork(path.join(__dirname, 'deck.js'), [], {
@@ -122,7 +122,7 @@ async function startSim({ sessions = [], open = null, front = 'claude', config =
     },
   };
   try {
-    await ask('start', { sessions, open, front, config, files });
+    await ask('start', { sessions, open, front, config, files, openMs });
     // Every screen has its face, and the sessions are on the keys, as many as fit.
     await sim.until(() => Object.values(faces).filter(Boolean).length === 18, 15000);
     const shown = () => sessions.filter(s => sim.keyOf(s.title || s.id)).length;
