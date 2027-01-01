@@ -107,7 +107,9 @@ function createArrival({ now = Date.now } = {}) {
     // 'yours': you opened it in the app.
     lands(id) {
       for (const [other, at] of before) if (at === LANDED && other !== id) before.delete(other);
-      if (before.has(id)) { if (now() - before.get(id) < MINE_MS) before.set(id, LANDED); else before.delete(id); }
+      // While a chat must be seen, a link asked for shortly before it counts however late it lands.
+      const since = to && to.sure ? to.at : now();
+      if (before.has(id)) { if (since - before.get(id) < MINE_MS) before.set(id, LANDED); else before.delete(id); }
       if (!to) return 'yours';
       if (to.id === id) { const { dropped, at } = to; to = null; return now() - at >= MINE_MS ? 'yours' : dropped ? 'late' : 'asked'; }
       // One asked for just before is no choice of yours, so the wait for a chat that must be seen goes on.

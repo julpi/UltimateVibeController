@@ -265,6 +265,18 @@ test('a chat asked for before the one that must be seen is no choice of yours, h
   assert.equal(a.unsure('local_d'), false);
 });
 
+test('nor does it become one when it first comes after all others would have been given up', () => {
+  let t = 0;
+  const a = createArrival({ now: () => t });
+  a.go('local_c');
+  t = 100;
+  a.go('session_1', { sure: true });
+  for (t of [10100, 60e3]) {
+    assert.equal(a.lands('local_c'), 'between');
+    assert.equal(a.unsure('local_c'), true);
+  }
+});
+
 test('such a chat is your choice again when you come back to it, press its key, or it was asked for long ago', () => {
   let t = 0;
   const a = createArrival({ now: () => t });
@@ -284,8 +296,11 @@ test('such a chat is your choice again when you come back to it, press its key, 
   a.go('session_1', { sure: true });
   t += 4000;
   assert.equal(a.lands('local_b'), 'yours', 'it has been there already');
-  both();
+  a.go('local_b');
+  a.go('local_c');
   t += 11e3;
+  a.go('session_1', { sure: true });
+  t += 4000;
   assert.equal(a.lands('local_c'), 'yours');
 });
 
