@@ -35,13 +35,15 @@ const system = { AppleLanguages: '( "en-US" )', AppleLocale: 'en_US' };
 cp.execFileSync = (cmd, args, ...more) => (String(cmd).endsWith('defaults') ? system[args.at(-1)] || '' : execFileSync(cmd, args, ...more));
 let pad;
 const faces = [];
+const strips = [];
 class Deck extends EventEmitter {
   constructor() { super(); pad = this; this.keyCount = 15; this.keyPx = 112; }
   async open() {}
   close() {}
   setKeyImage(i, svg) { faces[i] = svg; }
+  async setStripImage(i, svg) { strips[i] = svg; }
 }
-for (const m of ['setStripImage', 'setBrightness', 'clearKey', 'clearAll', 'wake', 'sleepPanel', 'shutdown']) Deck.prototype[m] = async () => {};
+for (const m of ['setBrightness', 'clearKey', 'clearAll', 'wake', 'sleepPanel', 'shutdown']) Deck.prototype[m] = async () => {};
 require('../src/device').Deck = Deck;
 require('../src/device').isPresent = () => true;
 require('../src/protocol').encodeImage = svg => svg;
@@ -63,10 +65,12 @@ function connect(first, on) {
   s.on('data', d => String(d).split('\n').filter(Boolean).forEach(l => on(JSON.parse(l), s)));
   return s;
 }
+let idle = false; // the sessions have nothing to stop
 const session = id => connect({ type: 'session', session: id }, (m, s) => {
   if (m.op === 'hello') return;
   got[id].push(m.op === 'command' ? `/${m.name} ${m.args || ''}`.trim() : m.op === 'prompt' ? m.text : m.op);
-  line(s, { type: 'ack', session: id, id: m.id, ok: true, model: m.name === 'model' ? m.args : undefined });
+  const ok = !(idle && m.op === 'stop');
+  line(s, { type: 'ack', session: id, id: m.id, ok, message: ok ? undefined : 'nothing is running', model: m.name === 'model' ? m.args : undefined });
 });
 const MARK = 'stroke="#ffffff" stroke-width="12"'; // the border of the session the keys act on
 const marked = () => faces.flatMap((f, i) => (f && f.includes(MARK) ? [i + 1] : []));
@@ -157,6 +161,18 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   out.effortsOnB = got.b.filter(c => c.startsWith('/effort')).length;
   out.aOnly = got.a;
   out.bLast = got.b.at(-1);
+  // Nothing to stop, and no dictation in an rc session: the screen above the round button says so.
+  write('b', 'stopped');
+  await sleep(1800);
+  out.refused = [];
+  idle = true;
+  for (const i of [0, 1]) {
+    pad.emit('down', 'round', i); await sleep(30); pad.emit('up', 'round', i);
+    for (const end = Date.now() + 1000; !/fill="#ef4444" opacity="0.28"/.test(strips[i]) && Date.now() < end;) await sleep(5);
+    out.refused.push(/fill="#ef4444" opacity="0.28"/.test(strips[i]));
+    await sleep(700);
+  }
+  idle = false;
   // A request makes way for another that looks the same: no answer until the pad has shown a change.
   write('b', 'input', 'PermissionRequest');
   const first = ask('same');

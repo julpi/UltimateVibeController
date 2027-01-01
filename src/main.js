@@ -1450,7 +1450,7 @@ const talkOf = G => createPushToTalk({
   voice: {
     listening: isListening,
     current: () => ({ pid: activeProviderId(), host: activeHost() }),
-    start: k => { const s = voiceStart(); showOk(k.index); talkDone(); return s; },
+    start: k => { const s = voiceStart(); if (s) showOk(k.index); else showAlert(k.index); talkDone(); return s; },
     finish: s => { voiceStop(s); talkDone(); },
     cancel: s => { voiceStop(s, { send: false }); talkDone(); },
   },
