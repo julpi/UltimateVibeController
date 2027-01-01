@@ -3,8 +3,23 @@
 /* global DATA */
 /* exported createHelp */
 function createHelp({ root, post, add, shape }) {
+  // As in help.css: the pad alone, with the legend beside it, and with the strip that is left of it.
+  const NARROW = 624;
+  const WIDE = 1184;
+  const FOLDED = 680;
   const box = add(root, 'div');
   box.id = 'help';
+  // Folds the legend away: the letters stay on the buttons, and a strip with this button beside them.
+  const fold = add(root, 'button');
+  fold.id = 'fold';
+  fold.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5 7.5 12l7 7"/></svg>';
+  let folded = false; // stays so until you unfold it
+  fold.addEventListener('click', () => { folded = !folded; root.classList.toggle('folded', on && folded); shape(width()); label(); });
+  const width = () => (!on ? NARROW : folded ? FOLDED : WIDE);
+  function label() {
+    fold.title = (folded ? words.unfold : words.fold) || '';
+    fold.setAttribute('aria-label', fold.title);
+  }
   let rows = [];
   let words = {};
   let on = false;
@@ -52,9 +67,10 @@ function createHelp({ root, post, add, shape }) {
     if (on === to) return;
     on = to;
     root.classList.toggle('helping', on);
-    if (!next) shape(on);
+    root.classList.toggle('folded', on && folded);
+    if (!next) shape(width());
     post({ op: 'help', on });
     if (on) draw();
   }
-  return { on: () => on, show, point, receive: m => { rows = m.rows; if (on) draw(); }, texts: w => { words = w || {}; if (on) draw(); } };
+  return { on: () => on, show, point, receive: m => { rows = m.rows; if (on) draw(); }, texts: w => { words = w || {}; label(); if (on) draw(); } };
 }

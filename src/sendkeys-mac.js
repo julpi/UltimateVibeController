@@ -160,6 +160,7 @@ const focusLines = target => {
 const systemEvents = body => ['tell application "System Events"', ...body, 'end tell'];
 
 async function handle(cmd) {
+  if (cmd.op === 'after') return 'ok after'; // all before it is done, which its id tells the deck
   if (cmd.op !== 'fg' && cmd.op !== 'open' && !(await ensureRunning(cmd.target, !!cmd.launch))) {
     return `err ${cmd.target || 'claude'} is not running`;
   }
@@ -237,4 +238,7 @@ if (require.main === module) {
   });
 }
 
-module.exports = { sendKeysToScript, handle };
+// How macOS tells an app in front from another: its bundle id, or its name.
+const appOf = id => LAUNCH_BUNDLE_IDS[id] || APP_NAMES[id] || null;
+
+module.exports = { sendKeysToScript, handle, appOf };

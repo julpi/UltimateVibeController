@@ -5,8 +5,9 @@
   const root = document.getElementById('pad');
   const app = window.webkit && webkit.messageHandlers && webkit.messageHandlers.pad;
   document.documentElement.classList.toggle('app', !!app);
-  let keyboard = false;
-  let giving = false; // the keyboard is on its way back to the app
+  let keyboard = false; // the window has the focus, so the keys are the pad's
+  let giving = false; // the keyboard is on its way to the app
+  let lent = 0; // when it was given to the app for what the deck types: it comes back by itself
   let edit = null; // edit mode (edit.js)
   let help = null; // the "?" (help.js)
   let held = new Map(); // control id -> 'mouse' or the code of a key
@@ -14,10 +15,11 @@
   // The menu bar helper keeps some messages for itself: keyboard, drag and watch. In a browser the
   // page answers those on its own.
   const post = m => (app ? app.postMessage(m) : browser(m));
+  let line = Promise.resolve(); // one after the other, or an end could overtake its beginning
   function browser(m) {
     if (['drag', 'watch', 'shape', 'choose'].includes(m.op)) return;
-    fetch('to', { method: 'POST', body: JSON.stringify(m) }).catch(() => {});
-    if (m.op === 'keyboard') receive(m);
+    line = line.then(() => fetch('to', { method: 'POST', body: JSON.stringify(m) })).catch(() => {});
+    if (m.op === 'keyboard') receive({ op: m.op, on: m.on });
   }
 
   // ---------- presses ----------
@@ -142,15 +144,9 @@
   arrow('left', -1, 'M14.5 5 7.5 12l7 7');
   arrow('right', 1, 'M9.5 5l7 7-7 7');
 
-  // ---------- the keyboard ----------
+  // ---------- what is at the bottom ----------
   const bar = add(root, 'div');
   bar.id = 'bar';
-  const toggle = add(bar, 'button');
-  toggle.id = 'keyboard';
-  toggle.innerHTML = '<svg viewBox="0 0 30 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="1.5" y="4" width="27" height="16" rx="3.5"/><path d="M7 9.5h.1M12.3 9.5h.1M17.6 9.5h.1M23 9.5h.1M9.5 15h11"/></svg>';
-  const toggleText = add(toggle, 'span');
-  toggle.addEventListener('click', () => post({ op: 'keyboard', on: !keyboard }));
-
   const start = add(bar, 'button');
   start.id = 'edit';
   start.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-5L16.5 3.5a2.1 2.1 0 0 1 3 0l1 1a2.1 2.1 0 0 1 0 3L9 19z"/></svg>';
@@ -160,8 +156,22 @@
   query.id = 'ask';
   query.textContent = '?';
   query.addEventListener('click', () => help.show(!help.on()));
-  help = createHelp({ root, post, add, shape: wide => post({ op: 'shape', width: wide ? 1184 : 624, height: 1234 }) });
+  help = createHelp({ root, post, add, shape: width => post({ op: 'shape', width, height: 1234 }) });
   edit = createEdit({ root, post, add, place, faces, app: !!app });
+
+  // ---------- the keyboard ----------
+  // The window gets the focus by a click, as any other. But a click on a button of the pad leaves it
+  // to the app you work in: what the button types gets there without a wait, and you go on writing.
+  addEventListener('pointerdown', e => {
+    if (keyboard || giving || Date.now() - lent < 1500) return;
+    if (app && !edit.on() && [...Object.values(buttons), close].some(b => b.contains(e.target))) return;
+    post({ op: 'keyboard', on: true });
+  }, true);
+  // In a browser the page has it or not, as the browser says.
+  if (!app) {
+    addEventListener('focus', () => { if (!keyboard) post({ op: 'keyboard', on: true }); });
+    addEventListener('blur', () => { lent = 0; if (keyboard) post({ op: 'keyboard', on: false }); });
+  }
 
   const ARROWS = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
   const focused = () => Object.keys(buttons).find(id => buttons[id] === document.activeElement && !buttons[id].classList.contains('turn'));
@@ -213,7 +223,6 @@
     editText.textContent = texts.editButton || '';
     query.title = (texts.help || {}).title || '';
     query.setAttribute('aria-label', query.title);
-    toggleText.textContent = (keyboard ? texts.keyboardOn : texts.keyboardOff) || '';
     if (close) close.setAttribute('aria-label', texts.close || '');
     for (const [id, b] of Object.entries(buttons)) if ((texts.controls || {})[id]) b.setAttribute('aria-label', texts.controls[id]);
   }
@@ -227,19 +236,24 @@
       giving = true;
       // The window hears no more keys from here on: the helper says when these are let go.
       for (const [id, by] of held) if (DATA.keyboard[by]) post({ op: 'watch', control: id, key: DATA.keyboard[by][1] });
-      post({ op: 'keyboard', on: false });
+      lent = Date.now();
+      post({ op: 'keyboard', on: false, lent: true });
+    } else if (m.op === 'takeBack') {
+      // Not if you have gone elsewhere since.
+      if (app || lent) post({ op: 'keyboard', on: true, back: true, app: m.app });
+      else post({ op: 'keyboard', on: false });
     } else if (m.op === 'released') up(m.control);
     else if (m.op === 'keyboard') {
       keyboard = m.on;
       giving = false;
-      root.classList.toggle('keys', keyboard && !edit.on());
-      label();
+      if (m.on) lent = 0;
+      root.classList.toggle('focused', keyboard);
     }
   }
   window.pad = { receive };
   if (!app) {
     const deck = new EventSource('from');
-    deck.onopen = () => post({ op: 'open' });
+    deck.onopen = () => { post({ op: 'open' }); if (document.hasFocus()) post({ op: 'keyboard', on: true }); };
     deck.onmessage = e => receive(JSON.parse(e.data));
   } else post({ op: 'open' });
 })();

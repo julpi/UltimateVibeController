@@ -74,6 +74,7 @@ const TAKES = {
     if (cmd.op === 'fg') return;
     // One at a time, as the real one; it takes a while over a link (sendkeys-mac.js).
     typing = typing.then(async () => {
+      if (cmd.op === 'after') { line('keys', `done ${id} ok`); return; }
       say({ sent: cmd });
       apps.take(cmd);
       if (cmd.op === 'open' && setup.openMs) await new Promise(r => setTimeout(r, setup.openMs));
@@ -81,7 +82,10 @@ const TAKES = {
       if (id) line('keys', `done ${id} ok`);
     });
   },
-  menu(l) { if (l.startsWith('pad ')) say({ window: JSON.parse(l.slice(4)) }); },
+  menu(l) {
+    if (l.startsWith('pad ')) say({ window: JSON.parse(l.slice(4)) });
+    if (l.startsWith('menu ')) say({ menu: JSON.parse(l.slice(5)) });
+  },
 };
 const { spawn } = cp;
 cp.spawn = (cmd, args, opts) => {
@@ -159,6 +163,7 @@ const DO = {
   open: id => apps.show(id),
   front: app => apps.bring(app),
   window: m => line('menu', `pad ${JSON.stringify(m)}`),
+  choose: (key, value) => line('menu', `set ${key} ${value}`),
 };
 const drawFace = (svg, px) => new Resvg(svg, {
   fitTo: { mode: 'width', value: px },

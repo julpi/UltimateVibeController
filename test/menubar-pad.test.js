@@ -10,7 +10,7 @@ const os = require('node:os');
 
 const read = f => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8');
 const swift = read('menubar/DeckMenu.swift');
-const page = read('virtual-pad/page/pad.js') + read('virtual-pad/page/edit.js');
+const page = read('virtual-pad/page/pad.js') + read('virtual-pad/page/edit.js') + read('virtual-pad/page/help.js');
 
 test('the window has the shape of the drawing', () => {
   const [, w, h] = /shape = NSSize\(width: (\d+), height: (\d+)\)/.exec(swift);
@@ -66,7 +66,7 @@ test('a look for flashes that ends early, or saw one, is no pass', { skip: proce
     fs.writeFileSync(helper, `#!/bin/sh\n${lines.join('\n')}\n`, { mode: 0o755 });
     return steady({ window: async () => {} }, helper, () => {});
   };
-  const step = (gone, more = {}) => `echo 'steady ${JSON.stringify({ step: 'x', of: 1, arrived: true, missing: 0, alpha: 1, looks: 9, gone, wide: false, ...more })}'`;
+  const step = (gone, more = {}) => `echo 'steady ${JSON.stringify({ step: 'x', of: 1, arrived: true, missing: 0, alpha: 1, looks: 9, gone, width: 624, keys: false, ...more })}'`;
   try {
     assert.equal(await run(step(0), 'echo steady done'), true);
     assert.equal(await run(step(0)), false, 'it ended before it was done');

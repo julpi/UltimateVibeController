@@ -7,11 +7,11 @@ let windowPicture = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2),
 
 // How much of the pad is see-through, in percent, and how see-through the window is. The pad is the
 // left 624 of 1234 in the window, however wide that is.
-func look(_ id: CGWindowID) -> (missing: Double, alpha: Double, wide: Bool) {
+func look(_ id: CGWindowID) -> (missing: Double, alpha: Double) {
   let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first
   let shown = info?[kCGWindowIsOnscreen as String] as? Bool ?? false
   let alpha = shown ? info?[kCGWindowAlpha as String] as? Double ?? 0 : 0
-  guard let image = windowPicture(.null, 8, id, 1 | 16)?.takeRetainedValue() else { return (100, alpha, false) }
+  guard let image = windowPicture(.null, 8, id, 1 | 16)?.takeRetainedValue() else { return (100, alpha) }
   let h = 200, w = Int(Double(h) * 624 / 1234)
   let all = Int(Double(h) * Double(image.width) / Double(image.height))
   var pixels = [UInt8](repeating: 0, count: w * h)
@@ -20,26 +20,31 @@ func look(_ id: CGWindowID) -> (missing: Double, alpha: Double, wide: Bool) {
                       bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue)
     c?.draw(image, in: CGRect(x: 0, y: 0, width: all, height: h))
   }
-  return (Double(pixels.filter { $0 < 128 }.count) * 100 / Double(w * h), alpha, all > w * 3 / 2)
+  return (Double(pixels.filter { $0 < 128 }.count) * 100 / Double(w * h), alpha)
 }
 
 func click(_ id: String) -> String { "document.getElementById('\(id)').click()" }
-// What is clicked, and what has to come of it: a wide window or not, with the keyboard or not.
-struct Step { let name: String; let js: String; let wide: Bool; let keys: Bool }
-let keyboardOn = Step(name: "keyboard on", js: click("keyboard"), wide: false, keys: true)
-let escape = "window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }))"
-let keyboard = [
-  keyboardOn, Step(name: "keyboard off", js: click("keyboard"), wide: false, keys: false),
-  keyboardOn, Step(name: "Escape", js: escape, wide: false, keys: false),
-]
-let edit = Step(name: "edit", js: click("edit"), wide: true, keys: false)
-let cancel = Step(name: "cancel", js: click("cancel"), wide: false, keys: false)
+func key(_ code: String) -> String { "for (const t of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(t, { code: '\(code)', key: '\(code)' }))" }
+func focus(_ on: Bool) -> String { "webkit.messageHandlers.pad.postMessage({ op: 'keyboard', on: \(on) })" }
+// What is clicked, and what has to come of it: how wide the window is, in units of the drawing, and
+// whether it has the keyboard.
+struct Step { let name: String; let js: String; var width = 624.0; var keys = false }
+let help = Step(name: "? on", js: click("ask"), width: 1184)
+let helpOff = Step(name: "? off", js: click("ask"))
+let fold = Step(name: "fold", js: click("fold"), width: 680)
+let unfold = Step(name: "unfold", js: click("fold"), width: 1184)
+let edit = Step(name: "edit", js: click("edit"), width: 1184)
+let cancel = Step(name: "cancel", js: click("cancel"))
+let focused = Step(name: "focus on", js: focus(true), keys: true)
 // More than once, as it may go well by chance.
-let beside = [
-  Step(name: "? on", js: click("ask"), wide: true, keys: false), Step(name: "? off", js: click("ask"), wide: false, keys: false),
-  edit, cancel,
-]
-let steps = keyboard + beside + beside + beside + [keyboardOn, edit, cancel]
+let beside = [help, fold, unfold, helpOff, edit, cancel]
+let steps = [
+  Step(name: "focus off", js: focus(false)), focused,
+  // Ship: the keyboard goes to the app in front for what the deck types, and comes back.
+  Step(name: "a key that types", js: key("KeyA"), keys: true), Step(name: "and another", js: key("KeyA"), keys: true),
+  Step(name: "Escape", js: key("Escape")),
+] + beside + beside + beside + [help, fold, helpOff, Step(name: "? on, folded", js: click("ask"), width: 680), unfold, helpOff, focused,
+  Step(name: "edit with the keyboard", js: click("edit"), width: 1184, keys: true), Step(name: "cancel with the keyboard", js: click("cancel"), keys: true)]
 var first = NSRect.zero
 func step(_ i: Int, _ usual: Double) {
   guard i < steps.count, let panel = delegate.pad?.panel, let page = delegate.pad?.page else {
@@ -50,19 +55,19 @@ func step(_ i: Int, _ usual: Double) {
   let id = CGWindowID(panel.windowNumber)
   DispatchQueue.global(qos: .userInteractive).async {
     let start = Date()
-    var most = 0.0, least = 1.0, looks = 0, gone = 0, wide = false
+    var most = 0.0, least = 1.0, looks = 0, gone = 0
     DispatchQueue.main.async { page.evaluateJavaScript(steps[i].js) { _, e in if let e { tell("steady error \(steps[i].name): \(e)") } } }
     while Date().timeIntervalSince(start) < 1 {
       let now = look(id)
       looks += 1
       most = max(most, now.missing - usual)
       least = min(least, now.alpha)
-      wide = now.wide
       if now.missing - usual > 3 || now.alpha < 1 { gone += 1 }
     }
     DispatchQueue.main.async {
-      let arrived = wide == steps[i].wide && panel.takesKeyboard == steps[i].keys
-      let said: [String: Any] = ["step": steps[i].name, "of": steps.count, "arrived": arrived, "missing": most.rounded(), "alpha": least, "looks": looks, "gone": gone, "wide": wide]
+      let width = (panel.frame.width / panel.frame.height * 1234).rounded()
+      let arrived = abs(width - steps[i].width) < 6 && panel.takesKeyboard == steps[i].keys && panel.isKeyWindow == steps[i].keys
+      let said: [String: Any] = ["step": steps[i].name, "of": steps.count, "arrived": arrived, "missing": most.rounded(), "alpha": least, "looks": looks, "gone": gone, "width": width, "keys": panel.isKeyWindow]
       if let json = try? JSONSerialization.data(withJSONObject: said) { tell("steady \(String(data: json, encoding: .utf8)!)") }
       step(i + 1, usual)
     }

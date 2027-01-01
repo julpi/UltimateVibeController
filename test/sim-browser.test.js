@@ -75,39 +75,50 @@ test('the knob turns with the wheel, by dragging around it and with its arrows, 
   await sim.until(() => actions().includes('single knob'));
 });
 
-test('the keyboard is the app\'s until you hand it over, and again once a key has typed something', { skip }, async () => {
+const focused = (on = true) => view.waitForFunction(x => document.getElementById('pad').classList.contains('focused') === x, on, { timeout: 5000 });
+test('with the focus the keys are the pad\'s, also after one that typed something in the app', { skip }, async () => {
   const from = sim.sent.length;
-  await view.keyboard.press('KeyA'); // Ship, were it the pad's
-  await view.waitForTimeout(500);
-  assert.equal(sim.sent.length, from);
-  await view.click('#keyboard');
-  assert.ok(await view.locator('#key10 kbd').isVisible());
-  await view.keyboard.press('KeyC'); // the next page types nothing: the pad keeps the keyboard
+  await focused();
+  await view.keyboard.press('KeyC'); // the next page types nothing
   await sim.until(() => actions().at(-1) === 'single key15');
-  assert.ok(await view.locator('#key10 kbd').isVisible());
+  for (const n of [1, 2]) {
+    await focused();
+    await view.keyboard.press('KeyA');
+    await focused(false); // lent to the app
+    await sim.until(() => sim.sent.length === from + n);
+    assert.equal(sim.sent.at(-1).text, 'push');
+  }
+  // You go elsewhere while it is lent: it does not come back by itself.
+  await focused();
   await view.keyboard.press('KeyA');
-  await sim.until(() => sim.sent.length === from + 1);
-  assert.equal(sim.sent.at(-1).text, 'push');
-  await view.locator('#key10 kbd').waitFor({ state: 'hidden' });
-  await view.keyboard.press('KeyA');
-  await view.waitForTimeout(500);
-  assert.equal(sim.sent.length, from + 1);
+  await focused(false);
+  await view.evaluate(() => dispatchEvent(new Event('blur')));
+  await sim.until(() => sim.sent.length === from + 3);
+  await view.waitForTimeout(600);
+  await focused(false);
+  await view.evaluate(() => dispatchEvent(new Event('focus')));
+  await focused();
 });
 
-test('a key held down on the keyboard is a hold, and Esc gives the keyboard back', { skip }, async () => {
-  await view.click('#keyboard');
+test('a key held down on the keyboard is a hold, Esc gives the keyboard back, and a click takes it again', { skip }, async () => {
   await view.keyboard.down('KeyD');
   await held('key12');
   await view.keyboard.up('KeyD');
   await sim.until(() => actions().at(-1) === 'long key12');
+  await focused();
   await view.keyboard.press('Escape');
-  await view.locator('#key10 kbd').waitFor({ state: 'hidden' });
+  await focused(false);
+  const n = actions().length;
+  await view.keyboard.press('KeyC');
+  await view.waitForTimeout(300);
+  assert.equal(actions().length, n);
+  await view.mouse.click(170, 20);
+  await focused();
 });
 
 test('a modifier makes a press a long, a double or a triple one, with the keyboard and the mouse', { skip }, async () => {
   const count = () => actions().length;
   const then = async (act, what) => { const n = count(); await act(); await sim.until(() => count() > n); assert.equal(actions().at(-1), what); };
-  await view.click('#keyboard');
   await then(() => view.keyboard.press('Shift+KeyD'), 'long key12');
   await then(() => view.keyboard.press('Shift+Alt+KeyY'), 'triple knob');
   const click = (id, modifiers) => view.click(`#${id}`, { modifiers });
@@ -122,11 +133,10 @@ test('a modifier makes a press a long, a double or a triple one, with the keyboa
   assert.equal(ships(), sent);
   // Shortcuts of the system stay its own.
   const n = count();
-  await view.click('#keyboard');
+  await focused();
   await view.keyboard.press('Control+KeyD');
   await view.waitForTimeout(500);
   assert.equal(count(), n);
-  await view.keyboard.press('Escape');
 });
 
 test('"?" shows what every button does, from its button and from the keyboard', { skip }, async () => {
@@ -156,6 +166,21 @@ test('"?" shows what every button does, from its button and from the keyboard', 
   await view.locator('#help').waitFor();
   await view.keyboard.press('?');
   await view.locator('#help').waitFor({ state: 'hidden' });
+  // Folded, a strip stays beside the pad, and the letters on its buttons; the "?" remembers it.
+  const sides = () => view.evaluate(() => ['pad', 'help', 'fold'].map(id => Math.round(document.getElementById(id).getBoundingClientRect().width / document.getElementById('case').getBoundingClientRect().width * 624)));
+  await view.click('#ask');
+  assert.equal((await sides())[0], 1184);
+  await view.click('#fold');
+  assert.deepEqual(await sides(), [680, 0, 56]);
+  assert.ok(await view.locator('#key14 kbd').isVisible());
+  assert.equal(await view.getAttribute('#fold', 'aria-label'), 'Show the legend');
+  await view.click('#ask');
+  assert.equal((await sides())[0], 624);
+  await view.click('#ask');
+  assert.deepEqual(await sides(), [680, 0, 56]);
+  await view.click('#fold');
+  assert.equal((await sides())[0], 1184);
+  await view.click('#ask');
   // Editing takes its place.
   await view.click('#ask');
   await view.locator('#help').waitFor();
@@ -172,7 +197,7 @@ test('every control has a name for a screen reader, in the deck\'s language', { 
   assert.equal(await view.getAttribute('#key1', 'aria-label'), 'Key 1');
   await sim.config({ language: 'it' });
   await view.waitForFunction(() => document.getElementById('key1').getAttribute('aria-label') === 'Tasto 1', null, { timeout: 5000 });
-  assert.equal(await view.locator('button:not([aria-label]):not(#keyboard):not(#edit)').count(), 0);
+  assert.equal(await view.locator('button:not([aria-label]):not(#edit)').count(), 0);
 });
 
 // The page as the menu bar helper shows it, with a stand-in for the helper.
@@ -191,7 +216,12 @@ test('in the app: the close button closes, the case moves the window', { skip },
   await app.getByRole('button', { name: 'Close' }).click();
   assert.deepEqual(await told(), [{ op: 'close' }]);
   await app.mouse.click(170, 20);
-  assert.deepEqual(await told(), [{ op: 'drag' }]);
+  assert.deepEqual(await told(), [{ op: 'keyboard', on: true }, { op: 'drag' }]);
+  // A button of the pad leaves the keyboard to the app, unless the window has it anyway.
+  await app.click('#key3');
+  assert.deepEqual((await told()).map(m => m.op), ['down', 'up']);
+  await say({ op: 'takeBack', app: 'x' });
+  assert.deepEqual(await told(), [{ op: 'keyboard', on: true, back: true, app: 'x' }]);
   await app.close();
   assert.equal(await view.locator('#close').count(), 0, 'a browser tab has its own');
 });
@@ -203,7 +233,7 @@ test('in the app: the keyboard goes back while a key is down, and the helper say
   await app.keyboard.down('KeyR');
   assert.deepEqual(await told(), [{ op: 'down', control: 'round1' }]);
   await say({ op: 'giveBack' });
-  assert.deepEqual(await told(), [{ op: 'watch', control: 'round1', key: 15 }, { op: 'keyboard', on: false }]);
+  assert.deepEqual(await told(), [{ op: 'watch', control: 'round1', key: 15 }, { op: 'keyboard', on: false, lent: true }]);
   await say({ op: 'keyboard', on: false });
   assert.deepEqual(await told(), [], 'still held');
   await say({ op: 'released', control: 'round1' });
