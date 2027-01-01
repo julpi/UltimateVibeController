@@ -228,6 +228,7 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
     let panel = PadPanel(contentRect: frame, styleMask: [.borderless, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
     panel.isReleasedWhenClosed = false
     panel.hidesOnDeactivate = false
+    panel.animationBehavior = .none  // see keyboard()
     panel.level = .floating
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     panel.isOpaque = false
@@ -268,7 +269,7 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
   }
 
   // The keyboard goes back to the app in front when the panel leaves the screen, and only then: it is
-  // put back at once, without the keyboard.
+  // put back at once, without the keyboard. An animation would show that as a fade.
   func keyboard(_ on: Bool) {
     guard let panel, let page, panel.takesKeyboard != on else { return }
     panel.takesKeyboard = on

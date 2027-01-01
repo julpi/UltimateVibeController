@@ -850,6 +850,7 @@ would have sent. It touches no real app, session or pad, and can run beside the 
 | `npm run sim -- --scenario empty` | Other sessions to begin with: `busy` (the default), `quiet`, `empty` |
 | `npm run sim -- --language it` | Any setting of `config.json` |
 | `npm run sim -- --window` | In the window the menu bar opens, on a Mac |
+| `node tools/sim/steady.js` | On a Mac: clicks through that window for 15 seconds and says if any of the pad was gone for a moment |
 | `npm run sim -- --shot pad.png --press hold:key12` | A picture instead, here after holding a key |
 
 Tests use the same one: `startSim()` in `tools/sim/index.js`, with examples in `test/sim.test.js`.

@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { WIDTH, HEIGHT } = require('../src/virtual-pad/drawing');
+const { withLooks } = require('../tools/sim/steady');
 
 const read = f => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8');
 const swift = read('menubar/DeckMenu.swift');
@@ -41,4 +42,17 @@ test('clicking the pad leaves the app you work in in front', () => {
   const [before, dialog, ...more] = swift.split(/(func ask\(with dialog[\s\S]*?\n  \}\n)/);
   assert.doesNotMatch(before + more.join(''), /NSApp\.activate/);
   assert.match(dialog, /front\?\.activate\(\)/);
+});
+
+// It gives the keyboard back by leaving the screen for an instant: animated, that is a window fading away.
+test('the window does not fade when it gives the keyboard back', () => {
+  assert.match(swift, /panel\.orderOut\(nil\)\n\s*panel\.orderFrontRegardless\(\)/);
+  assert.match(swift, /panel\.animationBehavior = \.none/);
+});
+
+test('what looks at the window for flashes still fits into the helper, and clicks what is there', () => {
+  const looks = fs.readFileSync(path.join(__dirname, '../tools/sim/steady.swift'), 'utf8');
+  const whole = withLooks(swift, looks);
+  assert.ok(whole.endsWith(`${looks}\napp.run()\n`));
+  for (const [, id] of looks.matchAll(/click\("(\w+)"\)/g)) assert.match(page, new RegExp(`id = '${id}'`), id);
 });

@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { startSim } = require('../tools/sim');
 const { serve } = require('../tools/sim/browser');
+const { page } = require('../src/virtual-pad');
 
 let chromium;
 try { ({ chromium } = require('playwright')); } catch { chromium = null; }
@@ -27,7 +28,7 @@ before(async () => {
   // What the deck last told edit mode.
   await view.addInitScript(() => {
     const { parse } = JSON;
-    JSON.parse = (...a) => { const m = parse(...a); if (m?.op === 'edit' && m.on) window.lastEdit = m; return m; };
+    JSON.parse = (...a) => { const m = parse(...a); if (m?.op === 'edit' && m.on) window.lastEdit = m; if (m?.op === 'texts') window.lastTexts = m; return m; };
   });
   await view.goto(`${server.url}pad/`);
 });
@@ -206,4 +207,33 @@ test('it all fits, in both languages', { skip }, async () => {
     await view.click('#cancel');
     await view.locator('#side').waitFor({ state: 'hidden' });
   }
+});
+
+// The window gets its new size a moment after the page asked for it, so the pad is the same in both.
+test('in the app: the pad stays where it is while the window grows and shrinks beside it', { skip }, async () => {
+  await edit();
+  const [texts, on] = await view.evaluate(() => [window.lastTexts, window.lastEdit]);
+  await view.click('#cancel');
+  const app = await browser.newPage({ viewport: { width: 312, height: 617 } });
+  await app.addInitScript(() => { window.told = []; window.webkit = { messageHandlers: { pad: { postMessage: m => window.told.push(m) } } }; });
+  await app.route('http://pad.test/', r => r.fulfill({ contentType: 'text/html', body: page() }));
+  await app.goto('http://pad.test/');
+  const say = m => app.evaluate(x => window.pad.receive(x), m);
+  await say(texts);
+  const at = () => app.evaluate(() => { const r = document.getElementById('case').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); });
+  const was = await at();
+  for (const [name, open, shut] of [
+    ['edit', () => say(on), () => say({ op: 'edit', on: false })],
+    ['help', () => app.click('#ask'), () => app.click('#ask')],
+  ]) {
+    await open();
+    assert.deepEqual(await at(), was, `${name}, before the window is wide`);
+    await app.setViewportSize({ width: 592, height: 617 });
+    assert.deepEqual(await at(), was, `${name}, in the wide window`);
+    await shut();
+    assert.deepEqual(await at(), was, `${name} over, before the window is narrow`);
+    await app.setViewportSize({ width: 312, height: 617 });
+    assert.deepEqual(await at(), was, `${name} over`);
+  }
+  await app.close();
 });
