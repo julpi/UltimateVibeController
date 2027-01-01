@@ -7,7 +7,9 @@
   document.documentElement.classList.toggle('app', !!app);
   let keyboard = false; // the window has the focus, so the keys are the pad's
   let giving = false; // the keyboard is on its way to the app
-  let lent = 0; // when it was given to the app for what the deck types: it comes back by itself
+  let lent = false; // it was given to the app for what the deck types, which it has not begun yet
+  let typing = false; // the deck types in the app
+  let gone = false; // in a browser: you went to another window
   let edit = null; // edit mode (edit.js)
   let help = null; // the "?" (help.js)
   let held = new Map(); // control id -> 'mouse' or the code of a key
@@ -16,7 +18,7 @@
   // page answers those on its own.
   const post = m => (app ? app.postMessage(m) : browser(m));
   let taking = false; // it asked for the keyboard again after that
-  let sure = 0; // since then, when keys count as meant for the pad
+  let sure = Date.now() + 500; // since then, when keys count as meant for the pad
   let line = Promise.resolve(); // one after the other, or an end could overtake its beginning
   function browser(m) {
     if (['drag', 'watch', 'shape', 'choose'].includes(m.op)) return;
@@ -165,14 +167,14 @@
   // The window gets the focus by a click, as any other. But a click on a button of the pad leaves it
   // to the app you work in: what the button types gets there without a wait, and you go on writing.
   addEventListener('pointerdown', e => {
-    if (keyboard || giving || Date.now() - lent < 1500) return;
+    if (keyboard || giving || lent || typing) return; // what the deck types would come here
     if (app && !edit.on() && [...Object.values(buttons), close].some(b => b.contains(e.target))) return;
     post({ op: 'keyboard', on: true });
   }, true);
   // In a browser the page has it or not, as the browser says.
   if (!app) {
-    addEventListener('focus', () => { if (!keyboard) post({ op: 'keyboard', on: true }); });
-    addEventListener('blur', () => { lent = 0; if (keyboard) post({ op: 'keyboard', on: false }); });
+    addEventListener('focus', () => { gone = false; if (!keyboard && !typing) post({ op: 'keyboard', on: true }); });
+    addEventListener('blur', () => { gone = true; if (keyboard) post({ op: 'keyboard', on: false }); });
   }
 
   const PAUSE_MS = 500;
@@ -186,7 +188,8 @@
     if (!keyboard || giving) return;
     // You may just be writing in the app, and the window took the keyboard in the middle of a word. No
     // letter of it is to approve anything: after a loan the pad's keys work again once none came for a moment.
-    if (Date.now() < sure && e.code !== 'Escape') {
+    // Nor is anything that the deck types, should it come here.
+    if ((typing || Date.now() < sure) && e.code !== 'Escape') {
       e.preventDefault();
       sure = Date.now() + PAUSE_MS;
       const id = (DATA.keyboard[e.code] || [])[0];
@@ -248,18 +251,22 @@
       giving = true;
       // The window hears no more keys from here on: the helper says when these are let go.
       for (const [id, by] of held) if (DATA.keyboard[by]) post({ op: 'watch', control: id, key: DATA.keyboard[by][1] });
-      lent = Date.now();
+      lent = true;
       post({ op: 'keyboard', on: false, lent: true });
+    } else if (m.op === 'typing') {
+      if (typing && !m.on && keyboard) sure = Date.now() + PAUSE_MS;
+      typing = m.on;
+      lent = false;
     } else if (m.op === 'takeBack') {
       taking = true;
       // Not if you have gone elsewhere since.
-      if (app || lent) post({ op: 'keyboard', on: true, back: true, app: m.app });
+      if (!gone) post({ op: 'keyboard', on: true, back: true, app: m.app });
       else post({ op: 'keyboard', on: false });
     } else if (m.op === 'released') up(m.control);
     else if (m.op === 'keyboard') {
       keyboard = m.on;
       giving = false;
-      if (m.on) lent = 0;
+      if (m.on) lent = false;
       if (m.on && taking) sure = Date.now() + PAUSE_MS;
       taking = false;
       root.classList.toggle('focused', keyboard);

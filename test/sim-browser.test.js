@@ -253,9 +253,37 @@ test('in the app: the close button closes, the case moves the window', { skip },
   assert.equal(await view.locator('#close').count(), 0, 'a browser tab has its own');
 });
 
+test('in the app: while the deck types, a click takes no keyboard and a key that comes presses nothing', { skip }, async () => {
+  const { app, told, say } = await inApp();
+  await say({ op: 'keyboard', on: true });
+  await say({ op: 'giveBack' });
+  await say({ op: 'keyboard', on: false });
+  await app.waitForTimeout(1600);
+  await told();
+  const ops = async () => (await told()).map(m => m.op).filter(x => x !== 'drag');
+  await app.mouse.click(170, 20);
+  assert.deepEqual(await ops(), [], 'it has not begun yet');
+  await say({ op: 'typing', on: true });
+  await app.mouse.click(170, 20);
+  assert.deepEqual(await ops(), []);
+  await say({ op: 'keyboard', on: true }); // by the menu
+  await app.keyboard.press('KeyW');
+  await say({ op: 'typing', on: false });
+  await app.keyboard.press('KeyW');
+  assert.deepEqual(await ops(), []);
+  await app.waitForTimeout(600);
+  await app.keyboard.press('KeyW');
+  assert.deepEqual(await ops(), ['down', 'up']);
+  await say({ op: 'keyboard', on: false });
+  await app.mouse.click(170, 20);
+  assert.deepEqual(await ops(), ['keyboard']);
+  await app.close();
+});
+
 test('in the app: the keyboard goes back while a key is down, and the helper says when it is let go', { skip }, async () => {
   const { app, told, say } = await inApp();
   await say({ op: 'keyboard', on: true });
+  await app.waitForTimeout(600);
   await told();
   await app.keyboard.down('KeyR');
   assert.deepEqual(await told(), [{ op: 'down', control: 'round1' }]);
