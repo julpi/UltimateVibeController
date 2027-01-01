@@ -802,7 +802,7 @@ function jump(s, i) {
     log(reached ? `keys drive ${s.key}` : `${s.key} is not connected to the deck`);
     if (!reached && !url) return showAlert(i);
     if (reached) aim.set(s.cliSessionId); else aim.clear();
-    if (url) { arrival.go(s.remoteId); openUrl(url); }
+    if (url) { arrival.go(s.remoteId); openUrl(url); } else arrival.drop();
     checkActiveTarget();
     return showOk(i);
   }
@@ -1198,6 +1198,7 @@ function effortStep(delta) {
 // Approve, Reject and Stop go to that chat, so they follow it as soon as it changes (open-chat.js).
 const { openChat } = getProvider('claude');
 let lastOpenChat = openChat();
+let undecided = false; // it came on screen while another one was still to come
 const rcOn = id => id && [...getStore('claude', 'local').all.values()].find(s => s.linked && s.remoteId === id);
 // Turns the keys to the chat on screen: over the link if it is an rc session, else to the app.
 function aimAtScreen(id) {
@@ -1207,13 +1208,19 @@ function aimAtScreen(id) {
 function followChat() {
   const id = openChat();
   const was = lastOpenChat;
-  if (id === was) return;
+  if (id === was) {
+    // The other one never came, so this is where you are.
+    if (undecided && arrival.lands(id) !== 'between') { undecided = false; aimAtScreen(id); checkActiveTarget(); refreshAndDraw(); }
+    return;
+  }
   lastOpenChat = id;
+  undecided = false;
   log(`chat on screen: ${id === undefined ? 'unknown' : id || 'none'}`);
   // Opening a chat in the app hands the keys to it, like going to the app does.
-  // An rc session takes them even if the pad opened it: after two keys in a row, the app may have
-  // shown the first one in between.
-  if (id && (!arrival.mine(id) || rcOn(id))) aimAtScreen(id);
+  // After two keys in a row the app may show the first one in between: the keys stay with the last.
+  const how = id ? arrival.lands(id) : null;
+  if (how === 'between') undecided = true;
+  else if (id && how !== 'late') aimAtScreen(id);
   // Left for a page with no chat, such as a project's: the keys do not stay on what is gone.
   if (id === null && was && (aimed() || {}).remoteId === was) aim.clear();
   checkActiveTarget();
@@ -1438,8 +1445,9 @@ function watchFrontmost() {
       if (matchProvider(fgInfo) === 'claude') {
         const id = openChat();
         const s = aimed();
-        if (!arrival.pending(id)) aimAtScreen(id);
-        else if (!s || arrival.toward(id) !== s.remoteId) aim.clear();
+        if (s && arrival.asked(s.remoteId)) { /* they stay on it, also when the app does not say what it shows */ }
+        else if (!arrival.pending(id)) aimAtScreen(id);
+        else aim.clear();
       }
       checkActiveTarget();
     }

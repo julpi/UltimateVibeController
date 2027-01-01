@@ -82,14 +82,19 @@ function createArrival({ now = Date.now } = {}) {
       if (openChat === undefined || openChat === to.id || now() - to.at > ARRIVE_MS) to.there = true;
       return !to.there;
     },
-    // The chat it is on its way to, or null.
-    toward(openChat) { return this.pending(openChat) ? to.id : null; },
-    // Asked when a chat comes on screen: whether the pad opened it, rather than you in the app. True
-    // once for each go(): coming back to it later is your doing.
-    mine(id) {
-      const yes = !!to && to.id === id && now() - to.at < MINE_MS;
-      if (yes) to = null;
-      return yes;
+    // Whether the pad asked for this chat just now, so the app coming to the front is its doing. It
+    // does not need the app to say where it is.
+    asked: id => !!to && !to.dropped && to.id === id && now() - to.at <= ARRIVE_MS,
+    // The keys were turned to something the app does not show: the chat asked for no longer counts.
+    drop() { if (to) to.dropped = true; },
+    // Asked when a chat comes on screen. 'asked': the pad opened it, said once for each go(), since
+    // coming back to it later is your doing. 'late': so it did, but the keys are elsewhere by now.
+    // 'between': another one is still to come, so this may be one the pad asked for just before.
+    // 'yours': you opened it in the app.
+    lands(id) {
+      if (!to || now() - to.at >= MINE_MS) return 'yours';
+      if (to.id === id) { const { dropped } = to; to = null; return dropped ? 'late' : 'asked'; }
+      return to.dropped || to.there || now() - to.at > ARRIVE_MS ? 'yours' : 'between';
     },
   };
 }

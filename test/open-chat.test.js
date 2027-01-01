@@ -200,16 +200,42 @@ test('a jump is on its way until the app says that chat is open, or it takes too
   assert.equal(a.pending('local_a'), false, 'it never came');
 });
 
-test('a chat you opened in the app is told from one the pad opened', () => {
+test('what a chat that comes on screen is: the one asked for, one on the way to it, or one you opened', () => {
+  let t = 0;
+  const a = createArrival({ now: () => t });
+  assert.equal(a.lands('local_a'), 'yours');
+  a.go('local_b');
+  assert.equal(a.lands('local_a'), 'between', 'asked for just before b, or opened by you: not known yet');
+  assert.equal(a.lands('local_b'), 'asked');
+  assert.equal(a.lands('local_b'), 'yours', 'you went back there yourself');
+  a.go('local_b');
+  t = 3001;
+  assert.equal(a.lands('local_a'), 'yours', 'b never came');
+  t = 11e3;
+  assert.equal(a.lands('local_b'), 'yours');
+});
+
+test('a chat asked for before the keys were turned elsewhere comes too late to take them', () => {
   let t = 0;
   const a = createArrival({ now: () => t });
   a.go('local_b');
-  assert.equal(a.mine('local_a'), false);
-  assert.equal(a.mine('local_b'), true);
-  assert.equal(a.mine('local_b'), false, 'you went back there yourself');
+  a.drop();
+  assert.equal(a.lands('local_a'), 'yours');
+  assert.equal(a.lands('local_b'), 'late');
   a.go('local_b');
-  t = 11e3;
-  assert.equal(a.mine('local_b'), false);
+  assert.equal(a.lands('local_b'), 'asked');
+});
+
+test('the app coming to the front is the pad\'s doing just after it asked for that chat, known to be there or not', () => {
+  let t = 0;
+  const a = createArrival({ now: () => t });
+  assert.equal(a.asked('session_1'), false);
+  a.go('session_1');
+  assert.equal(a.pending(undefined), false);
+  assert.equal(a.asked('session_1'), true);
+  assert.equal(a.asked('session_2'), false);
+  t = 3001;
+  assert.equal(a.asked('session_1'), false);
 });
 
 test('a press on Approve or Reject while the chat on screen only has a question types nothing', () => {

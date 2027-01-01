@@ -124,6 +124,27 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   const n = got.b.length;
   await key(10); // Claude Desktop is open again: Ship is typed there, as before
   out.desktop = { typed: typed.length > 0, b: got.b.length - n };
+  // b runs under a claude.ai session id, so the app can show it. The app has not said yet what it
+  // shows: b, just chosen, keeps the keys when the app comes to the front for it.
+  const live = path.join(CLAUDE_HOME, 'sessions');
+  const showsInApp = on => {
+    fs.mkdirSync(live, { recursive: true });
+    if (on) fs.writeFileSync(path.join(live, '1.json'), JSON.stringify({
+      pid: process.pid, sessionId: 'b', bridgeSessionId: 'session_01B', entrypoint: 'sdk-cli', name: 'Task b', cwd: '/w/b', startedAt: 1, status: 'idle',
+    })); else fs.rmSync(path.join(live, '1.json'));
+  };
+  const front = async name => { watcher.write(`fg ${JSON.stringify({ proc: name, path: `/Applications/${name}.app` })}\n`); await sleep(100); };
+  showsInApp(true);
+  write('b', 'idle');
+  await front('Finder');
+  await sleep(1800);
+  await key(slotKey('b'));
+  await front('Claude');
+  const sentTo = got.b.length;
+  await key(10);
+  out.unknownChat = got.b.length > sentTo ? 'b' : 'app';
+  showsInApp(false);
+  await sleep(1800);
   // Aimed at b with Claude Desktop in front: a chat opened there takes the keys back; the log line of
   // a chat this pad opened just before does not.
   const logs = path.join(CLAUDE_LOGS, 'main.log');
@@ -178,13 +199,8 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   // b runs under a claude.ai session id, so the app can show it: its key also opens it there, and the
   // keys stay on b when the app comes to the front with it.
   await opened('local_c');
-  const live = path.join(CLAUDE_HOME, 'sessions');
-  fs.mkdirSync(live, { recursive: true });
-  fs.writeFileSync(path.join(live, '1.json'), JSON.stringify({
-    pid: process.pid, sessionId: 'b', bridgeSessionId: 'session_01B', entrypoint: 'sdk-cli', name: 'Task b', cwd: '/w/b', startedAt: 1, status: 'idle',
-  }));
+  showsInApp(true);
   write('b', 'idle');
-  const front = async name => { watcher.write(`fg ${JSON.stringify({ proc: name, path: `/Applications/${name}.app` })}\n`); await sleep(100); };
   await front('Finder');
   await sleep(1800);
   typed.length = 0;
@@ -208,6 +224,16 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await opened('local_c');
   await opened('session_01B');
   out.inApp.second = await ship();
+  await key(slotKey('b')); // the other way round: b comes up first, then the chat pressed after it
+  await key(slotKey('c'));
+  await opened('session_01B');
+  await opened('local_c');
+  out.inApp.chatLast = await ship();
+  await opened('local_d');
+  await key(slotKey('c')); // c never comes, and b is where you went instead
+  await opened('session_01B');
+  await sleep(3000);
+  out.inApp.instead = await ship();
   // With the app closed the key only turns the keys to b: it must not start the app.
   watcher.write(`apps ${JSON.stringify({ names: [], bundles: [] })}\n`);
   await sleep(300);
