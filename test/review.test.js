@@ -37,6 +37,7 @@ function rig() {
     git(work, 'checkout', '-q', 'main'); commit('c', 'new in main\n'); git(work, 'push', '-q', 'origin', 'main');
     git(work, 'checkout', '-q', 'change'); git(work, 'merge', '-q', '--no-edit', 'main'); publish();
   };
+  r.now = () => `${git(work, 'merge-base', 'main', 'change')}...${r.head()}`;
   r.head = () => git(work, 'rev-parse', 'change');
   r.worktrees = () => git(work, 'worktree', 'list').split('\n').length;
   r.review = (more = {}) => review({
@@ -129,7 +130,7 @@ test('after three rounds the author says how each finding was settled, and that 
   three(r);
   assert.equal(last(r).state, 'failure');
   r.push('fixed after the third\n');
-  const out = r.review({ settled: '1. Fixed: it waits for the release.' });
+  const out = r.review({ at: r.now(), settled: '1. Fixed: it waits for the release.' });
   assert.deepEqual([r.asked.length, out.passed, last(r).sha, last(r).state], [3, true, r.head(), 'success']);
   assert.equal(last(r).said, 'Three rounds done, the last with 1 high, settled by the author');
   r.mainMoves();
@@ -140,7 +141,7 @@ test('after three rounds the author says how each finding was settled, and that 
 test('what comes after that is a new change, and its reviewer hears how things were settled', () => {
   const r = rig();
   three(r);
-  r.review({ settled: 'Left: only on a pad with no knob.' });
+  r.review({ at: r.now(), settled: 'Left: only on a pad with no knob.' });
   r.answers = [bad(finding('high'))];
   r.push('4\n');
   assert.deepEqual([r.review().round, last(r).state], [1, 'failure']);
@@ -294,9 +295,29 @@ test('who reviews: Codex unless named, and a named one brings the verdict', () =
   assert.throws(() => reviewer({ by: 'Claude Opus', at: `${'a'.repeat(40)}...${'b'.repeat(40)}`, passed: true }), /Claude writes them/);
 });
 
+test('settling is for the commit the author names, not for one pushed meanwhile', () => {
+  const r = rig();
+  three(r);
+  const mine = r.now();
+  assert.throws(() => r.review({ settled: 'Fixed.' }), /--at/);
+  r.push('by someone else\n');
+  assert.throws(() => r.review({ at: mine, settled: 'Fixed.' }), /has moved on/);
+  assert.notEqual(last(r).state, 'success');
+});
+
+test('what was accepted before settling existed still counts, and says so', () => {
+  const r = rig();
+  three(r);
+  const file = path.join(r.work, '.git/reviews/7.json');
+  const past = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify([...past, { head: r.head(), from: past[0].from, passed: true, accepted: 'why', findings: [] }]));
+  r.review();
+  assert.deepEqual([last(r).state, last(r).said], ['success', 'Three rounds done, what was left accepted; the change is the same']);
+});
+
 test('settling needs the three rounds first', () => {
   const r = rig();
-  assert.throws(() => r.review({ settled: 'in a hurry' }), /three rounds/);
+  assert.throws(() => r.review({ at: r.now(), settled: 'in a hurry' }), /three rounds/);
 });
 
 test('Jules can give three more rounds', () => {

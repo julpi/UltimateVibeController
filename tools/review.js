@@ -9,8 +9,9 @@
 //   node tools/review.js 24 --by NAME --at BASE...COMMIT --findings FILE
 //                                                      what NAME found in it, as JSON shaped
 //                                                      like the Codex plugin's schemas/review-output.schema.json
-//   node tools/review.js 24 --settled FILE             after three rounds: how the author settled each finding
-//                                                      left, fixed or not. That ends the review
+//   node tools/review.js 24 --settled FILE --at BASE...COMMIT
+//                                                      after three rounds: how the author settled each finding
+//                                                      left, fixed or not, in that commit. That ends the review
 //   node tools/review.js 24 --more                     three more rounds: only when Jules said so
 //
 // Codex runs where its plugin for Claude Code is installed and signed in, through that plugin's
@@ -49,6 +50,7 @@ function checked(answer) {
 // ask({ tree, base, focus }): the review, by `by`. `settled`: what the author did about each finding of the third round.
 function review({ repo, number, pull, status, ask, by = 'Codex', at = '', replies = '', settled = '', more = false, log = console.log, env = process.env }) {
   const git = (...args) => execFileSync('git', args, { cwd: repo, env, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  if (at || settled) exact(at);
   const p = pull();
   if (!p.head.repo || p.head.repo.full_name !== p.base.repo.full_name) throw new Error(`#${number} comes from another repository: not reviewed here`);
   const head = p.head.sha;
@@ -96,11 +98,11 @@ function review({ repo, number, pull, status, ask, by = 'Codex', at = '', replie
       return { ...out, decide: !out.passed && used() >= ROUNDS };
     };
 
-    const ended = e => `Three rounds done, the last with ${counted(e.findings)}, settled by the author`;
+    const ended = e => e.accepted ? 'Three rounds done, what was left accepted' : `Three rounds done, the last with ${counted(e.findings)}, settled by the author`;
 
     const before = reviews().at(-1);
     const passed = past.findLast(e => e.passed && same(e));
-    if (passed) return done(passed, `${passed.settled ? ended(passed) : `${passed.by}: passed`}; the change is the same`);
+    if (passed) return done(passed, `${passed.settled || passed.accepted ? ended(passed) : `${passed.by}: passed`}; the change is the same`);
     if (settled) {
       if (used() < ROUNDS) throw new Error(`#${number} has had ${used()} of its three rounds: nothing to settle yet`);
       keep({ head, from, passed: true, settled, findings: before.findings });
@@ -139,6 +141,11 @@ function review({ repo, number, pull, status, ask, by = 'Codex', at = '', replie
   }
 }
 
+// Short ids can be two commits, and the one on GitHub can change while you type.
+function exact(at) {
+  if (!/^[0-9a-f]{40}\.\.\.[0-9a-f]{40}$/.test(at)) throw new Error('say which commit this is about, in full: --at BASE...COMMIT');
+}
+
 // One review of a pull request at a time. What a dead one left is never cleared here: two that both
 // saw it dead could each remove the other's new one.
 function lock(file, number) {
@@ -160,7 +167,7 @@ function reviewer({ by = '', at = '', passed = false, findings = '' }) {
   }
   // Everything here is done with one GitHub account, so this is a reminder and not a lock.
   if (/claude|opus|sonnet|haiku|fable/i.test(by)) throw new Error('Claude writes them, so Claude is not the reviewer');
-  if (!/^[0-9a-f]{40}\.\.\.[0-9a-f]{40}$/.test(at)) throw new Error('say what they read, in full: --at BASE...COMMIT');
+  exact(at);
   if (passed === Boolean(findings)) throw new Error('--by needs --passed or --findings FILE');
   const answer = passed ? { verdict: 'approve', summary: '', findings: [] } : JSON.parse(fs.readFileSync(findings, 'utf8'));
   return { by, at, ask: () => answer };
@@ -216,7 +223,7 @@ if (require.main === module) {
     repo, number, settled: text('--settled'), more: args.includes('--more'), replies: text('--replies'),
     pull: () => gh(`repos/${name}/pulls/${number}`),
     status: (sha, state, description, context) => gh('-X', 'POST', `repos/${name}/statuses/${sha}`, '-f', `state=${state}`, '-f', `context=${context}`, '-f', `description=${description}`),
-    ...reviewer({ by: after('--by'), at: after('--at'), passed: args.includes('--passed'), findings: after('--findings') }),
+    at: after('--at'), ...reviewer({ by: after('--by'), at: after('--at'), passed: args.includes('--passed'), findings: after('--findings') }),
   });
   process.exitCode = out.passed ? 0 : out.decide ? 3 : 2;
 }
