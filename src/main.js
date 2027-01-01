@@ -51,6 +51,7 @@ const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assist
 const { createPushToTalk } = require('./push-to-talk');
 const { createVirtualPad, page: virtualPadPage } = require('./virtual-pad');
 const { createEditor } = require('./virtual-pad/editor');
+const { helpOf } = require('./virtual-pad/help');
 const { draftFaces } = require('./virtual-pad/draft-faces');
 
 let protocol = null;
@@ -322,15 +323,25 @@ const virtual = createVirtualPad({
 // Its edit mode. Until it is saved, only that window shows the draft.
 const editor = createEditor({
   file: CONFIG_FILE, log,
-  send: m => { if ('on' in m) virtual.setEditing(m.on); virtual.sendEdit(m); if (m.on === false) draw(); },
+  send: m => { if ('on' in m) virtual.setEditing(m.on); virtual.send(m); if (m.on === false) draw(); },
   faces: draft => {
-    pictures.use([...usedPictures(), ...Object.values(draft.controls)]);
+    pictures.use([...usedPictures(), ...Object.values(draft.controls)], { wait: false });
     return draftFaces(draft, { face: faceFor, session: i => active().slot(i), widgets: stripData() });
   },
   saved: () => { usePictures(); layoutWatch.check('edited on the virtual pad'); },
 });
 virtual.on('edit', m => editor.receive(m));
-virtual.on('closed', () => editor.closed());
+virtual.on('closed', () => { editor.closed(); help = null; });
+// What its "?" shows, while it is open: told again when a button does something else.
+let help = null; // what it was told last, as JSON
+virtual.on('help', on => { help = on ? '' : null; tellHelp(); });
+function tellHelp() {
+  if (help === null) return;
+  const now = helpOf(bind);
+  if (JSON.stringify(now) === help) return;
+  help = JSON.stringify(now);
+  virtual.send({ op: 'help', ...now });
+}
 const drawing = () => !!deck || virtual.isOpen();
 let page = 0;
 let tick = 0;
@@ -715,6 +726,7 @@ function draw() {
     deck.setKeyImage(k.index, image);
   }
   editor.refresh();
+  tellHelp();
 }
 
 function repaintAll() {
@@ -1358,6 +1370,13 @@ function wire(d, { knobReleases = false } = {}) {
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${c.row + 1}c${c.col + 1})`;
     log(`press ${where} -> ${b.single || b.face || 'nothing'}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > C.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
     G.release(k, held, { binding: b });
+  });
+  // A whole press at once: with a modifier on the virtual pad. It does what is set for that press, and
+  // nothing when nothing is.
+  d.on('gesture', (c, gesture) => {
+    const { b, k } = snapshot(c);
+    G.forget(c.id);
+    G.fire(k, gesture, b);
   });
   // A knob detent runs the knob's left or right binding, once per detent.
   d.on('knob', delta => {

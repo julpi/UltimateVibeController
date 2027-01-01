@@ -1,7 +1,7 @@
 /* Edit mode: the pad on the left, what there is to put on it, or what can be set, on the right. */
 #side { display: none; }
-.editing#pad { --u: calc(min(100vw / 1184, 100vh / 1234)); width: calc(1184 * var(--u)); background: #232428; border-radius: calc(80 * var(--u)); box-shadow: inset 0 0 0 1px #43454b; }
-.editing #case { width: calc(624 * var(--u)); }
+.editing#pad, .helping#pad { --u: calc(min(100vw / 1184, 100vh / 1234)); width: calc(1184 * var(--u)); background: #232428; border-radius: calc(80 * var(--u)); box-shadow: inset 0 0 0 1px #43454b; }
+.editing #case, .helping #case { width: calc(624 * var(--u)); }
 .editing > button, .editing #bar, .editing .screen { display: none; }
 .editing #side { display: flex; }
 #sheet { display: none; position: absolute; left: 0; top: 0; width: calc(624 * var(--u)); height: 100%; }
@@ -28,11 +28,11 @@
 #side select, #side button { cursor: pointer; }
 #side option { background: #232428; }
 #side button:hover, #side select:hover { background: #ffffff26; }
+#side button:focus-visible::after { content: none; }
 #side :focus-visible { box-shadow: 0 0 0 2px #7ab7ff; }
 #side button:disabled { opacity: .35; cursor: default; }
 #side button.main { background: #7ab7ff; color: #06121f; font-weight: 700; }
-#side .copy { display: flex; flex-wrap: wrap; align-items: center; gap: calc(8 * var(--u)); }
-#side .copy select { flex: 1; }
+#side .config { width: 100%; }
 #side .profile { display: flex; gap: calc(8 * var(--u)); }
 #side .profile > :first-child { flex: 1; }
 #side .profile svg { display: block; width: calc(24 * var(--u)); height: calc(24 * var(--u)); }
@@ -52,6 +52,7 @@
 #side label > .file > input { flex: 1; width: 0; }
 #side .off { margin-top: calc(14 * var(--u)); color: #ff8f8f; }
 #side .said { min-height: 1.3em; color: #ffb4b4; }
+#side .said.fine { color: #9be6b4; }
 #side .foot { display: flex; justify-content: flex-end; gap: calc(12 * var(--u)); }
 #ghost { position: fixed; z-index: 9; pointer-events: none; width: calc(100 * var(--u)); height: calc(100 * var(--u)); margin: calc(-24 * var(--u)) 0 0 calc(-24 * var(--u)); transform: rotate(-4deg); }
 #ghost img { display: block; width: 100%; height: 100%; border-radius: calc(16 * var(--u)); box-shadow: 0 0 0 calc(3 * var(--u)) #7ab7ff, 0 calc(10 * var(--u)) calc(26 * var(--u)) #000b; }

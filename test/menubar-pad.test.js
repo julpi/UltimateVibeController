@@ -31,5 +31,8 @@ test('the wide window is as wide as edit mode is drawn', () => {
 test('clicking the pad leaves the app you work in in front', () => {
   assert.match(swift, /\.nonactivatingPanel/);
   assert.match(swift, /canBecomeKey: Bool \{ takesKeyboard \}/);
-  assert.doesNotMatch(swift, /activate\(ignoringOtherApps/);
+  // It comes to the front for a file dialog alone, and gives the place back.
+  const [before, dialog, ...more] = swift.split(/(func ask\(with dialog[\s\S]*?\n  \}\n)/);
+  assert.doesNotMatch(before + more.join(''), /NSApp\.activate/);
+  assert.match(dialog, /front\?\.activate\(\)/);
 });

@@ -232,6 +232,14 @@ plugged in. With a pad plugged in, both show the same and either can be pressed.
 | Press, hold, double press | the same with a click | the letter shown on each key |
 | Press the knob | click it | `Y` |
 | Turn the knob | scroll over it, drag around it, or click its arrows | arrow keys |
+| Hold at once | Shift and a click | Shift and the letter |
+| Double tap at once | Option (Alt) and a click | Option and the letter |
+| Triple tap at once | Option, Shift and a click | Option, Shift and the letter |
+
+**?**, on the window or typed while it has the keyboard, shows beside the pad what every button does and
+which key it is, read from the layout in force. A press with a modifier runs when you let the modifier
+go, and does nothing on a button that has nothing for it. Dictation that lasts as long as you hold needs
+the real hold: with Shift, Voice starts and the next press sends it.
 
 Clicking it leaves the app you work in in front, so its keys act on the chat you see. It has the
 keyboard only after **Use the keyboard**, and gives it back on `Esc`, when you click elsewhere, or
@@ -598,6 +606,11 @@ configuration copied from one pad onto another replaces the buttons, the profile
 but not the name or what goes with the hardware (`brightness`, `keyPx`, `stripPx`, `slotScheme`). The one
 it replaced is kept under `previous`, so the copy can be undone.
 
+The first menu of edit mode copies from another pad, saves the configuration to a file and loads one,
+and undoes the last of these, also after Save. A file holds the buttons, all profiles, these settings and
+the pictures on the keys, and nothing else of `config.json`. It is checked whole before anything changes:
+one mistake, and it is refused with the reason. Its pictures go into `pictures/`, beside `config.json`.
+
 #### Edit mode
 
 **Edit**, in the virtual pad's window, changes the layout without the file. Drag a button onto another
@@ -779,6 +792,7 @@ default-layout.json  which action each control runs, and what each key shows
 layout.js       resolves the layout in force
 profiles.js     several layouts, one in use
 pad-configs.js  a configuration for each pad, and copying one onto another
+pad-files.js    a configuration in a file, with its pictures
 virtual-pad/editor.js, draft-faces.js  edit mode, the deck's side of it
 layout-edit.js  a draft of the layout: swap, place, remove, set, and what to save
 editor-files.js writes actions.json and layout.schema.json for layout editors

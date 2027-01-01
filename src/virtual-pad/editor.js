@@ -7,14 +7,18 @@
 //                    { do: 'select', id }   { do: 'set', id, field, value }   { do: 'pages', pages }
 //                    { do: 'profile', id }   { do: 'create' }   { do: 'rename', name }   { do: 'delete' }
 //                    { do: 'copyFrom', id }   another pad's configuration onto this one   { do: 'undoCopy' }
+//                    { do: 'saveFile', path }   { do: 'loadFile', path }   the same with a file the user chose (pad-files.js)
 //   deck to window   { op: 'edit', on: true, ...everything the window shows: see tell() }
-//                    { op: 'edit', on: false }   it is over. `said` in either: a sentence for the user.
+//                    { op: 'edit', on: false }   it is over. `said` in either: a sentence for the user, `fine` when it is good news.
 //                    { op: 'edit', faces: { <control id> | "<kind> <face>": '<svg …>' } }   those that changed
+const fs = require('node:fs');
+const path = require('node:path');
 const C = require('../controls');
 const B = require('../buttons');
 const E = require('../layout-edit');
 const P = require('../profiles');
 const Pads = require('../pad-configs');
+const Files = require('../pad-files');
 const { MAX_PAGES } = require('../layout');
 const { labelOf, aboutOf } = require('../actions');
 const { readSettings } = require('../config-edit');
@@ -26,7 +30,8 @@ const APP_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity'
 // and by "<kind> <face>" for the palette. saved(): the file has changed. pad(): the id of the pad the
 // editing is for, asked when it starts; none for the top of the file. pads(): all there are, { id, name }.
 function createEditor({ file, send, faces, saved, pad = () => undefined, pads = () => [], log = () => {} }) {
-  let s = null; // { base, work, pad, draft, selected }: the settings it began with, those to save, and the draft of the profile in use in `work`
+  const dir = path.dirname(file);
+  let s = null; // { base, work, pad, draft, selected, added }: the settings it began with, those to save, and the draft of the profile in use in `work`; `added`: pictures of loaded files
   let shown = {}; // the faces the window has
 
   const seen = () => Pads.seenBy(s.work, s.pad);
@@ -58,16 +63,17 @@ function createEditor({ file, send, faces, saved, pad = () => undefined, pads = 
     const own = Object.keys(APP_NAMES).filter(a => Object.keys(layout?.apps?.[a]?.controls || {}).length);
     return own.length ? t('edit.apps', { apps: own.map(a => APP_NAMES[a]).join(', ') }) : '';
   }
-  // The pad this is for and those to copy from, or null when there is no other.
-  function padShown() {
-    const others = pads().filter(p => p.id !== s.pad);
-    if (s.pad === undefined || !others.length) return null;
-    return { name: pads().find(p => p.id === s.pad)?.name || '', others: others.map(({ id, name }) => ({ id, name })), undo: Pads.canUndo(s.work, s.pad) };
-  }
+  // The pad this is for, and those to copy from.
+  const padShown = () => ({
+    name: pads().find(p => p.id === s.pad)?.name || '',
+    others: pads().filter(p => p.id !== s.pad).map(({ id, name }) => ({ id, name })),
+    undo: Pads.canUndo(s.work, s.pad),
+  });
+  // said: a mistake, or { fine } for good news.
   function tell(said) {
     refresh();
     send({
-      op: 'edit', on: true, ...(said ? { said } : {}),
+      op: 'edit', on: true, ...(said?.fine ? { said: said.fine, fine: true } : said ? { said } : {}),
       dirty: Object.keys(P.changes(s.base, worked())).length > 0,
       pad: padShown(), profiles: P.list(seen()), note: note(),
       controls: Object.fromEntries(C.ALL.map(({ id }) => [id, { name: nameOf(id), covered: s.draft.controls[id].covered || null }])),
@@ -84,9 +90,15 @@ function createEditor({ file, send, faces, saved, pad = () => undefined, pads = 
     shown = all;
     if (Object.keys(fresh).length) send({ op: 'edit', faces: fresh });
   }
-  function stop(said) {
+  // Edit mode is over: pictures that came with a file and are not in `kept`, the settings now, go again.
+  function forget(kept = {}) {
+    const text = JSON.stringify(kept);
+    for (const name of s?.added || []) if (!text.includes(name)) fs.rmSync(path.join(dir, name), { force: true });
     s = null;
     shown = {};
+  }
+  function stop(said, kept) {
+    forget(kept);
     send({ op: 'edit', on: false, ...(said ? { said } : {}) });
   }
 
@@ -135,13 +147,30 @@ function createEditor({ file, send, faces, saved, pad = () => undefined, pads = 
     delete: () => profile(cfg => P.remove(cfg, P.chosen(cfg))),
     copyFrom: m => (pads().some(p => p.id === m.id) ? whole(cfg => Pads.copy(cfg, m.id, s.pad)) : undefined),
     undoCopy: () => whole(cfg => Pads.undo(cfg, s.pad)),
+    saveFile(m) {
+      try {
+        const missing = Files.save(String(m.path), worked(), s.pad, dir);
+        log('edit: configuration saved to a file');
+        const name = path.basename(m.path);
+        return missing.length ? t('file.without', { file: name, names: missing.join(', ') }) : { fine: t('file.saved', { file: name }) };
+      } catch (e) { log(`edit: file not saved: ${e.message}`); return t('edit.notSaved', { why: e.message }); }
+    },
+    loadFile(m) {
+      const name = path.basename(String(m.path));
+      try {
+        const { config, added } = Files.load(String(m.path), dir);
+        s.added.push(...added);
+        whole(cfg => Pads.give(cfg, s.pad, config));
+        return { fine: t('file.loaded', { file: name }) };
+      } catch (e) { log(`edit: file not loaded: ${e.message}`); return t('file.notLoaded', { file: name, why: e.message }); }
+    },
   };
 
   function start() {
     try {
       const base = readSettings(file);
       if (!base || typeof base !== 'object' || Array.isArray(base)) throw new Error('not an object');
-      s = { base, work: base, pad: pad() };
+      s = { base, work: base, pad: pad(), added: [] };
     } catch (e) { stop(t('error.unreadable', { why: e.message })); return; }
     shown = {};
     load();
@@ -157,7 +186,7 @@ function createEditor({ file, send, faces, saved, pad = () => undefined, pads = 
       return;
     }
     log(what.length ? `edit: saved ${what.join(', ')}` : 'edit: nothing to save');
-    stop();
+    stop('', work);
     if (what.length) saved();
   }
 
@@ -167,7 +196,7 @@ function createEditor({ file, send, faces, saved, pad = () => undefined, pads = 
     // The window's words changed.
     retell: () => { if (s) tell(); },
     // The window is gone: so is the draft.
-    closed: () => { s = null; shown = {}; },
+    closed: () => forget(),
     receive(m) {
       if (m.do === 'start') { start(); return; }
       if (!s) return;

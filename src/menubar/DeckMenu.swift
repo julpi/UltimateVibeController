@@ -157,11 +157,57 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
   func choose(control: String, field: String) {
     let open = NSOpenPanel()
     open.allowedContentTypes = [.png, .jpeg, .svg]
-    open.level = .modalPanel
-    open.begin { [weak self] answer in
-      let message = ["op": "chosen", "control": control, "field": field, "path": open.url?.path ?? ""]
-      guard answer == .OK, let data = try? JSONSerialization.data(withJSONObject: message), let json = String(data: data, encoding: .utf8) else { return }
-      self?.toPage(json)
+    ask(with: open) { [weak self] path in
+      if let json = Self.json(["op": "chosen", "control": control, "field": field, "path": path]) { self?.toPage(json) }
+    }
+  }
+
+  // A file to save a configuration in, or to load one from. The deck reads and writes it.
+  func chooseFile(_ what: String, name: String) {
+    let panel: NSSavePanel
+    if what == "saveFile" {
+      panel = NSSavePanel()
+      panel.nameFieldStringValue = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+    } else {
+      panel = NSOpenPanel()
+    }
+    panel.allowedContentTypes = [.json]
+    ask(with: panel) { path in
+      if let json = Self.json(["op": "edit", "do": what, "path": path]) { tell("pad \(json)") }
+    }
+  }
+
+  static func json(_ message: [String: String]) -> String? {
+    (try? JSONSerialization.data(withJSONObject: message)).flatMap { String(data: $0, encoding: .utf8) }
+  }
+
+  // A dialog needs this helper in front while it is open. The app that was there comes back after it.
+  var asking = false
+  func ask(with dialog: NSSavePanel, then done: @escaping (String) -> Void) {
+    if asking { return }
+    asking = true
+    let front = NSWorkspace.shared.frontmostApplication
+    dialog.level = .modalPanel
+    if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+    dialog.begin { [weak self] answer in
+      self?.asking = false
+      front?.activate()
+      if answer == .OK, let path = dialog.url?.path { done(path) }
+    }
+  }
+
+  // A press with a modifier runs once the modifier is let go: what the deck then types in the app would
+  // be another shortcut with it. Held for long, it is given up.
+  func press(_ message: [String: Any]) {
+    guard let data = try? JSONSerialization.data(withJSONObject: message), let json = String(data: data, encoding: .utf8) else { return }
+    let start = Date()
+    func up() -> Bool { CGEventSource.flagsState(.combinedSessionState).isDisjoint(with: [.maskShift, .maskAlternate]) }
+    if up() { tell("pad \(json)"); return }
+    Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] timer in
+      let late = self?.isOpen != true || Date().timeIntervalSince(start) > 5
+      guard late || up() else { return }
+      timer.invalidate()
+      if !late { tell("pad \(json)") }
     }
   }
 
@@ -252,6 +298,8 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
     case "watch": if let control = m["control"] as? String, let key = m["key"] as? Int { watch(control: control, key: CGKeyCode(key)) }
     case "close": close()
     case "shape": if let w = m["width"] as? Double, let h = m["height"] as? Double, w > 0, h > 0 { reshape(NSSize(width: w, height: h)) }
+    case "press": press(m)
+    case "file": if let what = m["do"] as? String { chooseFile(what, name: m["name"] as? String ?? "") }
     case "choose": if let control = m["control"] as? String, let field = m["field"] as? String { choose(control: control, field: field) }
     default:
       if let data = try? JSONSerialization.data(withJSONObject: m), let json = String(data: data, encoding: .utf8) { tell("pad \(json)") }

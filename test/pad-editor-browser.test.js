@@ -147,15 +147,33 @@ test('copying from another pad, and undoing it', { skip }, async () => {
   view.on('request', listen);
   const pad = undo => view.evaluate(u => window.pad.receive({ ...window.lastEdit, pad: { name: 'Virtual Pad', others: [{ id: 'n1-a', name: 'Desk' }], undo: u } }), undo);
   await pad(false);
-  assert.equal(await view.locator('.copy .undo').count(), 0);
-  await view.selectOption('.copy select', { label: 'Desk' });
+  const choices = () => view.locator('.config option').allTextContents();
+  assert.ok(!(await choices()).includes('Undo the last copy or load'));
+  await view.selectOption('.config', { label: 'Copy from Desk' });
   await sim.until(() => asked.some(a => a?.includes('"copyFrom"') && a.includes('"n1-a"')));
-  await view.locator('.copy').waitFor({ state: 'hidden' });
+  await view.waitForFunction(() => !document.querySelector('.config').textContent.includes('Desk'));
   await pad(true);
-  assert.ok(await view.evaluate(() => { const e = document.getElementById('side'); return e.scrollWidth <= e.clientWidth + 1; }));
-  await view.click('.copy .undo');
+  await view.selectOption('.config', { label: 'Undo the last copy or load' });
   await sim.until(() => asked.some(a => a?.includes('"undoCopy"')));
   view.off('request', listen);
+  await view.click('#cancel');
+  await view.locator('#side').waitFor({ state: 'hidden' });
+});
+
+test('to a file and back', { skip }, async () => {
+  await edit();
+  const was = (await name('key12')).split(': ')[1];
+  const other = (await name('key13')).split(': ')[1];
+  await drag(spot('key12'), spot('key13'));
+  await until('key12', other);
+  await view.selectOption('.config', { label: 'Save to a file…' });
+  await view.waitForFunction(() => document.querySelector('.said.fine')?.textContent === 'Saved to pad.json.');
+  await view.click('#cancel');
+  await edit();
+  assert.ok((await name('key12')).endsWith(was));
+  await view.selectOption('.config', { label: 'Load from a file…' });
+  await until('key12', other);
+  assert.ok(await view.isEnabled('#save'));
   await view.click('#cancel');
   await view.locator('#side').waitFor({ state: 'hidden' });
 });

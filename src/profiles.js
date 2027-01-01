@@ -77,10 +77,11 @@ function withLayout(cfg, layout) {
   return id === '' ? { ...cfg, layout } : { ...cfg, profiles: { ...others(cfg), [id]: layout } };
 }
 
-// Everything the edit mode can change in config.json, at the top and in each pad's own part.
-const KEYS = ['layout', 'profiles', 'profile'];
+// Everything the edit mode can change in config.json, at the top and in each pad's own part. A setting
+// that is gone is there as undefined.
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function changes(before, after) {
-  const top = Object.fromEntries(KEYS.filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k])).map(k => [k, after[k]]));
+  const top = Object.fromEntries(Pads.OWN.filter(k => !same(before[k], after[k])).map(k => [k, after[k]]));
   const pads = Pads.changed(before, after);
   return pads.length ? { ...top, pads: Pads.take(before, after, pads).pads } : top;
 }
@@ -90,9 +91,9 @@ function changes(before, after) {
 function save(file, before, after) {
   const now = readSettings(file);
   const { pads, ...top } = changes(before, after);
-  const { pads: _, ...elsewhere } = changes(before, now);
   const ids = Pads.changed(before, after);
-  if (Object.keys(elsewhere).length || Pads.changed(before, now).some(id => ids.includes(id))) {
+  const mine = [...Pads.LAYOUT, ...Object.keys(top)];
+  if (mine.some(k => !same(before[k], now[k])) || Pads.changed(before, now).some(id => ids.includes(id))) {
     throw Object.assign(new Error('the layout was changed in config.json meanwhile'), { code: 'CHANGED' });
   }
   saveSettings(file, pads ? { ...top, pads: Pads.take(now, after, ids).pads } : top);
@@ -108,4 +109,4 @@ function menu(cfg) {
 // The profile a choice in the menu stands for, or undefined.
 const fromMenu = (cfg, value) => list(cfg).find(p => toMenu(p.id) === value)?.id;
 
-module.exports = { inForce, chosen, problem, list, choose, create, rename, remove, withLayout, changes, save, menu, fromMenu };
+module.exports = { MAX_NAME, inForce, chosen, problem, list, choose, create, rename, remove, goodName, withLayout, changes, save, menu, fromMenu };

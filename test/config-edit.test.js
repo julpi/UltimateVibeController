@@ -50,3 +50,14 @@ test('several settings at once, a layout one control to a line', () => {
   assert.deepEqual(JSON.parse(out), { brightness: 60, layout, profile: 'Work' });
   assert.ok(out.includes('  "layout": {\n    "version": 1,\n    "controls": {\n      "key7": { "face": "ship", "single": "ship" },\n      "key8": null\n    }\n  }'), out);
 });
+
+test('a setting is taken out with its comma, and the rest stays as written', () => {
+  const { setAllInText } = require('../src/config-edit');
+  const text = '{\n  "a": 1,\n  "b": { "c": [1, 2] },\n\n  "d": "x, y"\n}\n';
+  assert.equal(setAllInText(text, { a: undefined }), '{\n  "b": { "c": [1, 2] },\n\n  "d": "x, y"\n}\n');
+  assert.equal(setAllInText(text, { b: undefined }), '{\n  "a": 1,\n  "d": "x, y"\n}\n');
+  assert.equal(setAllInText(text, { d: undefined }), '{\n  "a": 1,\n  "b": { "c": [1, 2] }\n}\n');
+  assert.equal(setAllInText(text, { none: undefined }), text);
+  assert.deepEqual(JSON.parse(setAllInText('{"a":1}', { a: undefined })), {});
+  assert.deepEqual(JSON.parse(setAllInText('{"a":1,"b":2,"a":3}', { a: undefined })), { b: 2 });
+});

@@ -8,7 +8,7 @@
 // Without an id, everything here is about the top of the file. The functions change nothing themselves:
 // they return the settings as they would be.
 const LAYOUT = ['layout', 'profiles', 'profile'];
-// Settings a pad can have for itself, else the top's. Copied with the buttons.
+// Settings a pad can have for itself, else the top's. Copied with the buttons. What they may be: pad-files.js.
 const SETTINGS = ['dimUnavailable', 'holdCancelMs', 'tapWindowMs', 'effortApplyMs', 'voiceSendMs', 'voiceHoldSendMs', 'voiceHoldStartMs', 'easterEgg'];
 // These go with the hardware, so they stay when another pad's configuration is copied onto it.
 const HARDWARE = ['brightness', 'keyPx', 'stripPx', 'slotScheme'];
@@ -20,9 +20,10 @@ const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const pick = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
 const without = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 const padsOf = cfg => (isObject(cfg.pads) ? cfg.pads : {});
-const entry = (cfg, id) => (Object.hasOwn(padsOf(cfg), id) && isObject(cfg.pads[id]) ? cfg.pads[id] : {});
+// A pad's own part, and the settings with another in its place. Without an id, that is the whole file.
+const entry = (cfg, id) => (id === undefined ? cfg : Object.hasOwn(padsOf(cfg), id) && isObject(cfg.pads[id]) ? cfg.pads[id] : {});
 const hasLayout = own => LAYOUT.some(k => own[k] !== undefined);
-const withEntry = (cfg, id, own) => ({ ...cfg, pads: { ...padsOf(cfg), [id]: own } });
+const withEntry = (cfg, id, own) => (id === undefined ? own : { ...cfg, pads: { ...padsOf(cfg), [id]: own } });
 
 // The settings as one pad sees them.
 function seenBy(cfg, id) {
@@ -32,23 +33,25 @@ function seenBy(cfg, id) {
 }
 // The settings once that pad's layout and profiles are those of `seen`, something seenBy() gave, changed.
 function withSeen(cfg, id, seen) {
-  if (id === undefined) return { ...cfg, ...pick(seen, LAYOUT) };
   return withEntry(cfg, id, { ...without(entry(cfg, id), LAYOUT), ...pick(seen, LAYOUT) });
 }
 
-// One pad's configuration onto another, which keeps the one it had.
-function copy(cfg, from, to) {
-  if (to === undefined || to === '__proto__' || from === to) throw new Error(`cannot copy ${from} onto ${to}`);
-  const was = entry(cfg, to);
-  const layout = pick(seenBy(cfg, from), LAYOUT);
-  return withEntry(cfg, to, {
-    ...without(was, OWN),
-    ...(hasLayout(layout) ? layout : { layout: { version: 1 } }),
-    ...pick(entry(cfg, from), SETTINGS),
-    previous: pick(was, COPIED),
-  });
+// What a pad uses, as another can be given it: all its buttons and profiles, and the settings.
+function configuration(cfg, id) {
+  const layout = pick(seenBy(cfg, id), LAYOUT);
+  return { ...(hasLayout(layout) ? layout : { layout: { version: 1 } }), ...pick(seenBy(cfg, id), SETTINGS) };
 }
-const canUndo = (cfg, id) => id !== undefined && isObject(entry(cfg, id).previous);
+// A configuration in place of a pad's, which keeps the one it had for undo().
+function give(cfg, to, config) {
+  if (to === '__proto__') throw new Error('not a pad');
+  const was = entry(cfg, to);
+  return withEntry(cfg, to, { ...without(was, OWN), ...pick(config, COPIED), previous: pick(was, COPIED) });
+}
+function copy(cfg, from, to) {
+  if (from === to) throw new Error(`${from} is the same pad`);
+  return give(cfg, to, configuration(cfg, from));
+}
+const canUndo = (cfg, id) => isObject(entry(cfg, id).previous);
 // The configuration before the copy, and the copy, with what was edited since, in its place.
 function undo(cfg, id) {
   if (!canUndo(cfg, id)) throw new Error(`no copy to undo on ${id}`);
@@ -64,4 +67,4 @@ function changed(a, b) {
 // `cfg` with the configuration these pads have in `from`; what else it says about them stays.
 const take = (cfg, from, ids) => ids.reduce((out, id) => withEntry(out, id, { ...without(entry(out, id), OWN), ...pick(entry(from, id), OWN) }), cfg);
 
-module.exports = { seenBy, withSeen, copy, canUndo, undo, changed, take };
+module.exports = { LAYOUT, SETTINGS, OWN, seenBy, withSeen, configuration, give, copy, canUndo, undo, changed, take };

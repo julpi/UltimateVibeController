@@ -169,11 +169,13 @@ const menuTexts = () => ({
 
 // The words of the virtual pad's window: its title, its button for the keyboard, and what a screen
 // reader calls each control.
-const EDIT = ['save', 'cancel', 'buttons', 'widgets', 'profile', 'newProfile', 'rename', 'delete', 'back', 'remove', 'pages', 'choose', 'standard', 'swap', 'replace', 'off', 'copyFrom', 'undoCopy'];
+const EDIT = ['save', 'cancel', 'buttons', 'widgets', 'profile', 'newProfile', 'rename', 'delete', 'back', 'remove', 'pages', 'choose', 'standard', 'swap', 'replace', 'off', 'config', 'copyFrom', 'loadFile', 'saveFile', 'undoCopy'];
 const padTexts = () => ({
   title: t('pad.title'), keyboardOn: t('pad.keyboardOn'), keyboardOff: t('pad.keyboardOff'), close: t('pad.close'),
   // The edit mode's own (page/edit.js), under the last part of their names.
   edit: Object.fromEntries(EDIT.map(k => [k, t(`edit.${k}`, { a: '{a}', b: '{b}' })])), editButton: t('pad.edit'),
+  // Of the "?" (page/help.js), which puts the signs of the keys in.
+  help: { title: t('help.title'), how: t('help.how', { long: '{long}', double: '{double}', triple: '{triple}' }), nothing: t('edit.nothing') },
   controls: {
     ...Object.fromEntries(KEYS.map(k => [k.id, t('pad.key', { n: k.index + 1 })])),
     round1: t('pad.round1'), round2: t('pad.round2'), knob: t('pad.knob'), left: t('pad.left'), right: t('pad.right'),

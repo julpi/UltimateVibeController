@@ -72,7 +72,6 @@ test('a copy replaces the configuration, not the name, the mirror or the hardwar
   const top = Pads.copy(cfg, 'n1-new', 'virtual');
   assert.equal(key7({ ...top, layout: press('plan') }, 'virtual'), 'stop');
   assert.throws(() => Pads.copy(cfg, 'virtual', 'virtual'));
-  assert.throws(() => Pads.copy(cfg, 'virtual', undefined));
   assert.throws(() => Pads.copy(cfg, 'virtual', '__proto__'));
 });
 
@@ -90,6 +89,20 @@ test('a copy can be undone, with what was edited since kept for redoing it', () 
   // A pad that had nothing of its own uses the top again.
   const fresh = Pads.undo(Pads.copy(cfg, 'n1-a', 'n1-new'), 'n1-new');
   assert.equal(key7({ ...fresh, layout: press('plan') }, 'n1-new'), 'plan');
+});
+
+test('the top of the file can be given another configuration too, and get its own back', t => {
+  const cfg = { ...config(), voiceSendMs: 900 };
+  const given = Pads.give(cfg, undefined, { layout: press('new'), profiles: { A: press('plan') }, profile: 'A', tapWindowMs: 100 });
+  assert.deepEqual([key7(given), given.tapWindowMs, given.voiceSendMs, given.brightness, given.language], ['plan', 100, undefined, 42, 'it']);
+  const { file, read } = onDisk(t, { ...cfg, brightness: 7 });
+  P.save(file, cfg, given);
+  assert.deepEqual(read(), { ...given, brightness: 7 });
+  const back = Pads.undo(given, undefined);
+  P.save(file, given, back);
+  const { previous, ...rest } = read();
+  assert.deepEqual(rest, { ...cfg, brightness: 7 });
+  assert.equal(previous.profile, 'A');
 });
 
 function onDisk(t, cfg) {

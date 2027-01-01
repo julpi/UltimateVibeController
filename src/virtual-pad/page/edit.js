@@ -174,13 +174,18 @@ function createEdit({ root, post, add, place, app }) {
     iconButton(box, 'rename', () => { naming = true; draw(); });
     iconButton(box, 'delete', () => ask({ do: 'delete' })).disabled = now.id === '';
   }
-  // Another pad's buttons and profiles in place of this one's.
-  function drawCopy() {
-    if (!s.pad) return;
-    const box = add(side, 'div', 'copy');
-    add(box, 'span', 'dim').textContent = s.pad.name;
-    choice(box, words.edit.copyFrom, [{ value: null, label: words.edit.copyFrom }, ...s.pad.others.map(p => ({ value: p.id, label: p.name }))], null, id => { if (id !== null) ask({ do: 'copyFrom', id }); });
-    if (s.pad.undo) button(box, words.edit.undoCopy, () => ask({ do: 'undoCopy' }), 'undo');
+  // What can be done with the whole configuration: a menu, as its choices are seldom wanted.
+  function drawConfig() {
+    const w = words.edit;
+    const DO = [
+      ...s.pad.others.map(p => [fill(w.copyFrom, p.name), () => ask({ do: 'copyFrom', id: p.id })]),
+      [w.loadFile, () => post({ op: 'file', do: 'loadFile' })],
+      [w.saveFile, () => post({ op: 'file', do: 'saveFile', name: `${s.pad.name || s.profiles.find(p => p.on).name}.json` })],
+      ...(s.pad.undo ? [[w.undoCopy, () => ask({ do: 'undoCopy' })]] : []),
+    ];
+    const title = s.pad.name || w.config;
+    const e = choice(side, title, [{ value: null, label: title }, ...DO.map(([label, act]) => ({ value: act, label }))], null, act => { e.value = 0; if (act) act(); });
+    e.className = 'config';
   }
   function drawPalette(body) {
     for (const [kind, title] of [['button', 'buttons'], ['widget', 'widgets']]) {
@@ -231,14 +236,14 @@ function createEdit({ root, post, add, place, app }) {
     // A menu that was used keeps the focus, for the keyboard.
     const label = side.contains(document.activeElement) && document.activeElement.tagName === 'SELECT' && document.activeElement.getAttribute('aria-label');
     side.textContent = '';
-    drawCopy();
+    drawConfig();
     drawProfile();
     if (s.selected) button(side, `‹ ${words.edit.back}`, () => ask({ do: 'select', id: null })).style.alignSelf = 'flex-start';
     const body = add(side, 'div', 'body');
     body.dataset.of = String(s.selected && s.selected.id);
     if (s.selected) drawOptions(body); else drawPalette(body);
     body.scrollTop = scrolled;
-    const said = add(side, 'div', 'said');
+    const said = add(side, 'div', `said${s.fine ? ' fine' : ''}`);
     said.setAttribute('role', 'status');
     said.textContent = s.said || '';
     const foot = add(side, 'div', 'foot');

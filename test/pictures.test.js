@@ -47,6 +47,20 @@ test('PNG, JPEG and SVG load; a missing, broken, foreign or oversized file is na
   assert.match(logs.find(l => l.includes('none.png')), /no such file/);
 });
 
+test('pictures can be read without keeping the deck waiting', async t => {
+  let changes = 0;
+  const { dir, logs, p } = setup(t, { changed: () => { changes++; } });
+  const names = ['a.svg', 'b.svg', 'c.svg', 'none.svg'];
+  for (const n of names.slice(0, 3)) fs.writeFileSync(path.join(dir, n), svg('#00ff00'));
+  const at = Date.now();
+  p.use(Object.fromEntries(names.map((image, i) => [`key${i + 1}`, { image }])), { wait: false });
+  assert.ok(Date.now() - at < 100, `${Date.now() - at} ms`);
+  assert.ok(await until(() => names.slice(0, 3).every(n => p.get('image', n)), p));
+  assert.ok(changes > 0);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /none\.svg: no such file/);
+});
+
 test('a picture that changes, or turns up in a folder made later, is read again', async t => {
   let changes = 0;
   const { dir, p } = setup(t, { changed: () => { changes++; } });

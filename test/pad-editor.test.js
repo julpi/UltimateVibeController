@@ -18,7 +18,7 @@ function setup(t, config = {}, more = {}) {
   let ended = 0;
   const editor = createEditor({ file, send: m => told.push(m), faces: d => ({ key10: d.controls.key10.face }), saved: () => { ended++; }, log: () => {}, ...more });
   const say = m => { editor.receive({ op: 'edit', ...m }); return told.at(-1); };
-  return { editor, say, told, write, read: () => JSON.parse(fs.readFileSync(file, 'utf8')), ended: () => ended };
+  return { editor, say, told, write, dir, read: () => JSON.parse(fs.readFileSync(file, 'utf8')), ended: () => ended };
 }
 const face = (s, id) => s.controls[id].name;
 
@@ -190,5 +190,58 @@ test('copying another pad is part of the draft, and can be undone after Save too
 
 test('with one pad there is nothing to copy', t => {
   const { say } = setup(t);
-  assert.equal(say({ do: 'start' }).pad, null);
+  assert.deepEqual(say({ do: 'start' }).pad, { name: '', others: [], undo: false });
+});
+
+test('saving to a file and loading it, as part of the draft', t => {
+  const { say, read, dir } = setup(t);
+  const out = path.join(dir, 'mine.json');
+  say({ do: 'start' });
+  say({ do: 'move', from: 'key10', to: 'key8' });
+  let s = say({ do: 'saveFile', path: out });
+  assert.deepEqual([s.said, s.fine], ['Saved to mine.json.', true]);
+  say({ do: 'cancel' });
+  assert.deepEqual(read(), {});
+  assert.equal(face(say({ do: 'start' }), 'key8'), 'Approve');
+  s = say({ do: 'loadFile', path: out });
+  assert.deepEqual([face(s, 'key8'), s.dirty, s.pad.undo, s.fine], ['Ship', true, true, true]);
+  assert.deepEqual(read(), {});
+  say({ do: 'save' });
+  assert.equal(read().layout.controls.key8.single, 'ship');
+  say({ do: 'start' });
+  assert.equal(face(say({ do: 'undoCopy' }), 'key8'), 'Approve');
+});
+
+test('a file with a mistake changes nothing and says which', t => {
+  const { say, dir } = setup(t);
+  const bad = path.join(dir, 'bad.json');
+  fs.writeFileSync(bad, '{"format":"vibe-controller-pad","version":1,"layout":{"version":1,"controls":{"key7":{"single":"launch"}}}}');
+  say({ do: 'start' });
+  const s = say({ do: 'loadFile', path: bad });
+  assert.match(s.said, /^bad\.json was not loaded: .*key7/);
+  assert.deepEqual([s.fine, s.dirty], [undefined, false]);
+  assert.match(say({ do: 'loadFile', path: path.join(dir, 'none.json') }).said, /^none\.json was not loaded/);
+  assert.match(say({ do: 'saveFile', path: path.join(dir, 'no/such/x.json') }).said, /^Not saved/);
+  assert.match(say({ do: 'loadFile' }).said, /was not loaded/);
+});
+
+test('pictures of a loaded file go again when it is not kept', t => {
+  const { say, dir, editor } = setup(t, { layout: { version: 1, controls: { key7: { single: 'new', image: 'a.svg' } } } });
+  const files = () => (fs.existsSync(path.join(dir, 'pictures')) ? fs.readdirSync(path.join(dir, 'pictures')).length : 0);
+  fs.writeFileSync(path.join(dir, 'a.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>');
+  const out = path.join(dir, 'mine.json');
+  say({ do: 'start' });
+  say({ do: 'saveFile', path: out });
+  say({ do: 'loadFile', path: out });
+  assert.equal(files(), 1);
+  say({ do: 'cancel' });
+  assert.equal(files(), 0);
+  say({ do: 'start' });
+  say({ do: 'loadFile', path: out });
+  editor.closed();
+  assert.equal(files(), 0);
+  say({ do: 'start' });
+  say({ do: 'loadFile', path: out });
+  say({ do: 'save' });
+  assert.equal(files(), 1);
 });

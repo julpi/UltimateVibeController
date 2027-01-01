@@ -8,11 +8,14 @@
 //   window to deck   { op: 'open' }                  it is up, and shows nothing yet
 //                    { op: 'close' }
 //                    { op: 'down' | 'up' | 'cancel', control }   cancel: let go without acting
+//                    { op: 'press', control, as }    a whole 'long', 'double' or 'triple' press at once
+//                    { op: 'help', on }              whether it shows what the buttons do
 //                    { op: 'turn', by }              the knob, in detents
 //                    { op: 'keyboard', on }          whether it has the Mac's keyboard
 //                    { op: 'edit', ... }             edit mode, as in editor.js
 //   deck to window   { op: 'texts', texts }
 //                    { op: 'screens', screens: { key1: '<svg …>' } }   the ones that changed
+//                    { op: 'help', rows }            as in help.js, whenever it changes
 //                    { op: 'giveBack' }              the keyboard, to the app in front
 const fs = require('node:fs');
 const path = require('node:path');
@@ -24,6 +27,7 @@ const GIVE_BACK_MS = 1000;
 // Claude takes no shortcuts for a moment after its window gets the keyboard (sendkeys-mac.js).
 const SETTLE_MS = 500;
 const MOST_DETENTS = 10; // in one message
+const AS = ['double', 'triple', 'long'];
 
 const targetId = target => (typeof target === 'number' ? `key${target + 1}` : `strip${Number(target.slice('strip:'.length)) + 1}`);
 const pressable = id => C.PRESSABLE.find(c => c.id === id) || null;
@@ -111,7 +115,7 @@ function createVirtualPad({ send, texts, log = () => {}, timers = globalThis }) 
 
   // ---------- the window ----------
   pad.isOpen = () => open;
-  pad.sendEdit = m => { if (open) send(m); };
+  pad.send = m => { if (open) send(m); };
   // It is gone, or it never said goodbye.
   pad.closed = () => {
     if (!open) return;
@@ -139,6 +143,7 @@ function createVirtualPad({ send, texts, log = () => {}, timers = globalThis }) 
     if (op === 'close') pad.closed();
     else if (op === 'keyboard') setKeyboard(m.on === true);
     else if (op === 'edit') pad.emit('edit', m);
+    else if (op === 'help') pad.emit('help', m.on === true);
     else if (editing) return;
     else if (op === 'turn') {
       const by = Math.max(-MOST_DETENTS, Math.min(MOST_DETENTS, Math.trunc(Number(m.by)) || 0));
@@ -146,7 +151,8 @@ function createVirtualPad({ send, texts, log = () => {}, timers = globalThis }) 
     } else {
       const c = pressable(m && m.control);
       if (!c) return;
-      if (op === 'down') down(c);
+      if (op === 'press') { if (AS.includes(m.as)) pad.emit('gesture', c, m.as); }
+      else if (op === 'down') down(c);
       else if (op === 'up' || op === 'cancel') up(c, op === 'cancel');
     }
   };
@@ -171,10 +177,10 @@ function page({ connect = false } = {}) {
   const controls = Object.entries(PLACES).map(([id, p]) => ({ id, kind: p.kind, at: percent(p), face: p.face && percent(p.face) }));
   const fill = {
     __CSP__: `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'${connect ? "; connect-src 'self'" : ''}`,
-    __CSS__: read('pad.css') + read('edit.css'),
+    __CSS__: read('pad.css') + read('edit.css') + read('help.css'),
     __CASE__: padSvg(),
     __DATA__: JSON.stringify({ controls, keyboard: KEYBOARD, ratio: WIDTH / HEIGHT }),
-    __JS__: read('edit.js') + read('pad.js'),
+    __JS__: read('edit.js') + read('help.js') + read('pad.js'),
   };
   return read('pad.html').replace(/__(CSP|CSS|CASE|DATA|JS)__/g, m => fill[m]);
 }
