@@ -7,7 +7,7 @@ function rig() {
   const r = { encoded: [], sent: [], turns: [], log: [] };
   r.p = createPainter({
     encode: (t, svg) => { if (svg === 'bad') throw new Error('no'); r.encoded.push(svg); return `jpg ${svg}`; },
-    send: (t, image) => r.sent.push([t, image]), log: m => r.log.push(m), later: f => r.turns.push(f),
+    send: (t, image) => { r.sent.push([t, image]); return r.sending && r.sending(); }, log: m => r.log.push(m), later: f => r.turns.push(f),
   });
   r.turn = () => r.turns.shift()();
   r.all = () => { while (r.turns.length) r.turn(); };
@@ -63,4 +63,38 @@ test('a face that cannot be drawn does not stop the others, and idle() waits for
   r.all(); await idle;
   assert.deepEqual(r.sent, [[1, 'jpg b']]);
   assert.match(r.log[0], /render 0: no/);
+});
+
+test('what a key stands for is that of the face it has, not of the one still to come', async () => {
+  const r = rig();
+  const settle = () => new Promise(f => setImmediate(f));
+  assert.equal(r.p.standsFor(0), undefined);
+  r.p.show(0, 'a', false, 'session a');
+  r.all(); await settle();
+  assert.equal(r.p.standsFor(0), 'session a');
+  r.p.show(0, 'b', false, 'session b');
+  assert.equal(r.p.standsFor(0), 'session a');
+  r.turn(); await settle();
+  assert.equal(r.p.standsFor(0), 'session b');
+  r.p.show(0, 'b', false, 'session c'); // the same picture for something else: nothing to wait for
+  assert.equal(r.p.standsFor(0), 'session c');
+  r.p.drop();
+  assert.equal(r.p.standsFor(0), undefined);
+});
+
+test('a face counts once the pad has it, and one that could not be drawn is tried again', async () => {
+  const r = rig();
+  const settle = () => new Promise(f => setImmediate(f));
+  let arrive;
+  r.sending = () => new Promise(f => { arrive = f; });
+  r.p.show(0, 'a', false, 'a');
+  r.all(); await settle();
+  assert.equal(r.p.standsFor(0), undefined);
+  arrive(); await settle();
+  assert.equal(r.p.standsFor(0), 'a');
+  r.p.show(0, 'bad', false, 'b'); r.all(); await settle();
+  assert.equal(r.p.standsFor(0), 'a');
+  const tried = r.log.length;
+  r.p.show(0, 'bad', false, 'b'); r.all();
+  assert.equal(r.log.length, tried + 1);
 });

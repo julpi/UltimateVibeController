@@ -3,10 +3,13 @@
 // Only the newest face of a screen is drawn, and an encoded one is kept: most come back.
 const KEEP = 300; // encoded faces, a few kilobytes each
 
-// encode(target, svg) -> the picture; send(target, picture); target: a key index or "strip:0".
+// encode(target, svg) -> the picture; send(target, picture), resolved once the pad has it; target: a key index or "strip:0".
 function createPainter({ encode, send, log = () => {}, later = setImmediate }) {
   const shown = new Map(); // target -> the face it has, or is about to have
   const todo = new Map();  // target -> face, in the order they will be drawn
+  const means = new Map(); // target -> what the face in `shown` stands for
+  const on = new Map();    // target -> what the face the pad has now stands for
+  let pad = 0;             // counts pads: what an unplugged one still had to get does not count
   const kept = new Map();  // face -> picture, the least recently used first
   let first = new Set();   // targets that go before the others
   let running = false;
@@ -30,22 +33,40 @@ function createPainter({ encode, send, log = () => {}, later = setImmediate }) {
     const svg = todo.get(target);
     todo.delete(target);
     first.delete(target);
-    try { send(target, picture(target, svg)); } catch (e) { log(`render ${target}: ${e.message}`); }
+    const now = pad;
+    const what = means.get(target);
+    try {
+      Promise.resolve(send(target, picture(target, svg))).then(() => {
+        // Meanwhile the same picture may have come to stand for something else (see show).
+        if (pad === now) on.set(target, shown.get(target) === svg ? means.get(target) : what);
+      });
+    } catch (e) {
+      shown.delete(target); // so the next show() tries again
+      log(`render ${target}: ${e.message}`);
+    }
     later(step);
   }
   return {
-    // `urgent`: this one answers a press.
-    show(target, svg, urgent = false) {
-      if (shown.get(target) === svg) return;
+    // `urgent`: this one answers a press. `what`: what a press on it is for.
+    show(target, svg, urgent = false, what = undefined) {
+      const had = means.get(target);
+      means.set(target, what);
+      if (shown.get(target) === svg) {
+        // The same picture for something else: if the pad has it, there is nothing to wait for.
+        if (on.get(target) === had && !todo.has(target)) on.set(target, what);
+        return;
+      }
       shown.set(target, svg);
       todo.set(target, svg);
       if (urgent) first.add(target);
       if (!running) { running = true; later(step); }
     },
+    // What the face on the pad stands for, which for a moment is not yet the newest. undefined: nothing known.
+    standsFor: target => on.get(target),
     // Every screen is drawn again at the next show().
     forget() { shown.clear(); },
     // The pad is gone: nothing more to draw on.
-    drop() { shown.clear(); todo.clear(); first = new Set(); },
+    drop() { pad++; shown.clear(); todo.clear(); means.clear(); on.clear(); first = new Set(); },
     busy: () => running,
     // Resolves once all is drawn.
     idle: () => (running ? new Promise(r => { waiting.push(r); }) : Promise.resolve()),

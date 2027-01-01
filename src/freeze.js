@@ -2,7 +2,7 @@
 // The pad's reports queue up meanwhile and all arrive at once: what they were for has moved on, and
 // how long a key was held is not known any more. So they do nothing.
 const FROZEN_MS = 1000;  // no beat for this long: the deck stood still
-const SETTLE_MS = 250;   // what waited arrives within this long after it
+const SETTLE_MS = 100;   // what waited arrives within this long after it: it comes at once, not one by one
 
 // beat() must be called all the time, a few times a second.
 function createFreeze({ now = Date.now } = {}) {

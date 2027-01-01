@@ -21,7 +21,7 @@ test('one that arrives right after a freeze waited, whether or not the beat came
   assert.equal(f.waited(), true);
   f.beat(); c.t += 40;
   assert.equal(f.waited(), true);
-  c.t += 300; f.beat();
+  c.t += 120; f.beat(); // well within the 200 ms a press may take
   assert.equal(f.waited(), false);
 });
 

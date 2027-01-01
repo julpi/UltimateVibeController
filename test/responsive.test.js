@@ -42,6 +42,8 @@ function run(script) {
       for (const name of ['setKeyImage', 'setStripImage']) { const set = pad[name]; pad[name] = function (i, image) { spin(2); set.call(this, i, image); Object.assign(drawn.at(-1) || {}, { at: performance.now() }); sentAt.push(performance.now()); }; }
       let sentAt = [];
       const out = {};
+      // Looks after every turn, also while faces are still to come.
+      const until2 = async f => { for (const end = Date.now() + 5000; !f();) if (Date.now() > end) throw new Error('never: ' + f + keys.map((_, i) => texts(i))); else await new Promise(r => setImmediate(r)); };
       (async () => {
         await until(() => /Garden/.test(keys[0] || '')); await wait(1200);
         setInterval(() => {
@@ -79,10 +81,29 @@ test('presses that waited through a freeze do nothing, and the next one works', 
     out.before = texts(0);
     spin(1500);
     for (const n of [0, 6, 7]) { emit('down', 'key', n); emit('up', 'key', n); }
+    await wait(150); out.seen = [0, 6, 7].map(n => keys[n].includes('opacity="0.28"'));
     await wait(500); out.after = texts(0); out.sent = sent.filter(m => m.op !== 'fg').length;
     await press(1); await wait(300); out.next = texts(0);`);
+  assert.deepEqual(out.seen, [true, true, true]); // not in silence: each says that it did nothing
   assert.match(out.before, /Garden/);
   assert.match(out.after, /Garden/);
   assert.equal(out.sent, 0);
   assert.equal(out.next, 'BACK');
+});
+
+test('a press between a page change and the new faces opens nothing: the key still showed another session', { skip }, () => {
+  const out = run(`
+    const { sent, emit } = require(path.join(SRC, '..', 'tools', 'fake-pad.js'));
+    const turn = keys.findIndex((_, i) => /PAGE/.test(texts(i)));
+    const opened = () => sent.filter(m => m.op === 'open').length;
+    out.before = texts(4); const had = opened();
+    emit('down', 'key', turn); emit('up', 'key', turn);
+    await until2(() => /PAGE 2/.test(texts(turn)));
+    out.stillOld = texts(4) === out.before;
+    emit('down', 'key', 4); await wait(20); emit('up', 'key', 4);
+    await wait(900); out.opened = opened() - had; out.now = texts(4);
+    await press(5); await wait(200); out.then = opened() - had;`);
+  assert.equal(out.stillOld, true);
+  assert.notEqual(out.now, out.before);
+  assert.deepEqual([out.opened, out.then], [0, 1]);
 });

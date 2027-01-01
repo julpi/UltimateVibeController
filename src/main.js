@@ -313,9 +313,9 @@ let tick = 0;
 const painter = createPainter({
   encode: (target, svg) => (typeof target === 'number' ? protocol.encodeImage(svg) : protocol.encodeImage(svg, protocol.stripPx)),
   send: (target, image) => {
-    if (!deck) return;
-    if (typeof target === 'number') deck.setKeyImage(target, image);
-    else deck.setStripImage(Number(target.slice('strip:'.length)), image);
+    if (!deck) return null;
+    if (typeof target === 'number') return deck.setKeyImage(target, image);
+    return deck.setStripImage(Number(target.slice('strip:'.length)), image);
   },
   log: m => log(m),
 });
@@ -458,6 +458,9 @@ const pageCount = () => Math.min(layout().pages, Math.max(2, pagesInUse()));
 // The session a slot face shows, on the page shown.
 // Inside a project the key names its session instead of a position.
 const slotFor = b => (b.face !== 'slot' ? null : 'thread' in b ? projectPage.session(b.thread) : active().slot(b.slot - 1 + page * slotsPerPage()));
+
+// What a press on a key with this binding is for: the binding, and the session it lists.
+const purpose = b => JSON.stringify([b, (slotFor(b) || {}).key]);
 
 // The session the keys act on, whose key gets the white border. Worked out once per redraw.
 let target = null;
@@ -694,7 +697,7 @@ function draw() {
     }
     if (show) svg = show.apply(svg, k.row, k.col);
     // The SVG string is the face's identity: one already there is not drawn again.
-    painter.show(k.index, svg, !!f);
+    painter.show(k.index, svg, !!f, purpose(b));
   }
 }
 
@@ -1318,11 +1321,22 @@ function wire(d) {
   // A press held across a layout change does nothing: the face no longer shows what it would do.
   const outdated = (id, b) => JSON.stringify(b) !== JSON.stringify(bind(id));
   const dropped = new Set(); // presses that did nothing going down, so nothing either coming up
+  // The face still to come stands for something else than the one you saw when you pressed.
+  const unseen = c => {
+    const seen = c.kind === 'key' ? painter.standsFor(c.index) : undefined;
+    if (seen === undefined || seen === purpose(bind(c.id))) return false;
+    log(`press on ${c.id} dropped: its new face was not on the pad yet`);
+    return true;
+  };
   const waited = (what, since) => freeze.waited(since) && (log(`${what} dropped: the deck stood still while it waited`), true);
   d.on('down', (kind, index) => {
     const c = C.control(kind, index);
     dropped.delete(`${kind}:${index}`);
-    if (c && waited(`press on ${c.id}`)) { dropped.add(`${kind}:${index}`); return; }
+    if (c && (waited(`press on ${c.id}`) || unseen(c))) {
+      dropped.add(`${kind}:${index}`);
+      showAlert(pressed(c).index); // not in silence: press again
+      return;
+    }
     downAt.set(`${kind}:${index}`, Date.now());
     if (!c) return;
     const snap = snapshot(c);
@@ -1344,6 +1358,7 @@ function wire(d) {
     // Even across a layout change: dictation must not stay on after the button is let go.
     const stale = outdated(c.id, b);
     const late = waited(`press on ${c.id}`, since);
+    if (late) showAlert(k.index);
     if (talk.release(k, b, held, stale || late) || late) return;
     if (stale) { log(`press on ${c.id} dropped: the layout changed while it was held`); return; }
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${c.row + 1}c${c.col + 1})`;
