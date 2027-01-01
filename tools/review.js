@@ -4,9 +4,9 @@
 //
 //   node tools/review.js 24                            Codex reviews it as pushed
 //   node tools/review.js 24 --replies FILE             the same, with the author's answers to the last findings
-//   node tools/review.js 24 --by NAME --at COMMIT --passed
-//                                                      NAME read that commit and it is fine
-//   node tools/review.js 24 --by NAME --at COMMIT --findings FILE
+//   node tools/review.js 24 --by NAME --at BASE...COMMIT --passed
+//                                                      NAME read that commit, compared with that one of the base branch, and it is fine
+//   node tools/review.js 24 --by NAME --at BASE...COMMIT --findings FILE
 //                                                      what NAME found in it, as JSON shaped
 //                                                      like the Codex plugin's schemas/review-output.schema.json
 //   node tools/review.js 24 --accept "WHY"             take what is left after three rounds: only when Jules said so
@@ -56,8 +56,12 @@ function review({ repo, number, pull, status, ask, by = 'Codex', at = '', replie
   // name, or it would open main to what that branch holds.
   const tell = (state, said) => status(head, state, said, p.base.ref === 'main' ? 'review' : `review into ${p.base.ref}`);
   const base = git('rev-parse', `origin/${p.base.ref}`);
-  if (at && !head.startsWith(at)) throw new Error(`#${number} has moved on from ${at} to ${head.slice(0, 7)}: that one was not reviewed`);
   const from = git('merge-base', base, head);
+  if (at) {
+    const [against, read] = at.split('...');
+    if (!head.startsWith(read)) throw new Error(`#${number} has moved on from ${read} to ${head.slice(0, 7)}: that one was not reviewed`);
+    if (git('merge-base', against, head) !== from) throw new Error(`#${number} is now compared with something else than ${against}: there is more in it than was reviewed`);
+  }
   const tree = commit => git('rev-parse', `${commit}^{tree}`);
   if (tree(from) === tree(head)) throw new Error(`#${number} changes nothing`);
   // Is what was reviewed then all there is to review now? Yes if that commit with today's main merged
@@ -153,7 +157,7 @@ function reviewer({ by = '', at = '', passed = false, findings = '' }) {
   }
   // Everything here is done with one GitHub account, so this is a reminder and not a lock.
   if (/claude|opus|sonnet|haiku|fable/i.test(by)) throw new Error('Claude writes them, so Claude is not the reviewer');
-  if (!/^[0-9a-f]{7,40}$/.test(at)) throw new Error('say which commit they read: --at COMMIT');
+  if (!/^[0-9a-f]{7,40}\.\.\.[0-9a-f]{7,40}$/.test(at)) throw new Error('say what they read: --at BASE...COMMIT');
   if (passed === Boolean(findings)) throw new Error('--by needs --passed or --findings FILE');
   const answer = passed ? { verdict: 'approve', summary: '', findings: [] } : JSON.parse(fs.readFileSync(findings, 'utf8'));
   return { by, at, ask: () => answer };

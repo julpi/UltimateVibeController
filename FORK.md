@@ -46,7 +46,7 @@ Worktrees live in `.claude/worktrees/` inside the main checkout (ignored by git)
 
 Every pull request, and every later change to it, is reviewed by someone other than its author: a person or another agent. The status `review` on its last commit says it passed.
 Today that is Codex (GPT-6.3-Astra, `low` effort): `node tools/review.js <number>` runs one round, on the Mac where the Codex plugin for Claude Code is signed in.
-Another reviewer's result is recorded with `--by <name> --at <commit>` and `--passed` or `--findings <file>`.
+Another reviewer's result is recorded with `--by <name> --at <base commit>...<commit>` and `--passed` or `--findings <file>`.
 Claude writes the changes, so no Claude session counts as a reviewer, and Claude records a person's review only when that person said so. GitHub's own approvals are not used: everything is opened from one account, and GitHub lets nobody approve their own pull request.
 
 - Critical, high and medium findings block. Low ones are listed and do not.

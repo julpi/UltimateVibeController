@@ -248,25 +248,36 @@ test('another reviewer can look at a change Codex has findings on', () => {
   assert.equal(r.review({ by: 'Jules' }).passed, true);
 });
 
-test('a named reviewer says which commit they read, and a later one is not covered', () => {
+test('a named reviewer says what they read, and a later commit is not covered', () => {
   const r = rig();
+  const main = r.git('rev-parse', 'main');
   const read = r.head();
   r.push('2\n');
   r.answers = [fine];
-  assert.throws(() => r.review({ by: 'Jules', at: read }), /has moved on/);
-  assert.equal(r.review({ by: 'Jules', at: r.head().slice(0, 7) }).passed, true);
+  assert.throws(() => r.review({ by: 'Jules', at: `${main}...${read}` }), /has moved on/);
+  assert.equal(r.review({ by: 'Jules', at: `${main.slice(0, 7)}...${r.head().slice(0, 7)}` }).passed, true);
+});
+
+test('nor is what comes with it when the pull request is turned to main in between', () => {
+  const r = rig();
+  const under = r.head();
+  r.push('on top\n');
+  r.answers = [fine];
+  assert.throws(() => r.review({ by: 'Jules', at: `${under}...${r.head()}` }), /compared with something else/);
+  assert.deepEqual([r.asked.length, r.statuses.length], [0, 0]);
 });
 
 test('who reviews: Codex unless named, and a named one brings the verdict', () => {
   const file = path.join(temp(), 'found.json');
   fs.writeFileSync(file, JSON.stringify(bad(finding('high'))));
   assert.equal(reviewer({}).by, 'Codex');
-  assert.equal(reviewer({ by: 'Jules', at: 'abc1234', passed: true }).ask().verdict, 'approve');
-  assert.deepEqual(reviewer({ by: 'Jules', at: 'abc1234', findings: file }).ask().findings, [finding('high')]);
-  assert.throws(() => reviewer({ by: 'Jules', at: 'abc1234' }), /--passed or --findings/);
+  assert.equal(reviewer({ by: 'Jules', at: 'abc1234...def5678', passed: true }).ask().verdict, 'approve');
+  assert.deepEqual(reviewer({ by: 'Jules', at: 'abc1234...def5678', findings: file }).ask().findings, [finding('high')]);
+  assert.throws(() => reviewer({ by: 'Jules', at: 'abc1234...def5678' }), /--passed or --findings/);
   assert.throws(() => reviewer({ by: 'Jules', passed: true }), /--at/);
+  assert.throws(() => reviewer({ by: 'Jules', at: 'abc1234', passed: true }), /--at/);
   assert.throws(() => reviewer({ passed: true }), /--by/);
-  assert.throws(() => reviewer({ by: 'Claude Opus', at: 'abc1234', passed: true }), /Claude writes them/);
+  assert.throws(() => reviewer({ by: 'Claude Opus', at: 'abc1234...def5678', passed: true }), /Claude writes them/);
 });
 
 test('accepting needs the three rounds first', () => {
