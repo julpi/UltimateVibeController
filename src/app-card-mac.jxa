@@ -62,10 +62,14 @@ function run(argv) {
   $.AXUIElementSetAttributeValue(app, $('AXManualAccessibility'), $.kCFBooleanTrue);
   const ax = {
     root: () => attr(app, 'AXFocusedWindow') || attr(app, 'AXMainWindow'),
-    role: el => text(el, 'AXRole'),
+    role: el => text(el, 'AXRole') || null,
     names: el => ['AXDescription', 'AXTitle'].map(a => text(el, a).trim()).filter(Boolean),
     children: el => {
-      const v = attr(el, 'AXChildren');
+      const ref = Ref();
+      const code = $.AXUIElementCopyAttributeValue(el, $('AXChildren'), ref);
+      if (code === -25205 || code === -25212) return []; // it has none: attribute unsupported, no value
+      if (code !== 0) return null;
+      const v = ObjC.castRefToObject(ref[0]);
       const out = [];
       for (let i = 0; v && i < Number(v.count); i++) out.push(v.objectAtIndex(i));
       return out;

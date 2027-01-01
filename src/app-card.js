@@ -7,6 +7,7 @@
 //
 // This file also runs inside osascript (app-card-mac.jxa), which has no require.
 // `ax`: { root(), role(el), names(el), children(el), enabled(el), expanded(el), press(el), focus(el), wait(ms),
+//         role and children give null when they could not be read,
 //         moved(): the chat or the request this is for may have changed, late(): it waited too long }
 const GROUP = /^Permission request: /;
 const MORE = ['More allow options', 'Altre opzioni di autorizzazione'];
@@ -29,13 +30,17 @@ const nameOf = (ax, el, words) => ax.names(el).find(n => starts(n, words) || (wo
 
 // The first element test(el) accepts, with the ones above it, or null. Last children first: an open
 // card and its menu are at the end of the page, after a chat that can be long.
-function find(ax, from, test) {
+// missed(): called when a part of it was not looked at.
+function find(ax, from, test, missed = () => {}) {
   const stack = [{ el: from, up: null }];
   for (let n = 0; stack.length && n < MAX_NODES; n++) {
     const at = stack.pop();
     if (test(at.el)) return at;
-    for (const el of ax.children(at.el)) stack.push({ el, up: at });
+    const below = ax.children(at.el);
+    if (!below) missed();
+    for (const el of below || []) stack.push({ el, up: at });
   }
+  if (stack.length) missed();
   return null;
 }
 // Chromium gives a button that opens a menu a role of its own.
@@ -65,18 +70,28 @@ function cardIn(ax) {
   return null;
 }
 
-// The menus open in the window, or null when it is too big to look through whole: then there could be
-// more. No more than two are looked for.
+// The menus open in the window, or null when a part of it could not be read or it is too big to look
+// through whole: then there could be more. No more than two are looked for. An element can go away while
+// the page is drawn, so it looks again before it gives up.
 function menus(ax) {
-  const out = [];
-  let seen = 0;
-  find(ax, ax.root(), el => { seen++; return ax.role(el) === 'AXMenu' && out.push(el) > 1; });
-  return seen < MAX_NODES ? out : null;
+  for (let i = 0; i < 3; i++) {
+    if (i) ax.wait(50);
+    const out = [];
+    let whole = true;
+    const missed = () => { whole = false; };
+    find(ax, ax.root(), el => {
+      const role = ax.role(el);
+      if (role === null) missed();
+      return role === 'AXMenu' && out.push(el) > 1;
+    }, missed);
+    if (whole) return out;
+  }
+  return null;
 }
 // Why no menu can be used now, or null.
 function noMenu(ax) {
   const open = menus(ax);
-  return !open ? 'the window is too big to look through' : open.length ? 'a menu is open already' : null;
+  return !open ? 'the window is too big or could not be read whole' : open.length ? 'a menu is open already' : null;
 }
 const menuItem = (ax, menu, words) => {
   const hit = find(ax, menu, el => ax.role(el) === 'AXMenuItem' && ax.enabled(el) && nameOf(ax, el, words));

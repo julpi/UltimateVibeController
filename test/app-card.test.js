@@ -232,3 +232,24 @@ test('a window too big to look through whole: another menu could be in the rest,
   assert.match(pick(b.ax, { label: LABEL, choice: 'auto', name: EN.auto }), /^err/);
   assert.ok(b.pressed.every(k => k === 'more'), b.pressed.join());
 });
+
+test('a part of the window that could not be read may hold another menu, so no menu is used', () => {
+  for (const what of ['role', 'children']) {
+    for (const when of ['before', 'after']) {
+      const a = app();
+      const { press } = a.ax;
+      const whole = a.ax[what];
+      const broken = e => (e.role === 'AXMenu' || (when === 'before' && e.role === 'AXGroup' && e.names[0] === 'Chat') ? null : whole(e));
+      if (when === 'before') a.ax[what] = broken;
+      a.ax.press = e => { if (e.key === 'more') { a.foreign = true; a.ax[what] = e2 => (e2.role === 'AXMenu' && !(e2.children[0].key || '').startsWith('foreign') ? null : whole(e2)); } return press(e); };
+      assert.match(pick(a.ax, { label: LABEL, choice: 'auto', name: EN.auto }), /^err/, `${what} ${when}`);
+      assert.ok(a.pressed.every(k => k === 'more'), `${what} ${when}: ${a.pressed}`);
+      if (when === 'before') assert.match(read(a.ax).error, /could not be read/);
+    }
+  }
+  const a = app(); // an element that went away while the page was drawn: looked at again
+  let n = 0;
+  const { role } = a.ax;
+  a.ax.role = e => (e.names[0] === 'Chat' && n++ === 0 ? null : role(e));
+  assert.equal(pick(a.ax, { label: LABEL, choice: 'auto', name: EN.auto }), 'ok auto');
+});
