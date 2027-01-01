@@ -12,7 +12,14 @@ const sent = [];
 const processes = [];
 cp.spawn = (cmd, args) => {
   const p = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, killed: false, kill() {}, args });
-  p.stdin.on('data', d => { for (const l of String(d).split('\n')) if (l) sent.push(JSON.parse(l)); });
+  p.stdin.on('data', d => {
+    for (const l of String(d).split('\n')) {
+      if (!l) continue;
+      const cmd = JSON.parse(l);
+      sent.push(cmd);
+      if (cmd.id) p.stdout.write(`done ${cmd.id} ok\n`); // as the helper says once it has run
+    }
+  });
   processes.push(p);
   return p;
 };

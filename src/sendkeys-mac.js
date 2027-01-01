@@ -168,7 +168,7 @@ async function handle(cmd, { newerOpen = () => false } = {}) {
   }
   switch (cmd.op) {
     case 'open': {
-      const failed = await new Promise(r => execFile('open', [cmd.url], err => r(!!err)));
+      const failed = await new Promise(r => execFile('open', [cmd.url], { timeout: 15000 }, err => r(!!err)));
       if (failed) return `err could not open ${cmd.url}`;
       // Pressing one session key after another: the next open settles for this one too.
       for (const until = Date.now() + OPEN_SETTLE_MS; Date.now() < until;) {

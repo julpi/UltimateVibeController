@@ -8,6 +8,7 @@
     "start": "node src/main.js",
     "probe": "node tools/probe.js",
     "faces": "node tools/faces.js",
+    "sim": "node tools/sim/browser.js",
     "check:config": "node tools/check-config-example.js",
     "test": "node --test"
   },
