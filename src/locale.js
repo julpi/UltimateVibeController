@@ -13,6 +13,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const childProcess = require('node:child_process');
+const { KEYS } = require('./controls');
 
 const SYSTEM = 'system';
 const FALLBACK = 'en';
@@ -163,14 +164,24 @@ function menus() {
 const offers = (key, value) => menus().some(m => m.key === key && m.items.some(i => i.value === value));
 // The menu's fixed texts, under the names DeckMenu.swift knows them by.
 const menuTexts = () => ({
-  running: t('menu.running'), login: t('menu.login'), config: t('menu.config'), sample: t('menu.sample'), quit: t('menu.quit'),
+  running: t('menu.running'), pad: t('menu.pad'), login: t('menu.login'), config: t('menu.config'), sample: t('menu.sample'), quit: t('menu.quit'),
+});
+
+// The words of the virtual pad's window: its title, its button for the keyboard, and what a screen
+// reader calls each control.
+const padTexts = () => ({
+  title: t('pad.title'), keyboardOn: t('pad.keyboardOn'), keyboardOff: t('pad.keyboardOff'), close: t('pad.close'),
+  controls: {
+    ...Object.fromEntries(KEYS.map(k => [k.id, t('pad.key', { n: k.index + 1 })])),
+    round1: t('pad.round1'), round2: t('pad.round2'), knob: t('pad.knob'), left: t('pad.left'), right: t('pad.right'),
+  },
 });
 
 apply({});
 
 module.exports = {
   TEXTS,
-  t, number, date, time, apply, menus, menuTexts, offers, REGIONS, firstLanguage, setSystem, readSystem, rereadSystem,
+  t, number, date, time, apply, menus, menuTexts, padTexts, offers, REGIONS, firstLanguage, setSystem, readSystem, rereadSystem,
   language: () => now.language, region: () => now.region,
   // For the tests: every text from this function instead, until null.
   pretend: fn => { pretended = fn; },

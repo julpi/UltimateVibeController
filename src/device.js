@@ -19,16 +19,31 @@ const VENDOR_USAGE_PAGE = 0xffa0;
 const OUT_REPORT = 1024;
 const IN_REPORT = 512;
 
-function findControlInterface() {
+// The control channel of every pad on USB.
+function controlInterfaces() {
   const all = HID.devices().filter(d => d.vendorId === VID && d.productId === PID);
-  if (!all.length) return null;
   // Must be the vendor collection. The first match is often the fake keyboard on interface 1.
-  return all.find(d => d.usagePage === VENDOR_USAGE_PAGE)
-    || all.find(d => d.usagePage >= 0xff00)
-    || all.find(d => String(d.interface) === '0')
-    || null;
+  return [d => d.usagePage === VENDOR_USAGE_PAGE, d => d.usagePage >= 0xff00, d => String(d.interface) === '0']
+    .map(is => all.filter(is)).find(found => found.length) || [];
 }
 
+// Every pad plugged in, as { id, serial, entry }, in the order of their ids. The id comes from the serial
+// number the pad reports, so it stays the same on another port. Should two report the same one, or
+// none, the second gets "-2", and which of them is the second can change when they are plugged in again.
+function listPads() {
+  const seen = new Map();
+  return controlInterfaces()
+    .map(entry => ({ serial: String(entry.serialNumber || '').trim(), entry }))
+    .sort((a, b) => (a.serial < b.serial ? -1 : a.serial > b.serial ? 1 : 0))
+    .map(({ serial, entry }) => {
+      const id = serial ? `n1-${serial.toLowerCase()}` : 'n1';
+      const n = (seen.get(id) || 0) + 1;
+      seen.set(id, n);
+      return { id: n > 1 ? `${id}-${n}` : id, serial, entry };
+    });
+}
+
+const findControlInterface = () => listPads()[0]?.entry || null;
 const isPresent = () => !!findControlInterface();
 
 class Deck extends EventEmitter {
@@ -39,6 +54,7 @@ class Deck extends EventEmitter {
     this.log = log;
     this.dev = null;
     this.info = null;
+    this.id = null; // which pad it is (listPads), once open
     this.closed = false;
     this.ready = false;
     // Everything that writes goes through one queue. The firmware corrupts a frame if a
@@ -51,11 +67,14 @@ class Deck extends EventEmitter {
   get keyCount() { return this.p.keyCount; }
   get keyPx() { return this.p.keyPx; }
 
-  async open() {
-    const entry = findControlInterface();
-    if (!entry) throw new Error(`VSD N1 not found (looked for USB ${hex(VID)}:${hex(PID)}). Is it plugged in?`);
+  // `id`: which pad (listPads); the first one when left out.
+  async open(id) {
+    const pad = listPads().find(p => id === undefined || p.id === id);
+    if (!pad) throw new Error(`VSD N1${id === undefined ? '' : ` ${id}`} not found (looked for USB ${hex(VID)}:${hex(PID)}). Is it plugged in?`);
+    const { entry } = pad;
     this.dev = new HID.HID(entry.path);
     this.info = entry;
+    this.id = pad.id;
     this.closed = false;
     this.dev.on('data', buf => this._onReport(Buffer.from(buf)));
     this.dev.on('error', err => {
@@ -171,4 +190,4 @@ class Deck extends EventEmitter {
 
 const hex = n => '0x' + Number(n).toString(16).padStart(4, '0');
 
-module.exports = { Deck, isPresent, findControlInterface, VID, PID, OUT_REPORT, IN_REPORT, VENDOR_USAGE_PAGE };
+module.exports = { Deck, listPads, isPresent, findControlInterface, VID, PID, OUT_REPORT, IN_REPORT, VENDOR_USAGE_PAGE };

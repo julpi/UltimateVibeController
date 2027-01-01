@@ -1,19 +1,24 @@
 // Menu bar item for the deck on macOS. The deck starts this helper and keeps its stdin open;
 // when the deck exits, stdin closes and the helper quits with it.
 //
-//   DeckMenu --config <config.json> [--example <sample.json>] [--label <launchd label>]
+//   DeckMenu --config <config.json> [--example <sample.json>] [--pad <page.html>] [--label <launchd label>]
 //   DeckMenu --render-icon <out.png> [--error]                    draw the icon, for checking
 //
 // The deck writes one line to stdin per change:
 //   menu <json>    every text here in the deck's language, and the menus to choose from (Language,
 //                  Region): { texts, menus: [{ key, title, items: [{ value, title, example, on }] }], error }
+//   pad <json>     for the virtual pad's page, passed on as it is
+//   open pad       open the virtual pad, like its menu item
 //   error <why>    its layout is broken: the icon turns red and the menu says why; "ok" puts both back
 //
-// Menu: launch at login (launchctl enable/disable of the deck's LaunchAgent), open the config
-// file in its default app, the deck's menus (a choice prints "set <key> <value>"; the deck saves it
-// and answers with a new "menu" line), and quit (prints "quit" so the deck shuts everything down).
-// Prints "system changed" when the Mac's own language or region changes.
+// Menu: the virtual pad's window, launch at login (launchctl enable/disable of the deck's
+// LaunchAgent), open the config file in its default app, the deck's menus (a choice prints
+// "set <key> <value>"; the deck saves it and answers with a new "menu" line), and quit (prints
+// "quit" so the deck shuts everything down).
+// Prints "pad <json>" for what the virtual pad's page says (src/virtual-pad/index.js), and
+// "system changed" when the Mac's own language or region changes.
 import AppKit
+import WebKit
 
 let args = CommandLine.arguments
 func arg(_ name: String) -> String? {
@@ -90,10 +95,138 @@ func tell(_ line: String) {
   fflush(stdout)
 }
 
+// ---------- the virtual pad ----------
+// A panel in the shape of the pad, over the other windows. Clicking it neither brings this helper to
+// the front nor takes the keyboard, so the app you work in stays the one the deck's keys go to. It has
+// the keyboard only between "keyboard on" and "keyboard off".
+final class PadPanel: NSPanel {
+  var takesKeyboard = false
+  override var canBecomeKey: Bool { takesKeyboard }
+  override var canBecomeMain: Bool { false }
+}
+
+final class PadPage: WKWebView {
+  var pressed: NSEvent?  // the last mouse press, which moving the window needs
+  // The first click counts, though the window is never the active one.
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override func mouseDown(with event: NSEvent) {
+    pressed = event
+    super.mouseDown(with: event)
+  }
+}
+
+final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate {
+  static let shape = NSSize(width: 624, height: 1234)  // src/virtual-pad/drawing.js
+  let file: URL
+  var panel: PadPanel?
+  var page: PadPage?
+  var isOpen: Bool { panel != nil }
+
+  init(file: URL) { self.file = file }
+
+  func open() {
+    if let panel { panel.orderFrontRegardless(); return }
+    let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+    let height = min(620, screen.height - 40)
+    let size = NSSize(width: (height * Self.shape.width / Self.shape.height).rounded(), height: height)
+    let frame = NSRect(x: screen.maxX - size.width - 24, y: screen.minY + 24, width: size.width, height: size.height)
+    let panel = PadPanel(contentRect: frame, styleMask: [.borderless, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
+    panel.isReleasedWhenClosed = false
+    panel.hidesOnDeactivate = false
+    panel.level = .floating
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = true
+    panel.contentAspectRatio = Self.shape
+    panel.contentMinSize = NSSize(width: 200, height: 200 * Self.shape.height / Self.shape.width)
+    panel.delegate = self
+    // Where it was last time, unless that screen is gone.
+    panel.setFrameUsingName("VirtualPad")
+    panel.setFrameAutosaveName("VirtualPad")
+    if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(panel.frame.insetBy(dx: 40, dy: 40)) }) { panel.setFrame(frame, display: false) }
+
+    let settings = WKWebViewConfiguration()
+    settings.websiteDataStore = .nonPersistent()
+    settings.userContentController.add(self, name: "pad")
+    let page = PadPage(frame: NSRect(origin: .zero, size: panel.frame.size), configuration: settings)
+    page.autoresizingMask = [.width, .height]
+    page.setValue(false, forKey: "drawsBackground")  // only the pad itself, no white around it
+    page.navigationDelegate = self
+    page.loadFileURL(file, allowingReadAccessTo: file)
+    panel.contentView = page
+    self.panel = panel
+    self.page = page
+    panel.orderFrontRegardless()
+  }
+
+  func close() {
+    guard let panel else { return }
+    self.panel = nil
+    page?.configuration.userContentController.removeScriptMessageHandler(forName: "pad")
+    page = nil
+    panel.delegate = nil
+    panel.setFrameAutosaveName("")
+    panel.close()
+    tell("pad {\"op\":\"close\"}")
+  }
+
+  // The keyboard goes back to the app in front when the panel leaves the screen, and only then: it is
+  // put back at once, without the keyboard.
+  func keyboard(_ on: Bool) {
+    guard let panel, let page, panel.takesKeyboard != on else { return }
+    panel.takesKeyboard = on
+    if on {
+      panel.makeKeyAndOrderFront(nil)
+      panel.makeFirstResponder(page)
+    } else if panel.isKeyWindow {
+      panel.orderOut(nil)
+      panel.orderFrontRegardless()
+    }
+    let message = "{\"op\":\"keyboard\",\"on\":\(on)}"
+    toPage(message)
+    tell("pad \(message)")
+  }
+  // You clicked another window.
+  func windowDidResignKey(_ note: Notification) { keyboard(false) }
+
+  // A key went down here and the keyboard has gone back since: its release is not sent to this window
+  // any more, so it is looked up.
+  func watch(control: String, key: CGKeyCode) {
+    Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] timer in
+      if self?.isOpen == true, CGEventSource.keyState(.combinedSessionState, key: key) { return }
+      timer.invalidate()
+      self?.toPage("{\"op\":\"released\",\"control\":\"\(control)\"}")
+    }
+  }
+
+  func toPage(_ json: String) { page?.evaluateJavaScript("window.pad && pad.receive(\(json))") }
+
+  func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+    guard let m = message.body as? [String: Any], let op = m["op"] as? String else { return }
+    switch op {
+    case "drag": if let press = page?.pressed { panel?.performDrag(with: press) }
+    case "keyboard": keyboard(m["on"] as? Bool ?? false)
+    case "watch": if let control = m["control"] as? String, let key = m["key"] as? Int { watch(control: control, key: CGKeyCode(key)) }
+    case "close": close()
+    default:
+      if let data = try? JSONSerialization.data(withJSONObject: m), let json = String(data: data, encoding: .utf8) { tell("pad \(json)") }
+    }
+  }
+
+  func webView(_ page: WKWebView, didFinish navigation: WKNavigation!) { panel?.invalidateShadow() }
+  // It says "open" again once it is loaded, and gets its faces anew.
+  func webViewWebContentProcessDidTerminate(_ page: WKWebView) { page.loadFileURL(file, allowingReadAccessTo: file) }
+  func webView(_ page: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    decisionHandler(action.request.url == file ? .allow : .cancel)
+  }
+}
+
 final class Menu: NSObject, NSApplicationDelegate {
   // Shown until the deck sends its own, and with an older deck, which sends none.
   var texts: [String: String] = [
     "running": "Vibe Controller is running",
+    "pad": "Virtual Pad",
     "login": "Launch at Login",
     "config": "Open Config File",
     "sample": "Open Sample Config",
@@ -104,6 +237,8 @@ final class Menu: NSObject, NSApplicationDelegate {
   let configPath = arg("--config") ?? ""
   let examplePath = arg("--example")
   let label = arg("--label")
+  let pad = arg("--pad").map { VirtualPad(file: URL(fileURLWithPath: $0)) }
+  let padItem = NSMenuItem(title: "", action: #selector(togglePad), keyEquivalent: "")
   let errorItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
   let titleItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
   let loginItem = NSMenuItem(title: "", action: #selector(toggleLogin), keyEquivalent: "")
@@ -125,6 +260,11 @@ final class Menu: NSObject, NSApplicationDelegate {
     errorItem.isHidden = true
     menu.addItem(errorItem)
     menu.addItem(.separator())
+    padItem.target = self
+    if pad != nil {
+      menu.addItem(padItem)
+      menu.addItem(.separator())
+    }
     loginItem.target = self
     // Launch at login needs the LaunchAgent; run by hand, there is nothing to switch.
     if label != nil { menu.addItem(loginItem) }
@@ -154,6 +294,7 @@ final class Menu: NSObject, NSApplicationDelegate {
 
   func showTexts() {
     titleItem.title = text("running")
+    padItem.title = text("pad")
     loginItem.title = text("login")
     configItem.title = text("config")
     sampleItem.title = text("sample")
@@ -205,6 +346,14 @@ final class Menu: NSObject, NSApplicationDelegate {
       if let content = try? JSONDecoder().decode(Content.self, from: Data(line.dropFirst("menu ".count).utf8)) { show(content: content) }
       return
     }
+    if line.hasPrefix("pad ") {
+      pad?.toPage(String(line.dropFirst("pad ".count)))
+      return
+    }
+    if line == "open pad" {
+      pad?.open()
+      return
+    }
     let failed = line.hasPrefix("error ")
     guard failed || line == "ok" else { return }
     let why = failed ? String(line.dropFirst("error ".count)) : ""
@@ -226,6 +375,11 @@ final class Menu: NSObject, NSApplicationDelegate {
     guard let label else { return }
     run("/bin/launchctl", [loginEnabled() ? "disable" : "enable", "\(domain)/\(label)"])
     loginItem.state = loginEnabled() ? .on : .off
+  }
+
+  @objc func togglePad() {
+    guard let pad else { return }
+    if pad.isOpen { pad.close() } else { pad.open() }
   }
 
   @objc func openConfig() {
@@ -250,7 +404,10 @@ final class Menu: NSObject, NSApplicationDelegate {
 }
 
 extension Menu: NSMenuDelegate {
-  func menuWillOpen(_ menu: NSMenu) { loginItem.state = loginEnabled() ? .on : .off }
+  func menuWillOpen(_ menu: NSMenu) {
+    loginItem.state = loginEnabled() ? .on : .off
+    padItem.state = pad?.isOpen == true ? .on : .off
+  }
 }
 
 let app = NSApplication.shared

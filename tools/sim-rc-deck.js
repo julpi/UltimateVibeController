@@ -20,7 +20,11 @@ const typed = [];   // what would have been typed into the app in front
 let watcher;
 cp.spawn = (cmd, args) => {
   const p = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill() {}, exitCode: null });
-  p.stdin.on('data', d => typed.push(...String(d).split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(c => c.op !== 'fg')));
+  p.stdin.on('data', d => {
+    const cmds = String(d).split('\n').filter(Boolean).map(l => JSON.parse(l));
+    typed.push(...cmds.filter(c => c.op !== 'fg'));
+    for (const c of cmds) if (c.id) p.stdout.write(`done ${c.id} ok\n`); // as the helper says once it has run
+  });
   if (args.some(a => String(a).includes('frontmost'))) watcher = p.stdout;
   return p;
 };
