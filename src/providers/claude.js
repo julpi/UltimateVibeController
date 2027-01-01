@@ -2,8 +2,11 @@
 const fs = require('fs');
 const os = require('node:os');
 const path = require('path');
-const { LOCAL, ROAMING: APPDATA, CLAUDE_HOME, IS_MAC } = require('../platform');
+const { LOCAL, ROAMING: APPDATA, CLAUDE_HOME, CLAUDE_LOGS, IS_MAC } = require('../platform');
 const { STATE_DIR, DAY, loadConfig, readJson, projectRoot } = require('../store');
+const { projectOf } = require('../claude-project');
+
+const { createOpenChat } = require('../open-chat');
 
 const PROJECTS_DIR = path.join(CLAUDE_HOME, 'projects');
 
@@ -50,10 +53,55 @@ function stateDirs() {
 }
 
 // Claude Code appends to the session transcript all through a turn, so a fresh mtime means "working".
-function transcriptMtime(cwd, cliSessionId) {
-  if (!cwd || !cliSessionId) return 0;
-  const dir = String(cwd).replace(/[^A-Za-z0-9]/g, '-');
-  try { return fs.statSync(path.join(PROJECTS_DIR, dir, `${cliSessionId}.jsonl`)).mtimeMs; } catch { return 0; }
+// It is kept under the folder the session began in, which is not always the one it is in now.
+const mtime = file => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
+const movedCache = new Map(); // session id -> { file, at }, for transcripts not under the session's folder
+function transcript(cwd, cliSessionId) {
+  if (!cwd || !cliSessionId) return { file: '', tm: 0 };
+  const name = `${cliSessionId}.jsonl`;
+  const file = path.join(PROJECTS_DIR, String(cwd).replace(/[^A-Za-z0-9]/g, '-'), name);
+  const tm = mtime(file);
+  if (tm) return { file, tm };
+  let hit = movedCache.get(cliSessionId);
+  if (!hit || (hit.file ? !mtime(hit.file) : Date.now() - hit.at > 60e3)) {
+    let dirs = [];
+    try { dirs = fs.readdirSync(PROJECTS_DIR); } catch {}
+    hit = { file: dirs.map(d => path.join(PROJECTS_DIR, d, name)).find(mtime) || '', at: Date.now() };
+    movedCache.set(cliSessionId, hit);
+  }
+  return { file: hit.file, tm: hit.file ? mtime(hit.file) : 0 };
+}
+
+// When you interrupted the turn, or dismissed the card it waited on, if that is the last thing in
+// the transcript; else 0. None of the hooks the deck installs runs
+// then, so the last hook state would stand.
+const INTERRUPTED = '[Request interrupted by user';
+const TAIL = 256 * 1024;
+const interruptCache = new Map(); // file -> { tm, at }
+function interruptedAt({ file, tm }) {
+  if (!tm) return 0;
+  const hit = interruptCache.get(file);
+  if (hit && hit.tm === tm) return hit.at;
+  let at = 0;
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const size = fs.fstatSync(fd).size;
+    const buf = Buffer.alloc(Math.min(size, TAIL));
+    fs.readSync(fd, buf, 0, buf.length, size - buf.length);
+    const tail = buf.toString('utf8');
+    for (const l of tail.includes(INTERRUPTED) ? tail.split('\n').reverse() : []) {
+      let j;
+      try { j = JSON.parse(l); } catch { continue; } // the first line of the tail may be cut
+      if (!j || (j.type !== 'user' && j.type !== 'assistant') || j.isSidechain) continue;
+      const c = j.message && j.message.content;
+      const said = typeof c === 'string' ? c : ((Array.isArray(c) && c.find(b => b.type === 'text')) || {}).text;
+      if (j.type === 'user' && String(said || '').startsWith(INTERRUPTED)) at = Date.parse(j.timestamp) || 0;
+      break;
+    }
+  } catch {} finally { if (fd !== undefined) fs.closeSync(fd); }
+  interruptCache.set(file, { tm, at });
+  return at;
 }
 
 // Desktop session records are 50-100 KB each and there can be hundreds. Parse only changed files.
@@ -95,6 +143,8 @@ function desktopRecords(sinceMs) {
             lastFocusedAt: j.lastFocusedAt || 0,
             latestUserFrameAt: j.latestUserFrameAt || 0,
             completedTurns: j.completedTurns || 0,
+            // A thread of a Claude project that has a coordinator chat (claude-project.js reads which).
+            projectThread: !!(j.remoteControlSpawn && j.remoteControlSpawn.projectThreadChild),
             summary: j.postTurnSummary ? { status_category: j.postTurnSummary.status_category, status_detail: j.postTurnSummary.status_detail, needs_action: j.postTurnSummary.needs_action } : null,
             summaryFresh: !!(j.postTurnSummary && j.postTurnSummaryFor && j.postTurnSummaryFor === j.lastAssistantUuid),
           };
@@ -106,6 +156,9 @@ function desktopRecords(sinceMs) {
   }
   return out;
 }
+
+// The chat on screen in the app (open-chat.js).
+const openChat = createOpenChat([CLAUDE_LOGS, ...claudePackages().map(p => path.join(p, 'Roaming', 'Claude', 'logs'))]);
 
 function hookStates() {
   const byKey = new Map();
@@ -165,12 +218,17 @@ function withLive(hooks, live) {
   return out;
 }
 
+const claudeProject = (r, file) => (r.projectThread ? projectOf(r.id, file) : null);
+
 function snapshot(cfg = loadConfig()) {
   const now = Date.now();
   const since = now - Math.max(cfg.windowHours * 3600 * 1000, cfg.projectDays * DAY);
-  const records = desktopRecords(since).map(r => (now - r.lastActivityAt < cfg.windowHours * 3600 * 1000 + DAY
-    ? { ...r, tm: transcriptMtime(r.cwd, r.cliSessionId) } : r));
-  return { now, host: process.env.COMPUTERNAME || os.hostname(), provider: 'claude', records, hooks: withLive(hookStates(), liveRc()) };
+  const records = desktopRecords(since).map(r => {
+    if (now - r.lastActivityAt >= cfg.windowHours * 3600 * 1000 + DAY) return r;
+    const t = transcript(r.cwd, r.cliSessionId);
+    return { ...r, tm: t.tm, interruptedAt: interruptedAt(t), claudeProject: claudeProject(r, t.file) };
+  });
+  return { now, host: process.env.COMPUTERNAME || os.hostname(), provider: 'claude', records, hooks: withLive(hookStates(), liveRc()), openChat: openChat.read() };
 }
 
 // Where this PC keeps things, for troubleshooting a remote PC without file access. Paths and counts only.
@@ -212,8 +270,11 @@ module.exports = {
   effortsFor: () => EFFORTS,
   matchesWindow,
   snapshot,
+  openChat: () => openChat.read(),
   diagnose,
   jumpUrl: s => (s && s.hostId ? `claude://code/continue?session=${encodeURIComponent(s.hostId)}` : null),
+  // The chat of a project that has one, with its coordinator.
+  projectUrl: id => `claude://claude.ai/code/project/${encodeURIComponent(id)}`,
   // /model and /effort are plain commands in a new session, so New and Voice on a closed app can
   // apply the stored picks (see startWithPicks in main.js).
   picksOnNewSession: true,

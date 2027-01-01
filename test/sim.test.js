@@ -1,0 +1,91 @@
+// The simulator: the whole deck with a made-up pad and made-up apps (tools/sim/).
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const { startSim } = require('../tools/sim');
+
+const SESSIONS = [
+  { id: 'login', title: 'Fix the login page', project: 'web', state: 'input', model: 'claude-opus-5', effort: 'medium' },
+  { id: 'docs', title: 'Tidy the docs', project: 'docs', state: 'done' },
+];
+
+let sim;
+before(async () => { sim = await startSim({ sessions: SESSIONS, open: 'login' }); });
+after(() => sim.stop());
+
+test('the faces are read from the pad, after the driver has sent them as the pad wants them', async () => {
+  const key = sim.keyOf('Fix the login page');
+  assert.match(key, /^key[1-6]$/);
+  assert.deepEqual(sim.texts('key7'), ['NEW']);
+  const image = await sim.image('key7'); // what the pad was given: a JPEG it accepts
+  assert.deepEqual([...image.subarray(0, 3)], [0xff, 0xd8, 0xff]);
+  assert.ok(image.length <= 9000);
+  assert.deepEqual(await sim.faults(), []);
+});
+
+test('Approve answers the card in the made-up Claude app, which then goes on', async () => {
+  await sim.tap('key8');
+  await sim.until(() => sim.sent.some(c => c.op === 'keys' && c.keys.includes('{ENTER}')));
+  await sim.until(() => sim.session('login').state === 'working');
+});
+
+test('a session key opens that chat, and the keys follow', async () => {
+  await sim.tap(sim.keyOf('Tidy the docs'));
+  await sim.until(() => sim.app().open === 'docs');
+  assert.equal(sim.sent.at(-1).url, 'claude://code/continue?session=local_docs');
+});
+
+test('turning the knob sets the effort in the app', async () => {
+  await sim.open('login');
+  await sim.until(() => sim.texts('strip3').includes('medium'));
+  await sim.turn(1);
+  await sim.until(() => sim.session('login').effort === 'high');
+});
+
+test('holding a key is a long press', async () => {
+  await sim.tap('key12');
+  await sim.until(() => !sim.texts('key12').includes('ALL'));
+  await sim.hold('key12');
+  await sim.until(() => sim.texts('key12').includes('ALL'));
+});
+
+test('what happens in the app shows on the pad', async () => {
+  await sim.set('docs', { state: 'error' });
+  await sim.until(() => sim.texts('key11').includes('NEEDS YOU'));
+  await sim.set('new one', { title: 'A new task', state: 'working', project: 'web' });
+  await sim.until(() => sim.keyOf('A new task'));
+});
+
+test('the whole pad as one picture', async () => {
+  const png = await sim.picture();
+  assert.equal(png.subarray(1, 4).toString(), 'PNG');
+  assert.ok(png.length > 20000);
+});
+
+test('pulled out and plugged in again, the pad gets its faces back', async () => {
+  await sim.unplug();
+  await sim.until(() => sim.log.some(l => /pad disconnected/.test(l)));
+  assert.equal(sim.svg('key7'), '');
+  await sim.plug();
+  await sim.until(() => sim.texts('key7').includes('NEW'), 10000);
+});
+
+test('the session of a `claude rc` run is driven over its own line, not typed into the app', async () => {
+  await sim.set('remote', { rc: true, title: 'Nightly build', state: 'done' });
+  await sim.until(() => sim.keyOf('Nightly build') && sim.session('remote').connected);
+  await sim.tap(sim.keyOf('Nightly build'));
+  const typed = sim.sent.length;
+  await sim.tap('key10');
+  await sim.until(() => sim.session('remote').got.includes('push'));
+  assert.equal(sim.sent.length, typed);
+});
+
+test('it leaves nothing behind, and never uses the folder of a real deck', async t => {
+  const other = await startSim({ config: { language: 'it' } });
+  t.after(() => other.stop());
+  assert.deepEqual(other.texts('key8'), ['APPROVA']);
+  assert.ok(other.home.startsWith(fs.realpathSync(os.tmpdir())) || other.home.startsWith('/tmp/'));
+  await other.stop();
+  assert.equal(fs.existsSync(other.home), false);
+});

@@ -1,0 +1,95 @@
+// Which chat the Claude app has on screen.
+//
+// The app writes a line to its log each time that changes, whoever changed it: you in the app, a
+// link, or the pad. Nothing else on disk says it: the session records' lastFocusedAt lags and ties.
+//
+// read() gives the chat's id ("local_…" for a session of this computer, "session_…" for one that
+// runs elsewhere), null when no chat is open, or undefined when there is no telling (no log, or an
+// app version that words it differently): then the keys must not depend on it.
+const fs = require('node:fs');
+const path = require('node:path');
+
+const LINE = /LocalSessions\.setFocusedSession: sessionId=(\S+)/;
+const STARTED = /\[startup-perf\] main window created/;
+const SENT = /LocalSessions\.sendMessage: sessionId=(local_[\w-]+)/;
+
+function createOpenChat(dirs) {
+  let chat;          // the answer so far
+  let at = null;     // where reading stopped: { file, ino, pos }
+
+  function take(text) {
+    for (const l of text.split('\n')) {
+      const m = LINE.exec(l);
+      if (m) chat = m[1] === 'null' ? null : m[1];
+      else if (STARTED.test(l)) chat = null;
+      else if (chat !== undefined) {
+        // You can only write in the chat on screen, so this line and the ones above disagree.
+        const s = SENT.exec(l);
+        if (s && s[1] !== chat) chat = undefined;
+      }
+    }
+  }
+  // Takes the whole lines from pos on; returns where the next read starts.
+  function readFrom(file, pos) {
+    let fd;
+    try {
+      fd = fs.openSync(file, 'r');
+      const buf = Buffer.alloc(Math.max(0, fs.fstatSync(fd).size - pos));
+      const got = buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, pos));
+      const end = got.lastIndexOf(10) + 1;
+      take(got.toString('utf8', 0, end));
+      return pos + end;
+    } catch { return pos; } finally { if (fd !== undefined) fs.closeSync(fd); }
+  }
+  const stat = file => { try { return fs.statSync(file); } catch { return null; } };
+  const older = file => path.join(path.dirname(file), 'main1.log'); // main.log once it is full
+
+  function read() {
+    let file = null;
+    let st = null;
+    for (const d of dirs) {
+      const f = path.join(d, 'main.log');
+      const s = stat(f);
+      if (s && (!st || s.mtimeMs > st.mtimeMs)) { file = f; st = s; }
+    }
+    if (!st) return chat;
+    if (!at || at.file !== file) {
+      chat = undefined;
+      at = { file, ino: st.ino, pos: readFrom(file, 0) };
+      if (chat === undefined && stat(older(file))) { readFrom(older(file), 0); readFrom(file, 0); }
+    } else if (st.ino !== at.ino || st.size < at.pos) {
+      const o = stat(older(file));
+      if (o && o.ino === at.ino) readFrom(older(file), at.pos);
+      at = { file, ino: st.ino, pos: readFrom(file, 0) };
+    } else if (st.size > at.pos) {
+      at.pos = readFrom(file, at.pos);
+    }
+    return chat;
+  }
+  return { read };
+}
+
+// A chat the pad asked the app to open. Until the app says it is there, the old one may still be on
+// screen, and a key pressed now would act on that one.
+const ARRIVE_MS = 3000;
+const MINE_MS = 10e3;
+function createArrival({ now = Date.now } = {}) {
+  let to = null; // { id, at, there }
+  return {
+    go: id => { to = { id, at: now(), there: false }; },
+    pending(openChat) {
+      if (!to || to.there) return false;
+      if (openChat === undefined || openChat === to.id || now() - to.at > ARRIVE_MS) to.there = true;
+      return !to.there;
+    },
+    // Asked when a chat comes on screen: whether the pad opened it, rather than you in the app. True
+    // once for each go(): coming back to it later is your doing.
+    mine(id) {
+      const yes = !!to && to.id === id && now() - to.at < MINE_MS;
+      if (yes) to = null;
+      return yes;
+    },
+  };
+}
+
+module.exports = { createOpenChat, createArrival };

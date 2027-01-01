@@ -16,17 +16,24 @@
 // and what a press does cannot differ, and a hold on a subthread cannot reach the session under it.
 // Kept apart from main.js so it can be tested without a pad.
 const C = require('./controls');
+const { t } = require('./locale');
 
 const OPEN = 'assistant.open';
 const ORDER = { input: 0, error: 1, working: 2, done: 3 };
 const GESTURES = ['single', 'double', 'triple', 'long', 'left', 'right'];
+
+// The keys sessions are shown on, and the assistant's own.
+const sessionKeys = controls => C.KEYS.filter(k => {
+  const b = controls[k.id] || {};
+  return b.face === 'slot' || b.single === OPEN || /^slot\./.test(b.single || '');
+});
 
 // The keys the page takes, in a layout: `back`, the `rest` in key order, and `turn`, the one of
 // them that turns the page when one page is not enough (null when another control still does).
 // `opener`: the control that opened the page, which is Back if it is one of these keys.
 function areaOf(controls, opener = null) {
   const has = (k, test) => test(controls[k.id] || {});
-  let keys = C.KEYS.filter(k => has(k, b => b.face === 'slot' || b.single === OPEN || /^slot\./.test(b.single || '')));
+  let keys = sessionKeys(controls);
   // Too few to list anything on: the whole grid, but for the key that goes on to the next project.
   if (keys.length < 3) keys = C.KEYS.filter(k => !has(k, b => GESTURES.some(g => b[g] === 'project.next')));
   const back = (keys.find(k => k.id === opener) || keys.find(k => has(k, b => b.single === OPEN)) || keys[0]).id;
@@ -46,7 +53,7 @@ const clean = s => String(s || '').replace(/[\p{Extended_Pictographic}\p{Emoji_M
 function arrange(threads) {
   return threads
     .filter(t => t && t.id && Object.hasOwn(ORDER, t.state))
-    .map(t => ({ ...t, title: clean(t.title) || 'Untitled', since: Number(t.since) || Date.now() }))
+    .map(x => ({ ...x, title: clean(x.title) || t('session.thread'), since: Number(x.since) || Date.now() }))
     .sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.since - a.since);
 }
 
@@ -187,4 +194,4 @@ function sampleThreads(now = Date.now()) {
   ].map(([state, title, ago], i) => ({ id: `sample-${i + 1}`, state, title, since: now - ago * min, sample: true }));
 }
 
-module.exports = { createAssistantPage, offered, sampleThreads, OPEN };
+module.exports = { sessionKeys, createAssistantPage, areaOf, offered, sampleThreads, OPEN };
