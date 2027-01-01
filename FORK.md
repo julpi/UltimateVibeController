@@ -42,6 +42,22 @@ launchctl kickstart -k gui/$(id -u)/com.vibecontroller.deck   # reload the deck
 
 Worktrees live in `.claude/worktrees/` inside the main checkout (ignored by git), as in the AgileOps repos. Tear one down with `trash .claude/worktrees/<name> && git worktree prune` (Trash, never `rm`).
 
+## Review before a merge
+
+Every pull request, and every later change to it, is reviewed by someone other than its author: a person or another agent. The status `review` on its last commit says it passed.
+Today that is Codex (GPT-6.3-Astra, `low` effort): `node tools/review.js <number>` runs one round, on the Mac where the Codex plugin for Claude Code is signed in.
+Another reviewer's result is recorded with `--by <name> --at <base commit>...<commit>` and `--passed` or `--findings <file>`.
+Claude writes the changes, so no Claude session counts as a reviewer, and Claude records a person's review only when that person said so. GitHub's own approvals are not used: everything is opened from one account, and GitHub lets nobody approve their own pull request.
+
+- Critical, high and medium findings block. Low ones are listed and do not.
+- The author fixes a finding or answers it: `--replies <file>` gives Codex the answers in the next round.
+- The third round ends it. Claude fixes what is real in it, and says what was done about each finding, or why it stays: `--settled <file> --at <base commit>...<commit>`. That sets the status without another round. Anything pushed later is a new change. `--more` gives three more rounds, when Jules asks for them.
+- Taking in `main` keeps a pass as long as git merges it by itself. Anything else pushed, a conflict settled by hand too, needs a new review.
+- One based on another pull request gets `review into <branch>` instead. Once it targets `main`, run the command again for `review`.
+- A pull request from someone else's copy is not reviewed here.
+
+The rounds and findings are kept in `.git/reviews/<number>.json` of the main checkout; only the status goes on GitHub.
+
 ## Take the original's new work
 
 ```bash
