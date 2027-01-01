@@ -87,6 +87,7 @@ async function qa({ repo, number, pull, reviewed, status, work, feature = '', wo
     return done({ head, base, tree: '', conflict: true, passed: false, checks: [] });
   }
   const keep = entry => {
+    if (trial) return;
     fs.writeFileSync(`${file}.new`, `${JSON.stringify([...past, entry], null, 2)}\n`);
     fs.renameSync(`${file}.new`, file);
   };
@@ -123,7 +124,7 @@ async function qa({ repo, number, pull, reviewed, status, work, feature = '', wo
     const sound = checks.every(c => c.passed);
     const tester = parts.includes('tester') && sound ? await work.tester({ tree: copy, pad, pull: p, covered: checks.filter(c => c.kind !== 'tests').map(c => c.name), ...(full ? { diff: git('diff', base, commit) } : { feature }) }) : null;
     const entry = { head, base, tree, full, feature, words, pad, passed: sound && (tester ? tester.passed : !parts.includes('tester')), at: new Date().toISOString(), checks, tester };
-    if (!trial) keep(entry);
+    keep(entry);
     return done(entry);
   } catch (e) {
     tell('error', 'QA did not finish: run it again');

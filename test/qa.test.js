@@ -151,6 +151,9 @@ test('what only a person can try waits for them, and passes once they have', asy
   tester = { ...tester, passed: false, why: '', not_verified: [{ what: 'w', why: 'y', wrong_place: true }], waiting: [{ what: 'w' }] };
   assert.equal((await run()).passed, false);
   assert.match(told.at(-1).text, /waits for a person to try 1/);
+  // A try keeps nothing, so it still waits.
+  await run({ feature: '', tried: 'looked', trial: true });
+  assert.equal((await run()).passed, false);
   ran.length = 0;
   assert.equal((await run({ feature: '', tried: 'clicked Approve in the window' })).passed, true);
   assert.match(told.at(-1).text, /a person tried 1/);
