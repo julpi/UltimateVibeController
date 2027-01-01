@@ -112,6 +112,44 @@ test('the second request of a session needs its own moment on the keys', async (
   await Promise.all([one, two]);
 });
 
+test('a request that leaves because it was answered elsewhere gives the next one its own moment too', async () => {
+  const { dir, link, clock } = await deck();
+  const questions = [{ question: 'Which?', options: [{ label: 'This' }, { label: 'That' }] }];
+  const asked = net.connect(link.file);
+  asked.write(JSON.stringify({ type: 'permission', session: 'a', tool: 'AskUserQuestion', summary: 'Which?', questions }) + '\n');
+  await until(() => link.asksOf('a').length === 1);
+  const shell = hook(dir, 'permission', request('a'));
+  await until(() => link.asksOf('a').length === 2);
+  clock.t += SETTLE_MS;
+  asked.destroy();
+  await until(() => link.asksOf('a').length === 1);
+  assert.match(link.answer('a', 'allow'), /only just/); // the press was for Answer
+  clock.t += SETTLE_MS;
+  assert.equal(link.answer('a', 'deny'), null);
+  await shell;
+});
+
+test('a request behind the one on the keys leaves: the one shown keeps its time', async () => {
+  const { dir, link, clock } = await deck();
+  const shell = hook(dir, 'permission', request('a'));
+  await until(() => link.asksOf('a').length === 1);
+  const second = net.connect(link.file);
+  second.write(JSON.stringify({ type: 'permission', session: 'a', tool: 'Write' }) + '\n');
+  await until(() => link.asksOf('a').length === 2);
+  clock.t += SETTLE_MS;
+  second.destroy();
+  await until(() => link.asksOf('a').length === 1);
+  assert.equal(link.answer('a', 'allow'), null);
+  await shell;
+});
+
+test('two questions with the same words stay with the app: answers go by the words', async () => {
+  const q = header => ({ question: 'Which one?', header, options: [{ label: 'This' }, { label: 'That' }] });
+  const { questionsOf } = await import('../plugin/hooks/link.mjs');
+  assert.equal(questionsOf({ tool_input: { questions: [q('Left'), q('Right')] } }), null);
+  assert.equal(questionsOf({ tool_input: { questions: [q('Left'), { ...q('Right'), question: 'And which?' }] } }).length, 2);
+});
+
 test('answered on the phone: the request leaves the keys and the hook decides nothing', async () => {
   const { dir, link, state } = await deck();
   const s = session(link, 'a');

@@ -379,3 +379,26 @@ test('opened over another page, the choices are on top and none of its keys act'
   for (const c of C.PRESSABLE) for (const g of C.GESTURES.concat(C.TURNS)) assert.doesNotMatch(page.bind(c.id)[g] || '', /^under/, c.id);
   assert.equal(page.bind(at(controls, 'page.toggle')).single, 'question.page');
 });
+
+// The pad answers within 200 ms whatever Claude asks. The hook lets through up to 60,000 characters.
+test('a very long choice does not hold up the pad', () => {
+  const R = require('../src/render');
+  for (const label of [`x${' '.repeat(59000)}y`, 'word '.repeat(11800), 'x'.repeat(59000), `${' ('.repeat(29000)}`]) {
+    const r = rig();
+    r.ask({ question: 'Which?', header: '', multiSelect: false, options: [{ label, description: '' }, { label: 'That', description: '' }] });
+    const t = performance.now();
+    r.press(r.approve);
+    r.press('knob', 'right');
+    for (const c of C.PRESSABLE) { const b = r.bind(c.id); R.questionFace(b, r.page.show(b)); }
+    r.page.strip();
+    const ms = performance.now() - t;
+    assert.ok(ms < 150, `${Math.round(ms)} ms for ${JSON.stringify(label.slice(0, 6))}`);
+  }
+});
+
+test('the recommended choice is known by the end of its label, however it is spaced', () => {
+  const r = rig();
+  r.ask({ ...DB, options: [{ label: 'One(recommended) ', description: '' }, { label: 'Two  (Recommended)', description: '' }, { label: '(Recommended)', description: '' }, { label: 'Three (recommended) not', description: '' }] });
+  r.press(r.approve);
+  assert.deepEqual(r.slots.slice(1, 5).map(id => r.show(id)).map(v => [v.label, v.star]), [['One', true], ['Two', true], ['(Recommended)', true], ['Three (recommended) not', false]]);
+});
