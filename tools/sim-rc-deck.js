@@ -157,6 +157,27 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   out.effortsOnB = got.b.filter(c => c.startsWith('/effort')).length;
   out.aOnly = got.a;
   out.bLast = got.b.at(-1);
+  // A request makes way for another that looks the same: no answer until the pad has shown a change.
+  write('b', 'input', 'PermissionRequest');
+  const first = ask('same');
+  await sleep(1200);
+  const had = said.length;
+  const looked = faces[7];
+  out.same = { shown: shows('same') };
+  const putAll = Deck.prototype.setKeyImage;
+  Deck.prototype.setKeyImage = async () => false;
+  first.destroy();
+  ask('same');
+  await sleep(1200);
+  await key(8);
+  out.same.unseen = said.slice(had);
+  const seen = new Set();
+  Deck.prototype.setKeyImage = function (i, svg) { if (i === 7) seen.add(svg); return putAll.call(this, i, svg); };
+  await sleep(1500);
+  out.same.changed = seen.size > 1 && faces[7] === looked;
+  await key(8);
+  out.same.answered = said.slice(had);
+  Deck.prototype.setKeyImage = putAll;
   watcher.write(`apps ${JSON.stringify({ names: ['Claude'], bundles: ['com.anthropic.claudefordesktop'] })}\n`);
   await sleep(300);
   out.typedWhileAimed = typed.length;
@@ -198,6 +219,17 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   let m = typed.length;
   press8(); await sleep(50);
   out.onScreen = typed.length > m;
+  await sleep(400);
+  // Voice held down, let go while the deck stands still: what was said is not sent.
+  const words = typed.length;
+  const logged = () => fs.readFileSync(path.join(DECK_DIR, 'deck.log'), 'utf8');
+  const was = logged().length;
+  pad.emit('down', 'round', 0);
+  await sleep(300);
+  for (const end = Date.now() + 1500; Date.now() < end;);
+  pad.emit('up', 'round', 0);
+  await sleep(1400);
+  out.frozenVoice = { sent: typed.slice(words).some(t => t.enter || /ENTER/.test(t.keys)), log: logged().slice(was).split('\n').map(l => l.slice(27)).filter(l => /^voice/.test(l)) };
   await sleep(400);
   m = typed.length;
   log8('local_d'); press8(); await sleep(50);

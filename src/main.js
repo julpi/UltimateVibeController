@@ -408,7 +408,7 @@ const painter = createPainter({
   },
   log: m => log(m),
 });
-const flash = new Map();     // key index -> { kind: 'ok'|'alert', until }
+const flash = new Map();     // key index -> { kind: 'ok'|'alert'|'new', until }
 
 let effortPick = null;
 let effortPickAt = 0;
@@ -562,7 +562,8 @@ function askNumber() {
   return a ? askNumbers.get(a) : 0;
 }
 // What a press on a key with this binding is for: the binding, the session it lists and the request it answers.
-const purpose = b => JSON.stringify([b, (slotFor(b) || {}).key, C.GESTURES.some(g => ANSWERS.includes(b[g])) ? askNumber() : 0]);
+const askOn = b => (C.GESTURES.some(g => ANSWERS.includes(b[g])) ? askNumber() : 0);
+const purpose = b => JSON.stringify([b, (slotFor(b) || {}).key, askOn(b)]);
 
 // The session the keys act on, whose key gets the white border. Worked out once per redraw.
 let target = null;
@@ -672,7 +673,7 @@ function dimIfUnavailable(svg, action) {
 
 // A pressed key gets a brief tint so you can see the deck registered it.
 function flashOverlay(svg, kind) {
-  const c = kind === 'alert' ? R.COLORS.error : R.COLORS.done;
+  const c = { alert: R.COLORS.error, new: R.COLORS.input }[kind] || R.COLORS.done;
   return svg.replace(/<\/svg>$/, `<rect width="100%" height="100%" fill="${c}" opacity="0.28"/></svg>`);
 }
 
@@ -808,6 +809,11 @@ function draw() {
     }
     const marks = target && slot && slot.key === target.key ? target.key : null;
     if (marks) svg = R.markTarget(svg);
+    // Another request than the one the pad shows here: the key says so, even if it looks the same. Until
+    // the pad has that, a press does nothing (unseen).
+    const ask = askOn(b);
+    const before = deck && (painter.standsFor(k.index) || {}).ask;
+    if (ask && before && before !== ask && (flash.get(k.index) || {}).kind !== 'ok') flash.set(k.index, { kind: 'new', until: now + 350 });
     const f = flash.get(k.index);
     if (f) {
       if (f.until > now) svg = flashOverlay(svg, f.kind);
@@ -817,7 +823,7 @@ function draw() {
     virtual.show(k.index, svg);
     // The SVG string is the face's identity: one already there is not drawn again.
     // The border goes first, because until it has moved the keys wait (marksAnother).
-    if (deck) painter.show(k.index, svg, !!f || marks !== ((painter.standsFor(k.index) || {}).marks || null), { is: purpose(b), marks });
+    if (deck) painter.show(k.index, svg, !!f || marks !== ((painter.standsFor(k.index) || {}).marks || null), { is: purpose(b), marks, ask });
   }
   editor.refresh();
   tellHelp();
@@ -1536,7 +1542,7 @@ function wire(d, name, { knobReleases = false } = {}) {
     const late = waited(`press on ${c.id}`, since);
     if (late) showAlert(k.index);
     const moved = !!k.target && k.target !== targetNow();
-    if (talk.release(k, b, held, stale || late, moved)) { if (moved) showAlert(k.index); return; }
+    if (talk.release(k, b, held, stale || late, moved || late)) { if (moved) showAlert(k.index); return; }
     if (late) return;
     if (stale) { log(`press on ${c.id} dropped: ${cancelled ? 'cancelled' : 'the layout changed while it was held'}`); return; }
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${c.row + 1}c${c.col + 1})`;

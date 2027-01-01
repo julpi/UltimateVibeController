@@ -57,7 +57,7 @@ test('dictation starts when the button goes down', () => {
   assert.deepEqual(did, ['start']);
 });
 
-test('let go in another chat than it was pressed in: dictation stops, and nothing is sent there', () => {
+test('let go in another chat than it was pressed in, or during a freeze: dictation stops, and nothing is sent there', () => {
   for (const ms of [2000, 80]) {
     did = [];
     down();
