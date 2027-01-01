@@ -9,8 +9,8 @@ const { execFileSync } = require('node:child_process');
 const { qa, choose } = require('../tools/qa');
 const { judge, desk, errand, flashes } = require('../tools/qa/tester');
 const { answer } = require('../tools/qa/model');
-const { CHECKS } = require('../tools/qa/checks');
-const { KINDS, hands } = require('../tools/qa/run');
+const { CHECKS, SESSIONS } = require('../tools/qa/checks');
+const { KINDS, hands, faultsOf, runChecks } = require('../tools/qa/run');
 
 let dir;
 let repo;
@@ -297,6 +297,33 @@ test('flashes on every screen are told apart: done, refused, and a key that turn
   assert.deepEqual(seen(), ['key8 flashed another colour: it now shows another request']);
 });
 
+test('what the deck does wrong while the tester uses it counts, also before a restart', async () => {
+  const at = desk({ tree: path.join(__dirname, '..'), folder: dir });
+  await at.open();
+  try {
+    assert.deepEqual(await at.faults(), []);
+    await at.run(['config', '{"dimUnavailable": true}']);
+    at.sim().log.push('uncaught: TypeError: x');
+    await at.run(['restart']);
+    assert.deepEqual(await at.faults(), ['uncaught: TypeError: x']);
+  } finally { await at.close(); }
+  const report = { summary: '', tried: [{ what: 'a', saw: 'b', ok: true }], findings: [], not_verified: [] };
+  const bad = judge(report, 20, 5, ['the real pad was lost: gone']);
+  assert.deepEqual([bad.passed, bad.why, bad.faults.length], [false, '1 fault of the deck', 1]);
+});
+
+test('a deck that is stuck is a fault, and holds nothing up', async () => {
+  assert.deepEqual(await faultsOf({ log: [], faults: () => new Promise(() => {}) }, 50), ['the deck does not answer any more']);
+  assert.deepEqual(await faultsOf({ log: ['uncaught: x'], faults: async () => { throw new Error('the deck ended (1)'); } }), ['the deck ended (1)', 'uncaught: x']);
+});
+
+test('a check says its slowest reaction, above all when it was too slow', async () => {
+  const run = answerMs => runChecks({ tree: path.join(__dirname, '..'), kinds: ['mock'], sessions: SESSIONS, answerMs, checks: [{ name: 'x', kinds: ['mock'], open: 'login', async run({ press }) { await press('Tidy the docs'); await press('Add the export'); } }] });
+  const [[good], [bad]] = await Promise.all([run(5000), run(0)]);
+  assert.ok(good.passed && good.slowest > 30, JSON.stringify(good));
+  assert.ok(!bad.passed && bad.slowest > 30, JSON.stringify(bad));
+});
+
 // A deck that answers when it is told to: what `hands` measures of it.
 function slowDeck({ down = 0, up = 0, redraw = false, other = () => {} } = {}) {
   const faces = { key8: '<svg><text >APPROVE</text></svg>' };
@@ -321,6 +348,9 @@ const reactions = async (options, act) => { const slow = []; await act(hands(slo
 test('how long a control takes: from the touch to what answers that control, whatever else happens', async () => {
   const key = h => h.press('APPROVE');
   assert.deepEqual(await reactions({}, key), []);
+  const times = [];
+  await hands(slowDeck({ up: 60 }), [], 150, times).press('APPROVE');
+  assert.ok(times.length === 1 && times[0] >= 80 && times[0] < 150, String(times));
   const late = /reacted after (1[5-9]|2)\d\d? ms/;
   const stops = { does: ({ sent }) => sent.some(c => c.keys === '{ESC}') };
   const other = (sim, faces) => { sim.sent.push({ op: 'open' }); sim.log.push('gesture single on key1'); faces.strip1 = '<svg><text >xhigh</text></svg>'; };
