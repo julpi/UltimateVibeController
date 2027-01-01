@@ -346,7 +346,9 @@ function questionHere() {
 }
 // The answer to that question: null once sent, or why it was not.
 function answerQuestion(ask, behavior, answers) {
-  const why = link.asksOf(ask.session)[0] === ask ? link.answer(ask.session, behavior, Math.max(aim.since(), questionSince), answers) : 'the question is gone';
+  const why = link.asksOf(ask.session)[0] !== ask ? 'the question is gone'
+    : ask.chat !== null && !getProvider('claude').openChatCertain() ? 'the app\'s log does not say for sure which chat is open'
+    : link.answer(ask.session, behavior, Math.max(aim.since(), questionSince), answers);
   log(`link: question ${behavior === 'allow' ? 'answered' : 'skipped'} on ${ask.chat || `rc_${ask.session}`}${why ? `: not sent, ${why}` : ''}`);
   return why;
 }

@@ -313,6 +313,24 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   out.app.noLogFace = !has(8, '>SEND<') && !has(8, '>Answer<');
   fs.renameSync(`${logs}.away`, logs);
   await sleep(1800);
+  // The log is written anew with another chat named in its middle, which the quick look does not see: Send
+  // goes nowhere, and the keys leave the question.
+  const other = '2026-12-31 22:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=local_c\n';
+  const end = `2026-12-31 22:00:00 [info] ${'the same '.repeat(40)}\n`;
+  const upTo = fs.readFileSync(logs, 'utf8');
+  fs.appendFileSync(logs, `${'x'.repeat(other.length - 1)}\n${end}`);
+  await sleep(700);
+  await key(8); // the choice made before is still ticked
+  await wait();
+  out.app.beforeRewrite = has(8, '>SEND 1<');
+  fs.writeFileSync(logs, upTo + other + end);
+  await key(8);
+  await wait();
+  out.app.rewritten = again2.length - given;
+  await sleep(600);
+  out.app.rewrittenFace = !has(8, '>SEND 1<') && !has(8, '>Answer<');
+  log8('local_d');
+  await sleep(1800);
   // Answered in the app just before the press: what was Answer is Approve now, and must not type that.
   chatState('d', 'input');
   await sleep(1200);

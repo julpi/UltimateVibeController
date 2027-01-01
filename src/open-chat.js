@@ -6,7 +6,8 @@
 // read() gives the chat's id ("local_…" for a session of this computer, "session_…" for one that
 // runs elsewhere), null when no chat is open, or undefined when there is no telling (no log, or an
 // app version that words it differently): then the keys must not depend on it. When the log goes away
-// later, read() keeps its last answer, and sure() says that it can be out of date.
+// later, read() keeps its last answer, and sure() says that it can be out of date. certain() reads it all
+// again: some 20 ms for a full log.
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -89,7 +90,18 @@ function createOpenChat(dirs) {
     }
     return chat;
   }
-  return { read, sure: () => ok && !gap };
+  const sure = () => ok && !gap;
+  // For an answer about to go out: whether the whole log, read anew, says the same. What read() skips it
+  // takes for unchanged. If not, there is no telling until the next read(), which starts over.
+  function certain() {
+    if (!sure()) return false;
+    const fresh = createOpenChat(dirs);
+    if (fresh.read() === chat && fresh.sure()) return true;
+    at = null;
+    gap = true;
+    return false;
+  }
+  return { read, sure, certain };
 }
 
 // A chat the pad asked the app to open. Until the app says it is there, the old one may still be on
