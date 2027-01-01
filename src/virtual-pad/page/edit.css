@@ -53,6 +53,7 @@
 #side .off { margin-top: calc(14 * var(--u)); color: #ff8f8f; }
 #side .said { min-height: 1.3em; color: #ffb4b4; }
 #side .said.fine { color: #9be6b4; }
+#side > [inert] { opacity: .5; }
 #side .foot { display: flex; justify-content: flex-end; gap: calc(12 * var(--u)); }
 #ghost { position: fixed; z-index: 9; pointer-events: none; width: calc(100 * var(--u)); height: calc(100 * var(--u)); margin: calc(-24 * var(--u)) 0 0 calc(-24 * var(--u)); transform: rotate(-4deg); }
 #ghost img { display: block; width: 100%; height: 100%; border-radius: calc(16 * var(--u)); box-shadow: 0 0 0 calc(3 * var(--u)) #7ab7ff, 0 calc(10 * var(--u)) calc(26 * var(--u)) #000b; }

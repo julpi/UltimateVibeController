@@ -70,11 +70,12 @@ function createEditor({ file, send, faces, saved, pad = () => undefined, pads = 
     others: pads().filter(p => p.id !== s.pad).map(({ id, name }) => ({ id, name })),
     undo: Pads.canUndo(s.work, s.pad),
   });
-  // said: a mistake, or { fine } for good news.
+  // said: a mistake, or { fine } for good news. `busy`: a file is being loaded, and only Cancel works.
   function tell(said) {
     refresh();
+    if (s.loading) said = t('file.loading', { file: s.loading });
     send({
-      op: 'edit', on: true, ...(said?.fine ? { said: said.fine, fine: true } : said ? { said } : {}),
+      op: 'edit', on: true, ...(s.loading ? { busy: true } : {}), ...(said?.fine ? { said: said.fine, fine: true } : said ? { said } : {}),
       dirty: Object.keys(P.changes(s.base, worked())).length > 0,
       pad: padShown(), profiles: P.list(seen()), note: note(),
       controls: Object.fromEntries(C.ALL.map(({ id }) => [id, { name: nameOf(id), covered: s.draft.controls[id].covered || null }])),
@@ -162,11 +163,13 @@ function createEditor({ file, send, faces, saved, pad = () => undefined, pads = 
       return { fine: t(plain ? 'file.plain' : 'file.loaded', { file: name }) };
     }, why => t('file.notLoaded', { file: name, why })],
   };
-  // One at a time: what is asked until it is done waits in `later`, so the order stays yours.
+  // One at a time. What is asked while one is written waits in `later`, so the order stays yours. While one
+  // is loaded it is dropped: a Save from before would keep buttons that nobody has seen yet.
   async function withFile(m) {
     const mine = s;
-    mine.later = [];
-    const [what, args, then, otherwise] = FILE[m.do](String(m.path), path.basename(String(m.path)));
+    const name = path.basename(String(m.path));
+    const [what, args, then, otherwise] = FILE[m.do](String(m.path), name);
+    if (m.do === 'loadFile') { mine.loading = name; tell(); } else mine.later = [];
     files = files.then(() => Files.later(what, ...args)).then(value => ({ value }), error => ({ error }));
     const { value, error } = await files;
     if (error) log(`edit: ${m.do}: ${error.message}`);
@@ -174,8 +177,9 @@ function createEditor({ file, send, faces, saved, pad = () => undefined, pads = 
       for (const name of value?.added || []) fs.rmSync(path.join(dir, name), { force: true });
       return;
     }
-    const { later } = mine;
-    mine.later = null;
+    const { later = [] } = mine;
+    mine.later = undefined;
+    mine.loading = undefined;
     tell(error ? otherwise(error.message) : then(value));
     later.forEach(receive);
   }
@@ -208,6 +212,7 @@ function createEditor({ file, send, faces, saved, pad = () => undefined, pads = 
     if (m.do === 'start') { start(); return; }
     if (!s) return;
     if (m.do === 'cancel') { log('edit: cancelled'); stop(); return; }
+    if (s.loading) { tell(); return; }
     if (s.later) { s.later.push(m); return; }
     if (m.do === 'save') { save(); return; }
     if (Object.hasOwn(FILE, String(m.do))) withFile(m).catch(e => log(`edit: ${e.message}`));

@@ -22,10 +22,14 @@ function setup(t, config = {}, more = {}) {
   const wait = async m => {
     const before = told.length;
     say(m);
-    while (!told.slice(before).some(x => 'on' in x)) await new Promise(done => setTimeout(done, 5));
-    return told.slice(before).find(x => 'on' in x);
+    return until(x => !x.busy, before);
   };
-  return { editor, say, wait, told, write, dir, read: () => JSON.parse(fs.readFileSync(file, 'utf8')), ended: () => ended };
+  const until = async (is, from = told.length) => {
+    const found = () => told.slice(from).find(x => 'on' in x && is(x));
+    while (!found()) await new Promise(done => setTimeout(done, 5));
+    return found();
+  };
+  return { editor, say, wait, until, told, write, dir, read: () => JSON.parse(fs.readFileSync(file, 'utf8')), ended: () => ended };
 }
 const face = (s, id) => s.controls[id].name;
 
@@ -253,27 +257,59 @@ test('pictures of a loaded file go again when it is not kept', async t => {
   assert.equal(files(), 1);
 });
 
-test('what is asked while a file is read waits for it; Cancel does not', async t => {
-  const { say, wait, read, dir, told } = setup(t);
+test('while a file is loaded only Cancel works: Save never keeps what the window has not shown', async t => {
+  const { say, wait, until, read, dir, editor, told } = setup(t);
   const out = path.join(dir, 'mine.json');
   say({ do: 'start' });
   say({ do: 'move', from: 'key10', to: 'key8' });
   await wait({ do: 'saveFile', path: out });
   say({ do: 'cancel' });
   say({ do: 'start' });
-  say({ do: 'loadFile', path: out });
-  const ended = told.length;
-  say({ do: 'save' });
-  while (!told.slice(ended).some(m => m.on === false)) await new Promise(done => setTimeout(done, 5));
-  assert.equal(read().layout.controls.key8.single, 'ship', 'Save saved the file that was asked for');
-  // Undone, and loaded again, but cancelled before it is there.
+  say({ do: 'set', id: 'key9', field: 'label', value: 'Mine' }); // something to save
+  const s = say({ do: 'loadFile', path: out });
+  assert.deepEqual([s.busy, s.fine, s.said], [true, undefined, 'Loading mine.json…']);
+  for (const m of [{ do: 'save' }, { do: 'move', from: 'key7', to: 'key9' }, { do: 'undoCopy' }, { do: 'loadFile', path: out }]) assert.equal(say(m).busy, true, m.do);
+  editor.retell();
+  assert.equal(told.at(-1).busy, true);
+  const loaded = await until(m => !m.busy);
+  assert.deepEqual([loaded.on, loaded.fine, loaded.dirty, face(loaded, 'key8'), face(loaded, 'key7')], [true, true, true, 'Ship', 'New']);
+  assert.deepEqual(read(), {}, 'nothing is saved by a Save from before');
+  assert.equal(say({ do: 'save' }).on, false);
+  assert.equal(read().layout.controls.key8.single, 'ship');
+  // Loaded again, but cancelled before it is there.
   say({ do: 'start' });
   say({ do: 'undoCopy' });
   say({ do: 'loadFile', path: out });
   assert.deepEqual(say({ do: 'cancel' }), { op: 'edit', on: false });
+  assert.equal(say({ do: 'start' }).busy, undefined);
+  const after = await wait({ do: 'saveFile', path: out });
+  assert.equal(after.dirty, false, 'the cancelled one came into nothing');
+});
+
+test('a file that cannot be loaded leaves the draft, and Save works again', async t => {
+  const { say, wait, read, dir } = setup(t);
   say({ do: 'start' });
-  const s = await wait({ do: 'saveFile', path: out });
-  assert.equal(s.dirty, false, 'the cancelled one came into nothing');
+  say({ do: 'move', from: 'key10', to: 'key8' });
+  const s = await wait({ do: 'loadFile', path: path.join(dir, 'none.json') });
+  assert.deepEqual([s.busy, s.dirty, face(s, 'key8')], [undefined, true, 'Ship']);
+  assert.match(s.said, /was not loaded/);
+  say({ do: 'save' });
+  assert.equal(read().layout.controls.key8.single, 'ship');
+});
+
+test('what is asked while a file is written waits for it, but a Save after a load that waited does not count', async t => {
+  const { say, until, read, dir, told } = setup(t);
+  const out = path.join(dir, 'mine.json');
+  say({ do: 'start' });
+  say({ do: 'move', from: 'key10', to: 'key8' });
+  say({ do: 'saveFile', path: out });
+  say({ do: 'loadFile', path: out });
+  say({ do: 'save' });
+  await until(m => m.busy);
+  const s = await until(m => !m.busy && /is loaded/.test(m.said));
+  assert.equal(s.on, true);
+  assert.ok(!told.some(m => m.on === false));
+  assert.deepEqual(read(), {});
 });
 
 test('a big file holds up nothing else', async t => {

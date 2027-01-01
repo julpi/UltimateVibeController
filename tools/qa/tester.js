@@ -153,7 +153,7 @@ function desk({ tree, folder, realModel, pad, most = Infinity, start = startClau
     edit = null;
     help = null;
     sim.onWindow = m => {
-      if (m.op === 'edit' && 'on' in m) { edit = m; answers++; }
+      if (m.op === 'edit' && 'on' in m && !m.busy) { edit = m; answers++; }
       if (m.op === 'help') help = m.rows;
       if (m.op !== 'giveBack') return;
       note('the deck asked for the keyboard and the window gave it back');

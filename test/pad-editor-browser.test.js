@@ -171,8 +171,21 @@ test('to a file and back', { skip }, async () => {
   await view.click('#cancel');
   await edit();
   assert.ok((await name('key12')).endsWith(was));
+  // While it is loaded only Cancel can be used.
+  await view.evaluate(() => {
+    window.looks = [];
+    const look = () => window.looks.push({
+      said: document.querySelector('.said')?.textContent, save: !document.getElementById('save')?.disabled, cancel: !document.getElementById('cancel')?.disabled,
+      open: [document.getElementById('sheet'), ...document.querySelectorAll('#side > :not(.foot, .said)')].filter(e => !e.inert).length,
+    });
+    window.looking = new MutationObserver(look);
+    window.looking.observe(document.getElementById('side'), { childList: true });
+  });
   await view.selectOption('.config', { label: 'Load from a file…' });
   await until('key12', other);
+  const looks = await view.evaluate(() => { window.looking.disconnect(); return window.looks; });
+  assert.deepEqual(looks.filter(l => /^Loading/.test(l.said)), [{ said: 'Loading pad.json…', save: false, cancel: true, open: 0 }]);
+  assert.ok(looks.at(-1).open > 3);
   assert.ok(await view.isEnabled('#save'));
   await view.click('#cancel');
   await view.locator('#side').waitFor({ state: 'hidden' });

@@ -34,7 +34,7 @@ function createEdit({ root, post, add, place, app }) {
 
   // ---------- dragging ----------
   function lift(e, what, el) {
-    if (e.button !== 0 || !s) return;
+    if (e.button !== 0 || !s || s.busy) return;
     e.preventDefault();
     if (what.item && what.item.used) return;
     el.setPointerCapture(e.pointerId);
@@ -229,6 +229,8 @@ function createEdit({ root, post, add, place, app }) {
     if (!fixed) button(body, words.edit.remove, () => ask({ do: 'remove', id }), 'off');
   }
   function draw() {
+    // While a file is loaded there is nothing to write in, nor to press but Cancel.
+    if (s.busy && typing) document.activeElement.blur();
     // Not under someone writing in a field: its end draws, here or through the deck's answer.
     if (typing) return;
     const was = side.querySelector('.body');
@@ -243,14 +245,15 @@ function createEdit({ root, post, add, place, app }) {
     body.dataset.of = String(s.selected && s.selected.id);
     if (s.selected) drawOptions(body); else drawPalette(body);
     body.scrollTop = scrolled;
-    const said = add(side, 'div', `said${s.fine ? ' fine' : ''}`);
+    const said = add(side, 'div', `said${s.fine || s.busy ? ' fine' : ''}`);
     said.setAttribute('role', 'status');
     said.textContent = s.said || '';
     const foot = add(side, 'div', 'foot');
     button(foot, words.edit.cancel, () => ask({ do: 'cancel' })).id = 'cancel';
     const save = button(foot, words.edit.save, () => ask({ do: 'save' }), 'main');
     save.id = 'save';
-    save.disabled = !s.dirty;
+    save.disabled = !s.dirty || !!s.busy;
+    for (const e of [sheet, ...side.children]) e.inert = !!s.busy && e !== said && e !== foot;
     if (label) { const again = [...side.querySelectorAll('select')].find(x => x.getAttribute('aria-label') === label); if (again) again.focus(); }
     for (const [id, e] of Object.entries(spots)) {
       e.classList.toggle('picked', !!s.selected && real(id) === s.selected.id);
@@ -291,7 +294,7 @@ function createEdit({ root, post, add, place, app }) {
   return {
     on: () => !!s,
     receive,
-    chosen: m => { if (s) ask({ do: 'set', id: m.control, field: m.field, value: m.path }); },
+    chosen: m => { if (s && !s.busy) ask({ do: 'set', id: m.control, field: m.field, value: m.path }); },
     texts: t => { words = t; for (const [id, e] of Object.entries(spots)) e.setAttribute('aria-label', words.controls[id] || id); },
   };
 }

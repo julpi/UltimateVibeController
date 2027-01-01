@@ -49,6 +49,7 @@
   "pad.edit": "Modifica",
   "file.saved": "Salvato in {file}.",
   "file.without": "Salvato in {file}, senza le immagini che non si leggono: {names}",
+  "file.loading": "Carico {file}…",
   "file.loaded": "{file} è caricato. Salva per tenerlo.",
   "file.plain": "{file} è caricato. I pulsanti approvano solo con un tocco, e in quel caso mostrano il loro aspetto normale. Salva per tenerlo.",
   "file.notLoaded": "{file} non è stato caricato: {why}",
