@@ -160,6 +160,7 @@ const focusLines = target => {
 const systemEvents = body => ['tell application "System Events"', ...body, 'end tell'];
 
 const OPEN_SETTLE_MS = 400; // before the app is brought forward with what it opened
+let opened = null; // { target, until }: the last one that opened, until it has settled
 
 // `newerOpen()`: whether the next command waiting opens something else.
 async function handle(cmd, { newerOpen = () => false } = {}) {
@@ -168,14 +169,16 @@ async function handle(cmd, { newerOpen = () => false } = {}) {
   }
   switch (cmd.op) {
     case 'open': {
-      const failed = await new Promise(r => execFile('open', [cmd.url], { timeout: 15000 }, err => r(!!err)));
-      if (failed) return `err could not open ${cmd.url}`;
-      // Pressing one session key after another: the next open settles for this one too.
-      for (const until = Date.now() + OPEN_SETTLE_MS; Date.now() < until;) {
-        if (newerOpen()) return 'ok open';
+      const failed = await new Promise(r => execFile('open', [String(cmd.url)], { timeout: 15000 }, err => r(!!err)));
+      if (!failed) opened = { target: cmd.target, until: Date.now() + OPEN_SETTLE_MS };
+      // When this one did not open, the one before it may still be on its way.
+      while (opened && Date.now() < opened.until) {
+        // Pressing one session key after another: the next open settles for this one too.
+        if (newerOpen()) break;
         await new Promise(r => setTimeout(r, 20));
       }
-      await osascript(focusLines(cmd.target));
+      if (opened && !newerOpen()) { await osascript(focusLines(opened.target)); opened = null; }
+      if (failed) return `err could not open ${cmd.url}`;
       return 'ok open';
     }
     case 'focus': {

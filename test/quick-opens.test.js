@@ -13,7 +13,7 @@ async function run(lines, gap = 0) {
   const did = path.join(dir, 'did');
   fs.writeFileSync(did, '');
   for (const name of ['open', 'osascript']) {
-    fs.writeFileSync(path.join(dir, name), `#!/bin/sh\necho "${name} $*" | tr '\\n' ' ' >> '${did}'\necho >> '${did}'\necho true\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, name), `#!/bin/sh\necho "${name} $*" | tr '\\n' ' ' >> '${did}'\necho >> '${did}'\necho true\ncase "$*" in *broken*) exit 1;; esac\n`, { mode: 0o755 });
   }
   const p = spawn(process.execPath, [HELPER], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
   const done = [];
@@ -43,4 +43,12 @@ test('keys after an open still wait until the app is in front', { skip }, async 
   assert.ok(done[0].at >= 400, `the open settled after ${done[0].at} ms`);
   assert.match(log[0], /^open/);
   assert.ok(log.findIndex(l => /activate/.test(l)) < log.findIndex(l => /key code/.test(l) && !/^open/.test(l)));
+});
+
+test('when the newer open fails, keys still wait for the one before it', { skip }, async () => {
+  const { done, log } = await run([chat('a'), chat('broken'), chat('broken'), { op: 'keys', keys: '{ENTER}', target: 'claude', id: 'k' }]);
+  assert.deepEqual(done.map(d => d.id), ['a', 'broken', 'broken', 'k']);
+  const keys = log.findIndex(l => /key code/.test(l));
+  assert.ok(done[2].at - done[0].at >= 380, `the keys went out ${done[2].at - done[0].at} ms after a was asked for`);
+  assert.equal(log.slice(0, keys).filter(l => /activate/.test(l)).length, 1, 'the app came forward with a first');
 });
