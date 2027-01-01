@@ -147,6 +147,12 @@ async function appCard() {
   await sleep(1800);
   out.still = cards.at(-1) === 'read' && has(3, 'FROM NOW ON');
   await key(2);
+  // Reject on the page turns down the card that was read, without a shortcut.
+  cardMs = 0;
+  await sleep(1000);
+  await timed(8, 720, () => has(3, 'FROM NOW ON'));
+  await sleep(600);
+  await key(9);
   out.sent = cards;
   out.typed = typed.length - before;
   return out;

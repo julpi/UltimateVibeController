@@ -143,30 +143,39 @@ function read(ax) {
   return { label: card.label, summary: card.label.replace(GROUP, ''), note: canNote, choices: LASTING.filter(id => found[id]).map(id => found[id]) };
 }
 
-// Why nothing may be pressed now, or null. `label`: the card that was read.
-function stop(ax, label) {
-  if (ax.late()) return 'err it waited too long';
-  if (ax.moved()) return 'err the chat or the request changed';
+// The card that was read (`label`), as it is now: { card }, or { no } when nothing may be pressed on it.
+// What is pressed is looked up on this very card, never on one that another look found.
+function theCard(ax, label) {
+  if (ax.late()) return { no: 'err it waited too long' };
+  if (ax.moved()) return { no: 'err the chat or the request changed' };
   const card = cardIn(ax);
-  if (!card) return 'err no card on screen';
-  return card.label === label ? null : 'err another request is open now';
+  if (!card) return { no: 'err no card on screen' };
+  return card.label === label ? { card } : { no: 'err another request is open now' };
 }
 
 // Presses one choice, once, on the card that was read (`label`), and only the very option that was read
-// (`name`; Allow once needs none). "ok <choice>" or "err <reason>".
+// (`name`; Allow once and Deny need none). "ok <choice>" or "err <reason>".
 function pick(ax, { label, choice, name }) {
-  const words = Object.keys(CHOICES).includes(choice) && CHOICES[choice];
+  const words = choice === 'deny' ? DENY : Object.keys(CHOICES).includes(choice) && CHOICES[choice];
+  const plain = ['once', 'deny'].includes(choice);
   if (!words) return `err unknown choice ${choice}`;
-  if (!label || (choice !== 'once' && !name)) return 'err the card was not read';
-  let no = stop(ax, label);
-  if (no) return no;
-  const not = noMenu(ax);
-  if (not) return `err ${not}`;
-  const card = cardIn(ax);
-  const the = el => (el && (choice === 'once' || ax.names(el).includes(name)) ? el : null);
-  const press = (el, still = () => true) => { no = el && (stop(ax, label) || (still() ? null : 'err its menu closed')); return !!el && !no && ax.press(el); };
-  const direct = the(button(ax, card.el, words));
-  const pressed = direct ? press(direct) : withMenu(ax, card, menu => press(the(menuItem(ax, menu, words)), () => expanded(ax, label)));
+  if (!label || (!plain && !name)) return 'err the card was not read';
+  const { no: not, card } = theCard(ax, label);
+  if (not) return not;
+  const menu = choice !== 'deny' && noMenu(ax);
+  if (menu) return `err ${menu}`;
+  const the = el => (el && (plain || ax.names(el).includes(name)) ? el : null);
+  const onCard = c => the(button(ax, c.el, words));
+  let no = null;
+  // Everything is checked again right before the press. look(card): what to press.
+  const press = look => {
+    const now = theCard(ax, label);
+    no = now.no || null;
+    const el = now.card && look(now.card);
+    return !!el && ax.press(el);
+  };
+  const pressed = onCard(card) ? press(onCard)
+    : choice !== 'deny' && withMenu(ax, card, open => press(() => { const el = the(menuItem(ax, open, words)); return expanded(ax, label) ? el : null; }));
   if (no) return no;
   if (!pressed) return `err the card does not offer ${choice}`;
   // The app ignores some presses, such as one just after the card came up. Never pressed twice: by

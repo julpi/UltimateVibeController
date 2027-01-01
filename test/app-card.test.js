@@ -253,3 +253,31 @@ test('a part of the window that could not be read may hold another menu, so no m
   a.ax.role = e => (e.names[0] === 'Chat' && n++ === 0 ? null : role(e));
   assert.equal(pick(a.ax, { label: LABEL, choice: 'auto', name: EN.auto }), 'ok auto');
 });
+
+test('two cards in the window, and a read that fails once at any moment: only the card that was read is pressed', () => {
+  for (const choice of ['once', 'deny']) {
+    for (let fail = 0; fail < 60; fail++) {
+      const pressed = [];
+      const card = (id, label) => ({ role: 'AXGroup', names: [label], id, children: ['Deny', 'Allow once'].map(n => ({ role: 'AXButton', names: [n], press: () => pressed.push(`${id} ${n}`) })) });
+      const root = { role: 'AXWindow', names: [], children: [card('B', 'Permission request: Run ls'), card('A', LABEL)] };
+      let n = 0;
+      const ax = { ...app().ax, root: () => root, press(e) { e.press(); return true; }, role: e => (e.id === 'A' && n++ === fail ? null : e.role) };
+      pick(ax, { label: LABEL, choice });
+      assert.ok(pressed.every(p => p.startsWith('A ')), `${choice}, read ${fail}: ${pressed}`);
+    }
+  }
+});
+
+test('Deny is pressed on the card that was read, and on no other', () => {
+  const a = app();
+  assert.equal(pick(a.ax, { label: LABEL, choice: 'deny' }), 'ok deny');
+  assert.deepEqual(a.pressed, ['deny']);
+  for (const why of ['moved', 'late']) {
+    const b = app();
+    b[why] = true;
+    assert.match(pick(b.ax, { label: LABEL, choice: 'deny' }), /^err/);
+    assert.deepEqual(b.pressed, []);
+  }
+  const c = app();
+  assert.match(pick(c.ax, { label: 'Permission request: Run ls', choice: 'deny' }), /^err/);
+});

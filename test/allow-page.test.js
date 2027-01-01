@@ -258,15 +258,15 @@ const inApp = r => {
   return a;
 };
 
-test('a card of the app: the page opens at once, and nothing allows before the card was read and shown', () => {
+test('a card of the app: the page opens at once, and nothing answers before the card was read and shown', () => {
   const r = rig();
   const a = inApp(r);
   r.press(r.approve, 'long');
   assert.deepEqual([r.opened, r.faces().slice(0, 3)], [[a], ['card', 'choice', 'blank']]);
   assert.match(r.show(r.slots[0]).lines.join(' '), /Reading the card/);
-  assert.deepEqual([r.show(r.key('once')).off, r.show(r.approve).off], [true, true]);
-  for (const id of [r.key('once'), r.approve]) r.press(id);
-  assert.deepEqual([r.sent, r.alerts], [[], 2], 'it is not known yet what that would allow');
+  assert.deepEqual([r.show(r.key('once')).off, r.show(r.approve).off, r.show(r.reject).off], [true, true, true]);
+  for (const id of [r.key('once'), r.approve, r.reject]) r.press(id);
+  assert.deepEqual([r.sent, r.alerts], [[], 3], 'it is not known yet what that would answer');
   r.page.fill(a, { label: 'x', summary: 'Run rm made.txt', choices: [{ id: 'always', scope: 'lasting' }, AUTO], note: true });
   assert.deepEqual(r.faces().slice(0, 4), ['card', 'choice', 'choice', 'choice']);
   assert.equal(r.show(r.key('once')).off, undefined);

@@ -271,7 +271,7 @@ function allowFace(b, v) {
   const amber = COLORS.input;
   switch (b.face) {
     case 'allow.once': return tapBadge(commandFace('approve', t('key.approve'), { inactive: !!(v && v.off) }), 'once');
-    case 'allow.reject': return commandFace('reject', t('key.reject'));
+    case 'allow.reject': return commandFace('reject', t('key.reject'), { inactive: !!(v && v.off) });
     case 'allow.card': return questionFace({ face: 'question.card' }, v);
     case 'allow.choice': {
       const color = v.id === 'once' ? KEY_BORDERS.approve : amber;

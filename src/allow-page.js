@@ -43,7 +43,7 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
   let window = null; // the open window for the note
   let seq = 0;
 
-  // A card of the app allows nothing before it was read: until then there is no telling what it asks.
+  // A card of the app gets no answer from here before it was read: until then there is no telling what it asks.
   const unread = () => !!ask.app && !ask.label;
   const choices = () => [ONCE, ...ask.choices.filter(known)];
 
@@ -132,7 +132,7 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
     const yes = () => { d.ok(k.index); return true; }; // which draws what changed, and only that
     if (!ask || k.on !== st.id || (action !== 'allow.note' && open === (action === 'allow.open'))) return no('the keys changed under this press');
     const send = (behavior, more) => {
-      if (behavior === 'allow' && unread()) return no('the card was not read');
+      if (unread()) return no('the card was not read');
       if (now() - st.at < SETTLE_MS) return no('the choices only just came up');
       const why = d.answerRequest(ask, behavior, more, k.index);
       if (why) return no(why);
@@ -197,7 +197,7 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
         const c = choices().find(x => x.id === b.option);
         return { id: c.id, label: NAMES[c.id](), chip: CHIPS[c.scope](), detail: clean(c.detail), reading: readAt().option === c.id, ...(unread() ? { off: true } : {}) };
       }
-      case 'allow.once': return unread() ? { off: true } : null;
+      case 'allow.once': case 'allow.reject': return unread() ? { off: true } : null;
       default: return null;
     }
   }

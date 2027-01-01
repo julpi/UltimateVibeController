@@ -276,6 +276,30 @@ const CHECKS = [
     },
   },
   {
+    name: 'Approve held on a card of the app: Reject there turns that card down, and nothing once you change chat', kinds: ['mock'],
+    async run({ sim, press, until }) {
+      const page = async () => {
+        await rest(READ_MS);
+        await sim.hold('key8');
+        await until(() => sim.keyOf('FROM NOW ON'), 'what the card offers');
+        await rest(600);
+      };
+      await page();
+      await press('REJECT');
+      await until(() => sim.session('login').state === 'done', 'the card is turned down');
+      for (const id of ['login', 'export']) await sim.set(id, { state: 'input' });
+      await page();
+      const reject = sim.keyOf('REJECT');
+      await sim.down(reject); // the finger is on the key when the chat changes
+      await sim.open('export');
+      await rest(300);
+      await sim.up(reject);
+      await rest(2000);
+      must(sim.session('login').state === 'input', 'the chat you left was answered');
+      must(sim.session('export').state === 'input', 'a press for the chat before answered this one');
+    },
+  },
+  {
     name: 'Reject held on a card of the app opens its note, and denies nothing yet', kinds: ['mock'],
     async run({ sim, until }) {
       await rest(READ_MS);

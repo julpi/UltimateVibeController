@@ -417,12 +417,11 @@ function readCard(ask) {
 function cardNote(ask, k) {
   cardCommand(ask, { do: 'note', label: allowPage.isOpen() ? ask.label : '' }, ok => { log(`card: note ${ok ? 'opened' : 'not opened'}`); if (!ok) showAlert(k.index); });
 }
-// Every allow names the request and the very option it is for, so the card must have been read.
+// Every answer names the request and the very option it is for, so the card must have been read.
 function answerCard(ask, behavior, picked, i) {
   if (appAsk() !== ask || openChat() !== ask.id) return 'the card is gone';
-  if (behavior !== 'allow') { runAction(activeProvider().actions.reject(false)); return null; }
   if (!ask.label) return 'the card was not read';
-  const choice = picked || 'once';
+  const choice = behavior === 'allow' ? picked || 'once' : 'deny';
   const option = ask.choices.find(c => c.id === choice);
   cardCommand(ask, { do: 'pick', label: ask.label, choice, name: option && option.name }, ok => { log(`card: ${choice} ${ok ? 'pressed' : 'failed'}`); if (!ok) showAlert(i); });
   return null;
