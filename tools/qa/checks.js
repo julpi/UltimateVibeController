@@ -22,6 +22,13 @@ async function asked(command, { claude, shows }) {
   must(claude.asks() === command, `it asks for something else: ${claude.asks()}`);
 }
 
+// Steps of edit mode in the window: each waits until `test` holds for what the window is told.
+function editing(sim, until) {
+  let told = null;
+  sim.onWindow = m => { if (m.op === 'edit' && 'on' in m) told = m; };
+  return async (m, test, what) => { told = null; await sim.window({ op: 'edit', ...m }); await until(() => told && test(told), what); };
+}
+
 const CHECKS = [
   {
     name: 'every session shows what it is doing', kinds: ['mock'],
@@ -141,6 +148,64 @@ const CHECKS = [
       await press('key8', { by: 'window' });
       await until(() => sim.session('login').state === 'working', 'the session goes on');
       must(given === 1, 'the answer was typed while the window had the keyboard');
+    },
+  },
+  {
+    name: 'edit mode: a button dropped on another changes places on the pad with Save, and not before', kinds: ['mock'],
+    async run({ sim, press, shows, until }) {
+      const step = editing(sim, until);
+      const drop = () => step({ do: 'move', from: 'key8', to: 'key10' }, m => m.controls.key10.name === 'Approve', 'the window shows Approve on the new place');
+      await sim.window({ op: 'open' });
+      await step({ do: 'start' }, m => m.on, 'edit mode');
+      await drop();
+      await rest(500);
+      must(/ship/i.test(sim.texts('key10').join(' ')), 'the pad changed before Save');
+      await step({ do: 'cancel' }, m => !m.on, 'Cancel ends it');
+      await rest(500);
+      must(/ship/i.test(sim.texts('key10').join(' ')), 'Cancel changed the pad');
+      await step({ do: 'start' }, m => m.on && m.controls.key10.name === 'Ship', 'the old places again');
+      await drop();
+      await step({ do: 'save' }, m => !m.on, 'Save ends it');
+      await shows('key8', /ship/i);
+      await rest(READ_MS);
+      await press('key10');
+      await until(() => sim.session('login').state === 'working', 'Approve acts from its new place');
+    },
+  },
+  {
+    name: 'edit mode: a configuration goes to a file and comes back', kinds: ['mock'],
+    async run({ sim, shows, until }) {
+      const step = editing(sim, until);
+      const file = `${sim.home}/mine.json`;
+      await sim.window({ op: 'open' });
+      await step({ do: 'start' }, m => m.on, 'edit mode');
+      await step({ do: 'set', id: 'key10', field: 'label', value: 'Push' }, m => m.on && !m.said, 'the new name is taken');
+      await step({ do: 'saveFile', path: file }, m => m.fine, 'it is saved to the file');
+      await step({ do: 'cancel' }, m => !m.on, 'Cancel ends it');
+      await step({ do: 'start' }, m => m.on && !m.dirty, 'nothing was kept');
+      await step({ do: 'loadFile', path: file }, m => m.fine && m.dirty, 'the file is loaded');
+      await step({ do: 'save' }, m => !m.on, 'Save ends it');
+      await shows('key10', /push/i);
+    },
+  },
+  {
+    name: 'the window: "?" says what each press does, and a modifier makes that press', kinds: ['mock'],
+    async run({ sim, until }) {
+      let help = null;
+      sim.onWindow = m => { if (m.op === 'help') help = m; };
+      await sim.window({ op: 'open' });
+      await sim.window({ op: 'help', on: true });
+      await until(() => help, 'what the buttons do');
+      const row = help.rows.find(r => r.controls.includes('key9'));
+      must(row.name === 'Reject' && row.does.map(d => d.gesture).join() === 'single,long', `Reject is told as ${JSON.stringify(row)}`);
+      await rest(READ_MS);
+      // Held, Reject empties the message box. It must not answer the request on screen.
+      await sim.window({ op: 'press', control: 'key9', as: 'long' });
+      await until(() => sim.sent.length > 0, 'the hold acts');
+      must(sim.session('login').state === 'input', 'a held Reject answered the request');
+      await sim.window({ op: 'press', control: 'key8', as: 'double' });
+      await rest(800);
+      must(sim.session('login').state === 'input', 'a double press of Approve, which is set to nothing, answered the request');
     },
   },
   {

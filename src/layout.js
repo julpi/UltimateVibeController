@@ -9,6 +9,8 @@
 //   4. config.json "layout": { "apps": { "<app id>": { "pages": ..., "controls": { ... } } } }: the
 //      same again for one app, over the layout all apps share.
 //
+// A profile (profiles.js) stands in for the layout section while it is in use.
+//
 // "effortColors" in the layout section sets the colours of the effort levels, the same in every app.
 //
 // A resolved binding, per control id (controls.js):
@@ -22,14 +24,17 @@
 // slot missing) is turned off and reported. A layout that is no layout at all (not an object)
 // leaves the default in force and comes back as `error`, which the menu bar shows.
 const C = require('./controls');
+const B = require('./buttons');
 const { ACTIONS, actionName } = require('./actions');
+const Profiles = require('./profiles');
 const DEFAULT = require('./default-layout.json');
 
 const VERSION = 1;
-const KEY_FACES = ['slot', 'new', 'approve', 'reject', 'ship', 'plan', 'voice', 'stop', 'model', 'effort', 'next', 'page', 'project', 'assistant', 'blank'];
-const STRIP_FACES = ['voice', 'stop', 'effort', 'model', 'next', 'project', 'page', 'sessions', 'blank'];
+// What there is to put on the pad, and what each takes, is buttons.js.
+const KEY_FACES = Object.keys(B.BUTTONS);
+const STRIP_FACES = Object.keys(B.WIDGETS);
 // Faces that show something live. A picture sits dimmed behind them and never replaces them.
-const LIVE_FACES = ['slot', 'model', 'effort', 'next', 'page', 'project', 'assistant'];
+const LIVE_FACES = KEY_FACES.filter(f => B.BUTTONS[f].live);
 const MAX_PAGES = 10;
 // The apps that can have a layout of their own: the providers' ids (providers/index.js).
 const APPS = ['claude', 'codex', 'antigravity'];
@@ -66,6 +71,16 @@ function foldGestures(controls, gestures, skip, problems) {
   }
 }
 
+// Presses that could give an answer nobody meant to give are left out (buttons.js, unsafe).
+function safeAnswers(controls, setBy, problems) {
+  for (const [id, b] of Object.entries(controls)) {
+    for (const [g, why] of Object.entries(B.unsafe(b))) {
+      if (b[g] !== 'none') problems.push(`${setBy.get(id)?.where || `layout.controls.${id}`}.${g}: ${why}; ignored`);
+      delete b[g];
+    }
+  }
+}
+
 // One control's entry from the layout section, checked. An entry that cannot be mapped turns the
 // whole control off: half a control would do something other than what was written.
 function control(id, entry, problems, where) {
@@ -80,7 +95,7 @@ function control(id, entry, problems, where) {
   if (!isObject(entry)) { problems.push(`${where}: not an object; turned off`); return off(); }
   const fields = C.fieldsFor(id);
   const b = {};
-  const extras = { strip: ['face', 'span'], key: ['face', 'slot', 'image', 'icon', 'label'], round: ['face', 'slot'], knob: ['slot'] }[c.kind];
+  const extras = B.EXTRAS[c.kind];
   for (const [field, value] of Object.entries(entry)) {
     if (extras.includes(field)) continue;
     if (!fields.includes(field)) {
@@ -106,9 +121,11 @@ function control(id, entry, problems, where) {
     else fail(`${where}.face: unknown face ${JSON.stringify(entry.face)}`);
   }
   if (!b.face && c.kind !== 'knob') b.face = c.kind === 'strip' ? DEFAULT.controls[id].face : (b.single && ACTIONS[b.single].face) || 'blank';
-  if (b.face === 'slot' && c.kind !== 'key') {
+  // A face for keys only, elsewhere: a round button jumping to a session has nothing to draw.
+  if (c.kind === 'round' && !B.goesOn(b.face, c.kind)) {
     if (entry.face === 'slot') fail(`${where}.face: only keys show a slot`);
-    else b.face = 'blank'; // a round button jumping to a session: nothing to draw
+    else if (entry.face) ignored(`${where}.face: only keys show ${JSON.stringify(entry.face)}`);
+    b.face = 'blank';
   }
   const usesSlot = b.face === 'slot' || fields.some(g => (ACTIONS[b[g]]?.needs || []).includes('slot'));
   // The assistant's key needs no slot number: it gets one (placeAssistant).
@@ -131,7 +148,7 @@ function control(id, entry, problems, where) {
 // is found out when it is drawn (pictures.js); until then only the kind of value is checked. A
 // mistake here costs the picture, never the key.
 function picture(where, entry, b, ignored) {
-  const live = LIVE_FACES.includes(b.face);
+  const live = !B.decorations(b.face).includes('label');
   for (const f of ['image', 'icon']) {
     if (!(f in entry) || entry[f] === null || entry[f] === '') continue;
     if (typeof entry[f] !== 'string') ignored(`${where}.${f}: not a file path`);
@@ -142,6 +159,7 @@ function picture(where, entry, b, ignored) {
   if (!('label' in entry) || entry.label === null) return;
   if (typeof entry.label !== 'string') ignored(`${where}.label: not a text`);
   else if (live) ignored(`${where}.label: a ${b.face} face shows its own text`);
+  else if (entry.label && B.unseen(entry.label)) ignored(`${where}.label: it shows nothing ("" leaves the name out)`);
   else b.label = entry.label;
 }
 
@@ -230,6 +248,7 @@ function assemble(sections, gestures) {
   const { controls, own, setBy, maxPages } = into;
   placeAssistant(controls, setBy, problems);
   foldGestures(controls, gestures, own, problems);
+  safeAnswers(controls, setBy, problems);
   dropDuplicates(controls, problems);
   placeStrips(controls, own, problems);
   const slotsPerPage = numberSlots(controls);
@@ -239,7 +258,7 @@ function assemble(sections, gestures) {
   // The session positions the pages reach (0-based): sessions are only placed where a key shows them.
   const reach = Array.from({ length: pages * slotsPerPage }, (_, i) => i);
   const assistant = C.KEYS.map(k => k.id).find(id => controls[id].assistant) || null;
-  return { controls, slotsPerPage, pages, reach, assistant, problems };
+  return { controls, slotsPerPage, pages, maxPages, reach, assistant, problems };
 }
 
 // The controls while the assistant has its key: that key opens it, and keeps what else it was given
@@ -308,7 +327,7 @@ function build(cfg = {}) {
     else if (layout.controls !== undefined && !isObject(layout.controls)) error = 'layout.controls: not an object';
     else {
       if ('version' in layout && layout.version !== VERSION) head.push(`layout.version: ${JSON.stringify(layout.version)}, this deck reads version ${VERSION}; read as ${VERSION}`);
-      for (const k of Object.keys(layout)) if (!['version', 'pages', 'controls', 'effortColors', 'apps'].includes(k)) head.push(`layout.${k}: unknown; ignored`);
+      for (const k of Object.keys(layout)) if (!['version', 'name', 'pages', 'controls', 'effortColors', 'apps'].includes(k)) head.push(`layout.${k}: unknown; ignored`);
       sections.push({ section: layout, where: 'layout' });
       scale = layout.effortColors;
       own = appSections(layout.apps, head);
@@ -327,6 +346,15 @@ function build(cfg = {}) {
   return { ...common, effortColors: colors, apps, problems, error };
 }
 
+// The layout of the profile in use (profiles.js). What is wrong in one is told by where it is.
+function buildProfile(config) {
+  const r = build(Profiles.inForce(config));
+  const id = Profiles.chosen(config);
+  const place = s => (id === '' ? s : s.replace(/(^|: )layout(?=[.:])/, (_, before) => `${before}profiles.${id}`));
+  const wrong = Profiles.problem(config);
+  return { ...r, problems: [...(wrong ? [wrong] : []), ...r.problems.map(place)], error: r.error && place(r.error) };
+}
+
 // The layout one app uses: its own if it has one, else the common one.
 const forApp = (r, app) => (r.apps && Object.hasOwn(r.apps, app) ? r.apps[app] : r);
 
@@ -334,7 +362,7 @@ const forApp = (r, app) => (r.apps && Object.hasOwn(r.apps, app) ? r.apps[app] :
 const cache = new WeakMap();
 function resolve(config = {}) {
   let r = cache.get(config);
-  if (!r) { r = build(config); cache.set(config, r); }
+  if (!r) { r = buildProfile(config); cache.set(config, r); }
   return r;
 }
 
