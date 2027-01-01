@@ -159,9 +159,8 @@ function sendLocal({ anyChat = false, refused = () => {}, ...cmd }) {
     }
     try { sender().stdin.write(JSON.stringify(cmd) + '\n'); } catch (e) { openings.delete(cmd.id); log(`send failed: ${e.message}`); }
   };
-  if (cmd.op === 'fg' || !virtual.holdsKeys()) { write(); return; }
   const press = pressing;
-  const free = anyChat || cmd.launch || ['open', 'focus'].includes(cmd.op);
+  const free = anyChat || cmd.launch || ['fg', 'open', 'focus'].includes(cmd.op);
   const answers = !!press && ANSWERS.includes(press.name);
   const refuse = why => {
     log(`${cmd.op} not sent: ${why}`);
@@ -170,6 +169,9 @@ function sendLocal({ anyChat = false, refused = () => {}, ...cmd }) {
     refused();
     if (press) setImmediate(showAlert, press.index); // after the press's own green flash
   };
+  const wait = virtual.holdsKeys() && cmd.op !== 'fg';
+  if (!free && openings.size && !wait) { refuse('a chat is still being opened'); return; }
+  if (!wait) { write(); return; }
   const unsure = 'the request on screen is not surely the one it was for';
   let meant = free ? '' : meantFor(answers);
   if (answers) {

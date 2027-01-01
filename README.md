@@ -53,6 +53,8 @@ A thick white border marks the session the keys act on: the chat on screen in th
 `claude rc` session you chose. No key has it when that session is on another page or not listed, when
 no chat is open, while the app is still opening one, or when the app does not tell which one is on
 screen (always so in Codex and Antigravity).
+While a Mac is still opening the chat you pressed, a key that would type into it flashes red and sends
+nothing: press it again once the chat is there.
 A session inside a project has it on its own key, so you see it once you open the project.
 
 The same, with each app's keystrokes (regenerate the picture with `node tools/cheatsheet.js`):

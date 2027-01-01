@@ -127,6 +127,27 @@ test('a session key and then Ship: nothing is typed in the chat that key opens, 
   await sim.set('docs', { state: 'input' });
 });
 
+test('Ship while a chat is still being opened, on either pad: refused, and it works once the chat is there', async () => {
+  const slow = await startSim({
+    sessions: [{ id: 'login', title: 'Fix the login', state: 'done' }, { id: 'docs', title: 'Tidy the docs', state: 'done' }], open: 'login', openMs: 1500,
+  });
+  try {
+    await slow.window({ op: 'open' });
+    await slow.until(() => slow.keyOf('Tidy the docs'));
+    await slow.tap(slow.keyOf('Tidy the docs'));
+    await slow.tap('key10');
+    await slow.until(() => /opacity="0.28"/.test(slow.svg('key10')));
+    await wait(500);
+    await slow.window({ op: 'down', control: 'key10' });
+    await slow.window({ op: 'up', control: 'key10' });
+    await wait(1500);
+    assert.deepEqual(slow.sent.map(c => c.op), ['open']);
+    assert.equal(slow.log.filter(l => /not sent: a chat is still being opened/.test(l)).length, 2);
+    await slow.tap('key10');
+    await slow.until(() => slow.sent.length === 2);
+  } finally { await slow.stop(); }
+});
+
 test('Approve on both pads at once approves once', async () => {
   await sim.window({ op: 'keyboard', on: true });
   await press('key8');
