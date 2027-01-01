@@ -118,7 +118,7 @@ function approve() {
   r.takes = true; // whether the pad takes what it is sent
   r.sending = () => Promise.resolve(r.takes);
   r.draw = (ask, flash) => {
-    const tint = tintFor(r.p.standsFor(7), ask, flash) || flash || null;
+    const tint = tintFor(r.p.standsFor(7), ask, flash, r.p.shows(7, 'approve null')) || flash || null;
     r.p.show(7, `approve ${tint}`, true, { ask, tint });
   };
   r.settle = async () => { r.all(); await new Promise(f => setImmediate(f)); };
@@ -170,4 +170,22 @@ test('the same picture for another request never counts by itself', async () => 
   r.p.show(7, 'a', false, { ask: 1 }); await new Promise(f => { r.all(); setImmediate(f); });
   r.p.show(7, 'a', false, { ask: 2 });
   assert.equal(r.p.standsFor(7).ask, 1);
+});
+
+test('with no request in between, one that looks the same still waits for a picture of its own', async () => {
+  const r = approve();
+  r.draw(1); await r.settle();
+  r.draw(0); await r.settle(); // looks the same: a strip that shows nothing of the request
+  r.takes = false;
+  r.draw(2); await r.settle(); r.draw(2); await r.settle();
+  assert.notEqual(r.on(), 2);
+  r.takes = true;
+  r.draw(2); await r.settle();
+  assert.equal(r.on(), 2);
+  assert.equal(r.sent.at(-1)[1], 'jpg approve new');
+});
+
+test('a request whose picture differs by itself gets no tint', () => {
+  assert.equal(tintFor({ ask: 0, tint: null }, 1, undefined, false), null);
+  assert.equal(tintFor(undefined, 1, undefined, false), null);
 });

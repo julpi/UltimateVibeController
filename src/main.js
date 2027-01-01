@@ -808,12 +808,12 @@ function namedBy(b, face) {
 
 // What is on the pad at `at`, a key or "strip:0", may still stand for another request than `ask`. Then the key,
 // or the control under that screen, gets a tint for a moment, also if the two look the same. Returns the color
-// that `index` has now, as in `flash`. Until the pad has that picture, a press does nothing (unseen).
-function flashOn(at, index, ask) {
+// that `index` has now, as in `flash`; `svg`: the picture without it. Until the pad has that picture, a press does nothing (unseen).
+function flashOn(at, index, ask, svg) {
   const now = Date.now();
   let f = flash.get(index);
   if (f && f.until <= now) { flash.delete(index); f = undefined; }
-  const tint = deck && tintFor(painter.standsFor(at), ask, f && f.kind);
+  const tint = deck && tintFor(painter.standsFor(at), ask, f && f.kind, painter.shows(at, svg));
   if (tint && tint !== (f && f.kind)) { f = { kind: tint, until: now + 350 }; flash.set(index, f); }
   return f ? f.kind : null;
 }
@@ -841,7 +841,7 @@ function drawStrip() {
       // is for another request now.
       const below = bind(screens[i].below);
       const ask = askOn(below);
-      let tint = flashOn(`strip:${i}`, pressed(C.BY_ID[screens[i].below]).index, ask);
+      let tint = flashOn(`strip:${i}`, pressed(C.BY_ID[screens[i].below]).index, ask, svg);
       if (tint === 'ok' && !ask) tint = null;
       if (tint) svg = flashOverlay(svg, tint);
       if (show) svg = show.applyStrip(svg, i);
@@ -869,7 +869,7 @@ function draw() {
     const marks = target && slot && slot.key === target.key ? target.key : null;
     if (marks) svg = R.markTarget(svg);
     const ask = askOn(b);
-    const tint = flashOn(k.index, k.index, ask);
+    const tint = flashOn(k.index, k.index, ask, svg);
     if (tint) svg = flashOverlay(svg, tint);
     if (show) svg = show.apply(svg, k.row, k.col);
     virtual.show(k.index, svg);
