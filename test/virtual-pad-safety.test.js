@@ -2,7 +2,10 @@
 // answer a request you did not mean to answer.
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { startSim } = require('../tools/sim');
+const { HOLD_MS } = require('../src/controls');
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let sim;
@@ -73,6 +76,28 @@ test('a request comes up while a key that types waits: its Enter must not answer
   await sim.until(() => red('key10'));
   await wait(300);
   assert.equal(sim.sent.length, from);
+});
+
+test('the sessions cannot be read by then: a key that types types nothing, and works again after', async () => {
+  // A session record the deck cannot make sense of.
+  const record = fs.readdirSync(sim.home, { recursive: true }).find(f => f.endsWith('local_login.json') && JSON.parse(fs.readFileSync(path.join(sim.home, f))).sessionId);
+  const broken = path.join(sim.home, path.dirname(record), 'local_broken.json');
+  await sim.set('login', { state: 'done' });
+  await wait(1700);
+  await sim.window({ op: 'keyboard', on: true });
+  const log = sim.log.length;
+  await press('key10');
+  fs.writeFileSync(broken, JSON.stringify({ sessionId: 'broken', gitAnchors: { commonDir: ['/work/.git'] } }));
+  try {
+    await sim.window({ op: 'keyboard', on: false });
+    await sim.until(() => red('key10'));
+    await wait(300);
+    assert.ok(sim.log.slice(log).some(l => /snapshot failed/.test(l)));
+    assert.equal(sim.sent.length, from);
+  } finally { fs.rmSync(broken); }
+  await wait(1700);
+  await press('key10');
+  await sim.until(() => sim.sent.length > from);
 });
 
 test('a session key and then Approve: nothing is approved in the chat that key opens', async () => {
@@ -172,7 +197,7 @@ test('closing the window leaves a dictation held on the pad alone', async () => 
   await wait(300);
   assert.equal(keys().length, 1);
   await sim.window({ op: 'open' });
-  await wait(300);
+  await wait(HOLD_MS);
   await sim.up('round1');
   await sim.until(() => approvals().length === 1);
 });
