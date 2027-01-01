@@ -124,6 +124,7 @@ function createArrival({ now = Date.now } = {}) {
       // One asked for just before is no choice of yours, so the wait for a chat that must be seen goes on.
       if (to.sure && before.has(id)) return 'between';
       if (!to.dropped && !to.there && now() - to.at <= ARRIVE_MS) return 'between';
+      if (before.has(id)) return 'late'; // the last one never came, and this one is still no choice of yours
       to.sure = false;
       over();
       return 'yours';

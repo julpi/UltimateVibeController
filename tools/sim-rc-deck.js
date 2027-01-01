@@ -264,6 +264,16 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await opened('local_c');
   out.inApp.missed = await ship();
   await opened('local_d');
+  await key(slotKey('c')); // c comes, and b, pressed last, never does
+  await key(slotKey('b'));
+  await opened('local_c');
+  await sleep(3600);
+  out.inApp.never = await ship();
+  const had = typed.length;
+  connect({ type: 'permission', session: 'b', tool: 'Bash', summary: 'ls' }, m => { out.inApp.neverApprove = m.behavior === 'allow' && typed.length === had ? 'b' : 'app'; });
+  await sleep(1000);
+  await key(8);
+  await opened('local_d');
   await key(slotKey('c')); // c never comes, and b is where you went instead
   await opened('session_01B');
   await sleep(3000);

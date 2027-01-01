@@ -309,6 +309,19 @@ test('one asked for before the last one comes late when it lands after it, and i
   assert.equal(a.lands('session_c'), 'yours', 'it came before the last one, so this is you');
 });
 
+test('when the last one never comes, the one before it is there as the pad\'s doing and not yours', () => {
+  let t = 0;
+  const a = createArrival({ now: () => t });
+  a.go('session_c');
+  t = 100;
+  a.go('session_a');
+  t = 200;
+  assert.equal(a.lands('session_c'), 'between');
+  t = 3200;
+  assert.equal(a.lands('session_c'), 'late');
+  assert.equal(a.lands('local_d'), 'yours');
+});
+
 test('chats that came and went between two looks are told, oldest first', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deck-open-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

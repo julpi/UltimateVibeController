@@ -1331,7 +1331,8 @@ function followChat() {
   for (const chat of openChatsPassed()) if (chat) arrival.lands(chat);
   if (id === was) {
     // The other one never came, so this is where you are.
-    if (undecided && arrival.lands(id) !== 'between') { undecided = false; aimAtScreen(id); checkActiveTarget(); refreshAndDraw(); }
+    const how = undecided ? arrival.lands(id) : 'between';
+    if (how !== 'between') { undecided = false; if (!(how === 'late' && aimed())) aimAtScreen(id); checkActiveTarget(); refreshAndDraw(); }
     return;
   }
   lastOpenChat = id;
