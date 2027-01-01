@@ -195,9 +195,11 @@ async function handle(cmd) {
     }
     case 'card': {
       // The app's permission card (app-card.js). A reading is a "card" line with the command's id.
+      if (cmd.until && Date.now() > cmd.until) return 'err it waited too long';
       const focused = await osascript(focusLines(cmd.target));
       if (focused.startsWith('err')) return focused;
-      const arg = JSON.stringify({ do: cmd.do, choice: cmd.choice, label: cmd.label, lib: path.join(__dirname, 'app-card.js') });
+      const { do: what, choice, name, label, chat, log, until } = cmd;
+      const arg = JSON.stringify({ do: what, choice, name, label, chat, log, until, lib: path.join(__dirname, 'app-card.js') });
       const out = await new Promise(resolve => {
         execFile('osascript', ['-l', 'JavaScript', path.join(__dirname, 'app-card-mac.jxa'), arg], { timeout: 15000 },
           (err, stdout, stderr) => resolve(err ? `err ${(stderr || err.message).trim().split('\n')[0]}` : stdout.trim()));
@@ -228,24 +230,31 @@ async function handle(cmd) {
   }
 }
 
-if (require.main === module) {
-  // Commands run one at a time, in order, like the PowerShell helper.
-  let chain = Promise.resolve();
-  readline.createInterface({ input: process.stdin }).on('line', line => {
-    if (!line.trim()) return;
-    chain = chain.then(async () => {
-      let reply;
-      let cmd = null;
-      const t0 = Date.now();
-      try { cmd = JSON.parse(line); reply = await handle(cmd); } catch (e) { reply = `err ${e.message}`; }
-      const ms = Date.now() - t0;
-      process.stdout.write(reply + '\n');
-      // Slow commands are reported, so lag shows up in the deck's log with the step that caused it.
-      if (ms > 400) process.stdout.write(`slow ${cmd ? cmd.op : '?'} ${ms}ms\n`);
-      // A command with an id is confirmed on its own line, so the deck can wait for it.
-      if (cmd && cmd.id) process.stdout.write(`done ${cmd.id} ${String(reply).startsWith('err') ? 'err' : 'ok'}\n`);
-    });
+// Commands run one at a time, in order, like the PowerShell helper. Those about the app's card look at
+// the screen for a second or two, so they have a line of their own and no key waits behind them.
+const chains = { keys: Promise.resolve(), card: Promise.resolve() };
+function take(line, say) {
+  let cmd = null;
+  let bad = null;
+  try { cmd = JSON.parse(line); } catch (e) { bad = e; }
+  const of = cmd && cmd.op === 'card' ? 'card' : 'keys';
+  chains[of] = chains[of].then(async () => {
+    let reply;
+    const t0 = Date.now();
+    try { if (bad) throw bad; reply = await handle(cmd); } catch (e) { reply = `err ${e.message}`; }
+    const ms = Date.now() - t0;
+    say(reply);
+    // Slow commands are reported, so lag shows up in the deck's log with the step that caused it.
+    if (ms > 400) say(`slow ${cmd ? cmd.op : '?'} ${ms}ms`);
+    // A command with an id is confirmed on its own line, so the deck can wait for it.
+    if (cmd && cmd.id) say(`done ${cmd.id} ${String(reply).startsWith('err') ? 'err' : 'ok'}`);
   });
 }
 
-module.exports = { sendKeysToScript, handle };
+if (require.main === module) {
+  readline.createInterface({ input: process.stdin }).on('line', line => {
+    if (line.trim()) take(line, l => process.stdout.write(l + '\n'));
+  });
+}
+
+module.exports = { sendKeysToScript, handle, take };

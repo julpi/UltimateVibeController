@@ -100,7 +100,8 @@ export function choicesOf(ev) {
     const edits = all.some(s => s.type === 'setMode');
     const updates = edits ? all.filter(s => s.type !== 'addRules' && s.destination === 'session') : all;
     const detail = updates.flatMap(s => (s.rules || []).map(ruleText).concat(s.directories || [])).join(', ');
-    out.push({ id: 'always', scope: edits ? 'acceptEdits' : SCOPES.find(d => updates.some(s => s.destination === d)), detail: detail.slice(0, 300), updates });
+    // All of it is shown, on the key or by the knob, or it is not offered.
+    if (detail.length <= 300) out.push({ id: 'always', scope: edits ? 'acceptEdits' : SCOPES.find(d => updates.some(s => s.destination === d)), detail, updates });
   }
   if (!['auto', 'plan', 'bypassPermissions'].includes(ev.permission_mode)) {
     out.push({ id: 'auto', scope: 'session', detail: '', updates: [{ type: 'setMode', mode: 'auto', destination: 'session' }] });

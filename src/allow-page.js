@@ -177,7 +177,7 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
   // What the knob goes through: the request piece by piece, then each choice in full.
   function reading() {
     const cut = (text, option) => pieces(text).map((lines, i, all) => ({ lines, option, more: i < all.length - 1 }));
-    return [...cut(ask.summary, null), ...choices().flatMap(c => cut(`${NAMES[c.id]()}: ${c.detail || CHIPS[c.scope]().toLowerCase()}`, c.id))];
+    return [...cut(ask.summary, null), ...choices().flatMap(c => cut(`${NAMES[c.id]()}: ${[CHIPS[c.scope]().toLowerCase(), c.detail].filter(Boolean).join(', ')}`, c.id))];
   }
   const readAt = () => reading()[Math.min(st.read, reading().length - 1)];
   const letter = id => String.fromCharCode(65 + choices().findIndex(c => c.id === id));

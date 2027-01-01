@@ -314,3 +314,12 @@ test('a choice on a card of the app closes the page at once', () => {
   r.press(r.key('auto'));
   assert.deepEqual([r.sent, r.page.isOpen()], [[['allow', { choice: 'auto' }]], false]);
 });
+
+test('the knob says both how far a choice reaches and what it covers', () => {
+  const r = rig();
+  r.ask([{ id: 'always', scope: 'acceptEdits', detail: '/w/other' }]);
+  r.press(r.approve, 'long');
+  const seen = [];
+  for (let i = 0; i < 8; i++) { seen.push(r.show(r.slots[0]).lines.join(' ')); r.run('knob', 'right'); }
+  assert.match(seen.join(' '), /Always allow: accept edits, \/w\/other/);
+});

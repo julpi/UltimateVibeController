@@ -17,8 +17,9 @@ if (path.resolve(os.homedir()) === path.resolve(os.userInfo().homedir)) {
 }
 
 const typed = [];   // what would have been typed into the app in front
+let cardMs = 0;     // how long a look at it takes
 const cards = [];   // what was asked of the app's permission card
-const CARD = { label: 'Permission request: Run rm old.txt', summary: 'Run rm old.txt', note: true, choices: [{ id: 'always', scope: 'lasting' }, { id: 'auto', scope: 'session' }] };
+const CARD = { label: 'Permission request: Run rm old.txt', summary: 'Run rm old.txt', note: true, choices: [{ id: 'always', scope: 'lasting', name: 'Always allow' }, { id: 'auto', scope: 'session', name: 'Allow and switch to Auto' }] };
 const windows = []; // the windows opened for "Other"
 let watcher;
 cp.spawn = (cmd, args) => {
@@ -30,7 +31,9 @@ cp.spawn = (cmd, args) => {
   const p = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill() {}, exitCode: null });
   p.stdin.on('data', d => String(d).split('\n').filter(Boolean).map(l => JSON.parse(l)).forEach(c => {
     if (c.op === 'card') { // the app's own permission card (app-card.js), made up
-      cards.push([c.do, c.choice, c.label].filter(Boolean).join(' '));
+      cards.push([c.do, c.choice, c.name, c.label].filter(Boolean).join(' '));
+      if (c.chat !== 'local_d' || !(c.until > Date.now()) || fs.statSync(c.log.file).size !== c.log.pos) cards.push('not told which chat, or until when');
+      if (c.do === 'read' && cardMs) { setTimeout(() => p.stdout.write(`card ${c.id} ${JSON.stringify(CARD)}\ndone ${c.id} ok\n`), cardMs); return; }
       if (c.do === 'read') p.stdout.write(`card ${c.id} ${JSON.stringify(CARD)}\n`);
       p.stdout.write(`done ${c.id} ok\n`);
     } else if (c.op !== 'fg') typed.push(c);
@@ -130,6 +133,15 @@ async function appCard() {
   out.stays = has(3, 'FROM NOW ON');
   await key(4);
   out.closed = !has(3, 'FROM NOW ON');
+  // Another request: Allow once, pressed while the card is still being read, waits for that.
+  chatState('d', 'input', { detail: 'Allow Write?' });
+  await sleep(1800);
+  cardMs = 1500;
+  await timed(8, 720, () => has(2, '>Allow once<'));
+  await sleep(600);
+  await key(2);
+  out.waits = cards.at(-1) === 'read';
+  await sleep(1500);
   out.sent = cards;
   out.typed = typed.length - before;
   return out;

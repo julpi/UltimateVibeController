@@ -6,7 +6,8 @@
 // you picked last. They are the app's own words, so they are here and not in src/lang/.
 //
 // This file also runs inside osascript (app-card-mac.jxa), which has no require.
-// `ax`: { root(), role(el), names(el), children(el), enabled(el), press(el), focus(el), wait(ms) }
+// `ax`: { root(), role(el), names(el), children(el), enabled(el), press(el), focus(el), wait(ms),
+//         moved(): another chat may be on screen than the one this is for, late(): it waited too long }
 const GROUP = /^Permission request: /;
 const MORE = ['More allow options', 'Altre opzioni di autorizzazione'];
 const DENY = ['Deny', 'Nega'];
@@ -43,7 +44,8 @@ const button = (ax, from, words) => {
 };
 
 // The open card: { el, label }, or null. It is the group with that name; in a language whose name for
-// it is not known, the smallest element that holds both Deny and an allow button.
+// it is not known, the smallest element that holds both Deny and an allow button, with the name of the
+// group it is or is in. `label` is '' when there is none: then it cannot be told from another card.
 function cardIn(ax) {
   const root = ax.root();
   if (!root) return null;
@@ -53,7 +55,7 @@ function cardIn(ax) {
   for (let at = deny && deny.up, n = 0; at && n < 6; at = at.up, n++) {
     if (!button(ax, at.el, [...MORE, ...CHOICES.always])) continue;
     for (let named = at, i = 0; named && i < 4; named = named.up, i++) {
-      const label = ax.names(named.el)[0];
+      const label = ax.role(named.el) === 'AXGroup' && ax.names(named.el)[0];
       if (label) return { el: at.el, label };
     }
     return { el: at.el, label: '' };
@@ -79,30 +81,50 @@ function withMenu(ax, card, fn) {
 }
 const scopeOf = (id, name) => (id === 'auto' || /session/i.test(name) ? 'session' : /all tasks|tutte le attività/i.test(name) ? 'userSettings' : 'lasting');
 
-// What the open card offers besides allowing once: { label, summary, note, choices: [{ id, scope }] }, or { error }. Opens its
+// What a choice is called, when that says more than the key does.
+const PLAIN = ['Always allow', 'Consenti sempre'];
+
+// What the open card offers besides allowing once: { label, summary, note, choices: [{ id, scope, name, detail }] }, or { error }. Opens its
 // menu for a moment, because the items only exist while it is open. Allows nothing.
 function read(ax) {
   const card = cardIn(ax);
   if (!card) return { error: 'no card on screen' };
+  if (!card.label) return { error: 'the card has no name to know it by' };
   const found = {};
-  const look = (id, el) => { if (el && !found[id]) found[id] = { id, scope: scopeOf(id, nameOf(ax, el, CHOICES[id])) }; };
+  const look = (id, el) => {
+    if (!el || found[id]) return;
+    const name = nameOf(ax, el, CHOICES[id]);
+    found[id] = { id, scope: scopeOf(id, name), name, detail: id === 'always' && !starts(name, PLAIN) || / (on|for) /.test(name) ? name : '' };
+  };
   for (const id of LASTING) look(id, button(ax, card.el, CHOICES[id]));
   const canNote = !!button(ax, card.el, NOTE);
   withMenu(ax, card, () => { for (const id of LASTING) look(id, menuItem(ax, CHOICES[id])); });
   return { label: card.label, summary: card.label.replace(GROUP, ''), note: canNote, choices: LASTING.filter(id => found[id]).map(id => found[id]) };
 }
 
-const sameCard = (card, label) => !label || card.label === label;
-
-// Presses one choice, once, on the card that was read (`label`). "ok <choice>" or "err <reason>".
-function pick(ax, { label, choice }) {
-  const words = Object.keys(CHOICES).includes(choice) && CHOICES[choice];
-  if (!words) return `err unknown choice ${choice}`;
+// Why nothing may be pressed now, or null. `label`: the card that was read.
+function stop(ax, label) {
+  if (ax.late()) return 'err it waited too long';
+  if (ax.moved()) return 'err another chat may be on screen';
   const card = cardIn(ax);
   if (!card) return 'err no card on screen';
-  if (!sameCard(card, label)) return 'err another request is open now';
-  const direct = button(ax, card.el, words);
-  const pressed = direct ? ax.press(direct) : withMenu(ax, card, () => { const el = menuItem(ax, words); return el && ax.press(el); });
+  return card.label === label ? null : 'err another request is open now';
+}
+
+// Presses one choice, once, on the card that was read (`label`), and only the very option that was read
+// (`name`; Allow once needs none). "ok <choice>" or "err <reason>".
+function pick(ax, { label, choice, name }) {
+  const words = Object.keys(CHOICES).includes(choice) && CHOICES[choice];
+  if (!words) return `err unknown choice ${choice}`;
+  if (!label || (choice !== 'once' && !name)) return 'err the card was not read';
+  let no = stop(ax, label);
+  if (no) return no;
+  const card = cardIn(ax);
+  const the = el => (el && (choice === 'once' || ax.names(el).includes(name)) ? el : null);
+  const press = el => { no = el && stop(ax, label); return !!el && !no && ax.press(el); };
+  const direct = the(button(ax, card.el, words));
+  const pressed = direct ? press(direct) : withMenu(ax, card, () => press(the(menuItem(ax, words))));
+  if (no) return no;
   if (!pressed) return `err the card does not offer ${choice}`;
   // The app ignores some presses, such as one just after the card came up. Never pressed twice: by
   // then another request could be there.
@@ -117,11 +139,13 @@ function pick(ax, { label, choice }) {
 // Opens the card's own field for a note, with the cursor in it. It denies only once you send it.
 function note(ax, { label }) {
   const field = () => find(ax, ax.root(), el => /^AXText(Area|Field)$/.test(ax.role(el)) && nameOf(ax, el, FIELD));
+  const no = ax.late() ? 'err it waited too long' : ax.moved() ? 'err another chat may be on screen' : null;
+  if (no) return no;
   let hit = field();
   if (!hit) {
     const card = cardIn(ax);
     if (!card) return 'err no card on screen';
-    if (!sameCard(card, label)) return 'err another request is open now';
+    if (label && card.label !== label) return 'err another request is open now';
     const add = button(ax, card.el, NOTE);
     if (!add) return 'err the card takes no note';
     ax.press(add);
@@ -132,4 +156,10 @@ function note(ax, { label }) {
   return 'ok note';
 }
 
-if (typeof module !== 'undefined') module.exports = { cardIn, read, pick, note };
+// Whether the chat on screen may have changed, from what the app logged since (see open-chat.js).
+function leftChat(log, chat) {
+  if (typeof log !== 'string' || /\[startup-perf\] main window created/.test(log)) return true;
+  return [...log.matchAll(/LocalSessions\.setFocusedSession: sessionId=(\S+)/g)].some(m => m[1] !== chat);
+}
+
+if (typeof module !== 'undefined') module.exports = { cardIn, read, pick, note, leftChat };

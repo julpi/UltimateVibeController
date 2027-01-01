@@ -2,13 +2,13 @@
 // names (src/app-card.js). The app here is a made-up tree that reacts to presses like the real card.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { cardIn, read, pick, note } = require('../src/app-card');
+const { cardIn, read, pick, note, leftChat } = require('../src/app-card');
 
 const EN = { group: 'Permission request: Run rm made.txt', note: 'Add note', deny: 'Deny', more: 'More allow options', field: 'Note for Claude', always: 'Always allow', once: 'Allow once', auto: 'Allow and switch to Auto' };
 const IT = { group: 'Richiesta: rm made.txt', note: 'Aggiungi nota', deny: 'Nega', more: 'Altre opzioni di autorizzazione', field: 'Nota per Claude', always: 'Consenti sempre', once: 'Consenti una volta', auto: 'Consenti e passa alla modalità automatica' };
 
 // `lead`: the button beside the menu. `menu`: what the menu holds; none: no menu.
-function app({ names = EN, lead = 'always', menu = ['once', 'auto'], withNote = true, deaf = false, off = [] } = {}) {
+function app({ names = EN, lead = 'always', menu = ['once', 'auto'], withNote = true, deaf = false, off = [], onWait = () => {} } = {}) {
   const a = { pressed: [], open: false, gone: false, typing: false, waited: 0, names };
   const button = (key, name = names[key]) => ({ role: 'AXButton', names: [name], key, enabled: !off.includes(key) });
   a.root = () => ({ role: 'AXWindow', names: ['Claude'], children: [
@@ -28,7 +28,8 @@ function app({ names = EN, lead = 'always', menu = ['once', 'auto'], withNote = 
       return true;
     },
     focus(e) { a.focused = e.key; },
-    wait(ms) { a.waited += ms; },
+    wait(ms) { a.waited += ms; onWait(a); },
+    moved: () => !!a.moved, late: () => !!a.late,
   };
   return a;
 }
@@ -36,7 +37,7 @@ const LABEL = EN.group;
 
 test('reads what the card offers, and leaves its menu closed and nothing allowed', () => {
   const a = app();
-  assert.deepEqual(read(a.ax), { label: LABEL, summary: 'Run rm made.txt', note: true, choices: [{ id: 'always', scope: 'lasting' }, { id: 'auto', scope: 'session' }] });
+  assert.deepEqual(read(a.ax), { label: LABEL, summary: 'Run rm made.txt', note: true, choices: [{ id: 'always', scope: 'lasting', name: EN.always, detail: '' }, { id: 'auto', scope: 'session', name: EN.auto, detail: '' }] });
   assert.deepEqual([a.pressed, a.open], [['more', 'more'], false]);
 });
 
@@ -59,7 +60,7 @@ test('finds the card in Italian, where its own name is not known', () => {
   const a = app({ names: IT });
   const r = read(a.ax);
   assert.deepEqual([r.choices.map(c => c.id), r.note], [['always', 'auto'], true]);
-  assert.equal(pick(a.ax, { label: r.label, choice: 'auto' }), 'ok auto');
+  assert.equal(pick(a.ax, { label: r.label, choice: 'auto', name: IT.auto }), 'ok auto');
 });
 
 test('no card on screen: nothing is pressed', () => {
@@ -67,7 +68,7 @@ test('no card on screen: nothing is pressed', () => {
   a.gone = true;
   assert.equal(cardIn(a.ax), null);
   assert.match(read(a.ax).error, /no card/);
-  assert.match(pick(a.ax, { label: LABEL, choice: 'always' }), /^err no card/);
+  assert.match(pick(a.ax, { label: LABEL, choice: 'always', name: EN.always }), /^err no card/);
   assert.match(note(a.ax, { label: LABEL }), /^err no card/);
   assert.deepEqual(a.pressed, []);
 });
@@ -75,7 +76,7 @@ test('no card on screen: nothing is pressed', () => {
 test('presses the button itself, or the one in the menu', () => {
   for (const [lead, menu, choice, pressed] of [['always', ['once', 'auto'], 'always', ['always']], ['once', ['always', 'auto'], 'always', ['more', 'always']], ['always', ['once', 'auto'], 'auto', ['more', 'auto']]]) {
     const a = app({ lead, menu });
-    assert.equal(pick(a.ax, { label: LABEL, choice }), `ok ${choice}`);
+    assert.equal(pick(a.ax, { label: LABEL, choice, name: EN[choice] }), `ok ${choice}`);
     assert.deepEqual(a.pressed, pressed);
   }
 });
@@ -92,21 +93,21 @@ test('allow once, on the card that was read: as a button, in the menu, or under 
 
 test('another request than the one on the pad gets no answer', () => {
   const a = app();
-  assert.match(pick(a.ax, { label: 'Permission request: Run ls', choice: 'always' }), /^err another request/);
+  assert.match(pick(a.ax, { label: 'Permission request: Run ls', choice: 'always', name: EN.always }), /^err another request/);
   assert.match(note(a.ax, { label: 'Permission request: Run ls' }), /^err another request/);
   assert.deepEqual(a.pressed, []);
 });
 
 test('a choice the card does not offer: the menu closes again and nothing is allowed', () => {
   const a = app({ menu: ['once'] });
-  assert.match(pick(a.ax, { label: LABEL, choice: 'auto' }), /^err the card does not offer/);
+  assert.match(pick(a.ax, { label: LABEL, choice: 'auto', name: EN.auto }), /^err the card does not offer/);
   assert.deepEqual([a.pressed, a.open], [['more', 'more'], false]);
   assert.match(pick(a.ax, { label: LABEL, choice: 'once; rm' }), /^err/);
 });
 
 test('a press the app ignored is reported, and never repeated', () => {
   const a = app({ deaf: true });
-  assert.match(pick(a.ax, { label: LABEL, choice: 'always' }), /^err the card is still open/);
+  assert.match(pick(a.ax, { label: LABEL, choice: 'always', name: EN.always }), /^err the card is still open/);
   assert.deepEqual(a.pressed, ['always']);
 });
 
@@ -116,4 +117,48 @@ test('a note: opens the field of the card and puts the cursor there, denying not
   assert.deepEqual([a.pressed, a.focused, a.gone], [['note'], 'field', false]);
   assert.equal(note(a.ax, {}), 'ok note', 'the pad may not have read the card yet, and the field can be open');
   assert.match(note(app({ withNote: false }).ax, {}), /^err the card takes no note/);
+});
+
+test('a card without a name of its own cannot be told from another, so nothing on it is offered or pressed', () => {
+  const a = app({ names: { ...IT, group: '' } });
+  a.root = (old => () => { const r = old(); for (const c of r.children) c.names = c.names.filter(Boolean); r.children = r.children.slice(1); return r; })(a.root);
+  assert.match(read(a.ax).error, /no name/);
+  assert.match(pick(a.ax, { label: '', choice: 'always', name: IT.always }), /^err/);
+  assert.deepEqual(a.pressed, []);
+});
+
+test('a choice goes only to the very option that was on the pad, never to one that reaches further', () => {
+  const a = app({ lead: 'always', menu: ['once'], names: { ...EN, always: 'Allow for all tasks' } });
+  assert.match(pick(a.ax, { label: LABEL, choice: 'always', name: 'Allow for this session' }), /^err the card does not offer/);
+  assert.match(pick(a.ax, { label: LABEL, choice: 'always' }), /^err/, 'nor without saying which one');
+  assert.ok(!a.pressed.includes('always'));
+  assert.equal(read(app({ names: { ...EN, always: 'Always allow reads on this host' } }).ax).choices[0].detail, 'Always allow reads on this host', 'the pad shows a name that says more');
+});
+
+test('another chat on screen, or a press that waited too long: nothing is pressed', () => {
+  for (const why of ['moved', 'late']) {
+    const a = app();
+    a[why] = true;
+    assert.match(pick(a.ax, { label: LABEL, choice: 'always', name: EN.always }), /^err/);
+    assert.match(note(a.ax, { label: LABEL }), /^err/);
+    assert.deepEqual(a.pressed, []);
+  }
+});
+
+test('the chat, or the request, changes while the menu opens: the item is not pressed', () => {
+  for (const change of [a => { a.moved = true; }, a => { a.names = a.names; a.root().children; a.swapped = true; }]) {
+    const a = app();
+    const press = a.ax.press;
+    a.ax.press = e => { const r = press(e); if (e.key === 'more' && a.open) { change(a); if (a.swapped) { const root = a.root; a.root = () => { const t = root(); t.children[1].names = ['Permission request: Run ls']; return t; }; } } return r; };
+    assert.match(pick(a.ax, { label: LABEL, choice: 'auto', name: EN.auto }), /^err/);
+    assert.ok(!a.pressed.includes('auto'));
+  }
+});
+
+test('the app log tells whether the chat on screen changed since', () => {
+  const focus = id => `2027-01-01 [info] [CCD] LocalSessions.setFocusedSession: sessionId=${id}\n`;
+  assert.equal(leftChat('', 'local_a'), false);
+  assert.equal(leftChat(`other\n${focus('local_a')}`, 'local_a'), false);
+  for (const log of [focus('local_b'), focus('null'), focus('local_b') + focus('local_a'), '[startup-perf] main window created\n']) assert.equal(leftChat(log, 'local_a'), true, log);
+  assert.equal(leftChat(null, 'local_a'), true, 'a log that cannot be read');
 });

@@ -33,6 +33,7 @@ const C = require('./controls');
 const A = require('./actions');
 const Layout = require('./layout');
 const { Deck, isPresent } = require('./device');
+const { CLAUDE_LOGS } = require('./platform');
 const { Store, loadConfig, configError, configStamp, DECK_DIR, STATE_DIR, CONFIG_FILE, readJson } = require('./store');
 const { createLayoutWatch } = require('./layout-watch');
 const { saveSetting } = require('./config-edit');
@@ -317,36 +318,57 @@ function appAsk() {
   const chat = process.platform === 'darwin' && !aimed() && activeProviderId() === 'claude' && activeHost() === 'local'
     && D.assistantWaiting() === undefined && !D.arriving() && !appClosed('claude', 'local') && active().all.get((active().focused || {}).id);
   // A plan is answered with its own buttons.
-  if (!chat || !chat.card || chat.onScreen === false || /ExitPlanMode/.test(chat.detail || '')) { appCard = null; return null; }
+  // Only a chat the app says is on screen: its buttons are pressed where nothing else tells whose they are.
+  if (!chat || !chat.card || chat.onScreen !== true || /ExitPlanMode/.test(chat.detail || '')) { appCard = null; return null; }
   // The hook's word changes while one card is open (a reminder names no tool): only another tool is another card.
   const tool = (/^Allow (.+)\?$/.exec(chat.detail || '') || [])[1];
   if (!appCard || appCard.chat !== chat.key || (tool && appCard.tool !== tool)) {
-    appCard = { app: true, chat: chat.key, title: chat.title, tool: tool || 'Claude', label: '', summary: '', choices: [] };
+    appCard = { app: true, chat: chat.key, id: chat.hostId, title: chat.title, tool: tool || 'Claude', label: '', summary: '', choices: [] };
   }
   return appCard;
 }
-// Sends one command about that card. done(ok, found): `found` is what a reading gave.
-function cardCommand(cmd, done) {
+// Sends one command about that card. done(ok, found): `found` is what a reading gave. The helper needs a
+// moment to get to the buttons, so it gets what it takes to see that the chat is still the one on
+// screen: where the app's log ended when the deck last made sure of that.
+const CARD_MS = 6000;
+function cardCommand(ask, cmd, done) {
+  const file = path.join(CLAUDE_LOGS, 'main.log');
+  let pos = -1;
+  try { pos = fs.statSync(file).size; } catch {}
+  if (pos < 0 || openChat() !== ask.id) { log('card: the chat is not on screen any more'); done(false, null); return; }
   let found = null;
   const id = onDone(ok => { cardReads.delete(id); done(ok, found); }, 30000);
   if (cmd.do === 'read') cardReads.set(id, r => { found = r; });
-  runAction([{ op: 'card', ...cmd, id }], 'claude', 'local');
+  runAction([{ op: 'card', ...cmd, chat: ask.id, log: { file, pos }, until: Date.now() + CARD_MS, id }], 'claude', 'local');
 }
 function readCard(ask) {
-  cardCommand({ do: 'read' }, (ok, found) => {
+  const mine = ask.reading = {};
+  cardCommand(ask, { do: 'read' }, (ok, found) => {
     if (!found || found.error) log(`card: not read, ${(found && found.error) || (ok ? 'no answer' : 'the helper failed')}`);
+    if (ask.reading !== mine) return; // opened again since
+    ask.reading = null;
     allowPage.fill(ask, found || { error: 'not read' });
+    // Allow once was pressed meanwhile.
+    if (mine.once) {
+      if (found && found.label) ask.label = found.label; // the page closed with that press, so fill() did not
+      // Without a reading there is no telling whether it is still the same request.
+      const why = found && found.label ? answerCard(ask, 'allow', null, mine.once.index) : 'the card was not read';
+      if (why) { log(`card: once not sent, ${why}`); showAlert(mine.once.index); }
+    }
     draw();
   });
 }
 function cardNote(ask, k) {
-  cardCommand({ do: 'note', label: allowPage.isOpen() ? ask.label : '' }, ok => { log(`card: note ${ok ? 'opened' : 'not opened'}`); if (!ok) showAlert(k.index); });
+  cardCommand(ask, { do: 'note', label: allowPage.isOpen() ? ask.label : '' }, ok => { log(`card: note ${ok ? 'opened' : 'not opened'}`); if (!ok) showAlert(k.index); });
 }
-// Once the card was read, every allow names the request it is for; before, Allow once is the shortcut.
+// Once the card was read, every allow names the request and the very option it is for. While it is
+// being read its menu is open and the app takes no shortcut, so Allow once waits for that.
 function answerCard(ask, behavior, picked, i) {
-  if (appAsk() !== ask) return 'the card is gone';
+  if (appAsk() !== ask || openChat() !== ask.id) return 'the card is gone';
+  if (behavior === 'allow' && ask.reading) { ask.reading.once = { index: i }; return null; }
   const choice = picked || (behavior === 'allow' && ask.label ? 'once' : null);
-  if (choice) cardCommand({ do: 'pick', label: ask.label, choice }, ok => { log(`card: ${choice} ${ok ? 'pressed' : 'failed'}`); if (!ok) showAlert(i); });
+  const option = ask.choices.find(c => c.id === choice);
+  if (choice) cardCommand(ask, { do: 'pick', label: ask.label, choice, name: option && option.name }, ok => { log(`card: ${choice} ${ok ? 'pressed' : 'failed'}`); if (!ok) showAlert(i); });
   else runAction(activeProvider().actions[behavior === 'allow' ? 'approve' : 'reject'](false));
   return null;
 }

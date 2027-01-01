@@ -377,6 +377,12 @@ test('Always allow applies what Claude Code suggested, and the deck knows how fa
   assert.deepEqual(r.decision, { behavior: 'allow', updatedPermissions: [SUGGEST.rule] });
 });
 
+test('a suggestion too long to show whole is not offered', async () => {
+  const long = { ...SUGGEST.rule, rules: [{ toolName: 'Bash', ruleContent: 'x'.repeat(300) }, { toolName: 'Write' }] };
+  const r = await choose({ permission_suggestions: [long] }, 'always');
+  assert.deepEqual([r.choices.map(c => c.id), r.why], [['auto'], 'that choice is not offered']);
+});
+
 test('Always allow that switches the mode stays in the session: no rule is saved unsaid', async () => {
   const r = await choose({ permission_suggestions: [SUGGEST.rule, SUGGEST.dir, SUGGEST.edits] }, 'always');
   assert.deepEqual(r.choices[0], { id: 'always', scope: 'acceptEdits', detail: '/w/other' });

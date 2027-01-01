@@ -3,8 +3,10 @@
 //
 // Its argument is JSON, with the path of app-card.js as `lib` (sendkeys-mac.js):
 //   {"do":"read"}                                what the card offers, as JSON
-//   {"do":"pick","choice":"always","label":""}   press that choice, if the card still has that label
+//   {"do":"pick","choice":"always","name":"","label":""}   press that very option of the card with that label
 //   {"do":"note","label":""}                     open the card's note field
+// With `chat` and `log` ({ file, pos }: the app's log, and its size when the pad was pressed) nothing is
+// pressed once another chat came on screen, nor after `until` (ms since 1970).
 //
 // Chromium shows its page to accessibility clients only once AXManualAccessibility is set on the
 // app, and then takes a moment to build the tree, hence the retries (as in call-button-mac.jxa).
@@ -23,6 +25,18 @@ const text = (el, name) => {
   const s = v ? ObjC.unwrap(v) : '';
   return typeof s === 'string' ? s : '';
 };
+
+// What was added to the log, or null when it cannot be told.
+function since(log) {
+  const h = log && $.NSFileHandle.fileHandleForReadingAtPath($(log.file));
+  if (!h || h.isNil()) return null;
+  const size = Number(h.seekToEndOfFile);
+  if (size < log.pos) return null; // a new file
+  h.seekToFileOffset(log.pos);
+  const text = $.NSString.alloc.initWithDataEncoding(h.readDataToEndOfFile, $.NSISOLatin1StringEncoding);
+  h.closeFile;
+  return ObjC.unwrap(text);
+}
 
 function run(argv) {
   const cmd = JSON.parse(argv[0]);
@@ -45,9 +59,11 @@ function run(argv) {
     press: el => $.AXUIElementPerformAction(el, $('AXPress')) === 0,
     focus: el => $.AXUIElementSetAttributeValue(el, $('AXFocused'), $.kCFBooleanTrue),
     wait: ms => delay(ms / 1000),
+    moved: () => card.leftChat(since(cmd.log), cmd.chat),
+    late: () => Date.now() > cmd.until,
   };
   const source = ObjC.unwrap($.NSString.stringWithContentsOfFileEncodingError($(cmd.lib), $.NSUTF8StringEncoding, null));
-  const card = new Function(`${source}\nreturn { cardIn, read, pick, note };`)();
+  const card = new Function(`${source}\nreturn { cardIn, read, pick, note, leftChat };`)();
   for (let i = 0; i < 6 && !card.cardIn(ax); i++) delay(0.2);
   if (cmd.do === 'read') return JSON.stringify(card.read(ax));
   if (cmd.do === 'pick') return card.pick(ax, cmd);

@@ -59,7 +59,7 @@ test('keys drive the chosen rc session', { skip: process.platform === 'win32' },
 
 test('a permission card of the Claude app: held, Approve shows what it offers and Reject opens its note', { skip: process.platform === 'win32' }, async () => {
   assert.deepEqual(await simulate('card'), {
-    plain: true, badge: true, page: true, stays: true, closed: true,
-    sent: ['note', 'read', 'pick auto Permission request: Run rm old.txt'], typed: 0,
+    plain: true, badge: true, page: true, stays: true, closed: true, waits: true,
+    sent: ['note', 'read', 'pick auto Allow and switch to Auto Permission request: Run rm old.txt', 'read', 'pick once Permission request: Run rm old.txt'], typed: 0,
   });
 });
