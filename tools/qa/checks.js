@@ -2,7 +2,8 @@
 // they show, as a person finds them, and every check reads the result off the pad or from the app.
 //
 // `kinds`: mock, with made-up sessions; scripted, with the real Claude Code and a made-up model; real,
-// with real Claude. A check gets { sim, claude, press, shows, ready, until }.
+// with real Claude. A check gets { sim, claude, press, shows, ready, until }. `beside`: made-up sessions
+// of the Claude app next to the real one; `open`: the one on screen.
 const PROMPT = {
   command: c => `Use the Bash tool once to run exactly this, then stop, without another tool. The shell command: ${c}`,
   question: 'Use the AskUserQuestion tool once, with two choices, Postgres and SQLite. The question: Which database?',

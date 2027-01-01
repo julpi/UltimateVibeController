@@ -47,7 +47,7 @@ async function one(check, kind, { tree, sessions, model, realModel, answerMs }) 
   const slow = [];
   const at = Date.now();
   let claude = null;
-  const sim = await startSim(mock ? { sessions, open: check.open || 'login' } : {});
+  const sim = await startSim(mock || check.beside ? { sessions, open: check.open || 'login' } : {});
   try {
     const hand = hands(sim, slow, answerMs);
     if (!mock) claude = await startClaude({ sim, plugin: path.join(tree, 'plugin'), ...(kind === 'scripted' ? { url: model.url } : { model: realModel }) });
