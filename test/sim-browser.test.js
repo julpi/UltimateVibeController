@@ -26,6 +26,8 @@ before(async () => {
 });
 after(async () => { if (browser) await browser.close(); if (server) await server.close(); if (sim) await sim.stop(); });
 const middle = async id => { const b = await view.locator(`#${id}`).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+// Let go only once the deck has taken it for a hold: a busy computer may see the finger come down late.
+const held = async id => { await sim.until(() => /opacity="0\.32"/.test(sim.svg(id))); await view.waitForTimeout(100); };
 const actions = () => sim.log.map(l => (/gesture (\w+) on (\w+)/.exec(l) || []).slice(1).join(' ')).filter(Boolean);
 
 test('only someone with the address gets in', async () => {
@@ -95,7 +97,7 @@ test('the keyboard is the app\'s until you hand it over, and again once a key ha
 test('a key held down on the keyboard is a hold, and Esc gives the keyboard back', { skip }, async () => {
   await view.click('#keyboard');
   await view.keyboard.down('KeyD');
-  await view.waitForTimeout(850);
+  await held('key12');
   await view.keyboard.up('KeyD');
   await sim.until(() => actions().at(-1) === 'long key12');
   await view.keyboard.press('Escape');

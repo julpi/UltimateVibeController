@@ -25,9 +25,24 @@ const mode = process.argv[2];
 export const linked = env => env.DECK_LINK === '1'
   || (env.CLAUDE_CODE_ENVIRONMENT_KIND === 'bridge' && env.CLAUDE_CODE_ENTRYPOINT !== 'claude-desktop');
 
-// These wait for an answer or a plan review, which one yes or no cannot give: the deck shows them
-// as waiting and leaves the answer to the app.
-const WAITING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
+// The Claude app's own sessions: only their questions with choices come to the deck. The rest of them
+// is driven through the app, and their state is kept by hooks/claude-deck-hook.mjs.
+export const inApp = env => env.CLAUDE_CODE_ENTRYPOINT === 'claude-desktop';
+const ASK = 'AskUserQuestion';
+// Whether an event means that a question of its session is over, wherever it was answered.
+const settles = ev => !ev.agent_id && (ev.tool_name ? ev.tool_name === ASK && ev.hook_event_name !== 'PreToolUse'
+  : ['Stop', 'StopFailure', 'UserPromptSubmit', 'SessionEnd'].includes(ev.hook_event_name));
+
+// These wait for more than a yes or no. A question's choices go to the deck (questionsOf); a plan
+// to review only shows as waiting there, and its answer is left to the app.
+const WAITING_TOOLS = new Set([ASK, 'ExitPlanMode']);
+
+// Tools served through claude.ai: its connectors, and the servers Remote Control hands a session.
+// claude.ai can hold such a call for an approval of its own, which a hook's allow does not give: the
+// call is refused after a press that looked fine. A hook cannot tell a held call from another one,
+// so all of them are left to the app.
+const APP_SOURCES = new Set(['claudeai', 'dynamic']);
+const appOnly = ev => APP_SOURCES.has(ev.mcp_server && ev.mcp_server.source);
 
 export function stateFor(ev) {
   switch (ev.hook_event_name) {
@@ -50,6 +65,25 @@ export function summary(ev) {
   const i = ev.tool_input || {};
   const text = i.command || i.file_path || i.notebook_path || i.url || i.query || i.pattern || i.description || '';
   return String(text || JSON.stringify(i)).replace(/\s+/g, ' ').slice(0, 200);
+}
+
+// The questions of an AskUserQuestion request as the deck shows them, or null when it could not show
+// them whole: then the app's own card stands alone.
+export function questionsOf(ev) {
+  const list = ev.tool_input && ev.tool_input.questions;
+  if (!Array.isArray(list) || !list.length) return null;
+  const out = [];
+  for (const q of list) {
+    if (!q || !q.question || !Array.isArray(q.options) || !q.options.length || !q.options.every(o => o && o.label)) return null;
+    out.push({
+      question: String(q.question), header: String(q.header || ''), multiSelect: !!q.multiSelect,
+      options: q.options.map(o => ({ label: String(o.label), description: String(o.description || '') })),
+    });
+  }
+  // An answer goes back under its question's words, so two with the same words would share one.
+  if (new Set(out.map(q => q.question)).size < out.length) return null;
+  // The deck drops a line longer than 65536 (src/link.js).
+  return JSON.stringify(out).length > 60000 ? null : out;
 }
 
 function writeState(ev, next) {
@@ -91,20 +125,34 @@ function lines(sock, onLine) {
 }
 
 // Waits for the deck's word on one request. No deck, or a deck that goes away: no decision.
-function askDeck(ev) {
+// `chat`: the app's id of the chat, for a session of the Claude app.
+function askDeck(ev, questions, chat) {
   const sock = net.connect(SOCKET);
   sock.on('error', () => process.exit(0));
   sock.on('close', () => process.exit(0));
   sock.on('connect', () => sock.write(JSON.stringify({
-    type: 'permission', session: ev.session_id, tool: ev.tool_name || 'tool', summary: summary(ev),
+    type: 'permission', session: ev.session_id, tool: ev.tool_name || 'tool', summary: questions ? questions[0].question : summary(ev),
+    ...(questions && { questions }), ...(chat !== undefined && { chat }),
   }) + '\n'));
   lines(sock, m => {
     if (m.behavior !== 'allow' && m.behavior !== 'deny') return;
+    // Allowed without an answer, a question would come back empty.
+    if (questions && m.behavior === 'allow' && !m.answers) process.exit(0);
     const decision = m.behavior === 'allow'
-      ? { behavior: 'allow' }
-      : { behavior: 'deny', message: 'Rejected by the user on their desk controller.' };
+      ? { behavior: 'allow', ...(questions && { updatedInput: { ...ev.tool_input, answers: m.answers } }) }
+      : { behavior: 'deny', message: questions ? 'The user skipped this question on their desk controller, without answering.' : 'Rejected by the user on their desk controller.' };
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } }), () => process.exit(0));
   });
+}
+
+// Tells the deck that a request waits on the phone, for as long as it does: Claude Code ends this hook
+// when the request is answered, and the deck hangs up when the session works again. It never decides.
+function holdOpen(ev) {
+  const sock = net.connect(SOCKET);
+  sock.on('error', () => process.exit(0));
+  sock.on('close', () => process.exit(0));
+  sock.on('connect', () => sock.write(JSON.stringify({ type: 'elsewhere', session: ev.session_id, tool: ev.tool_name || 'tool' }) + '\n'));
+  sock.resume();
 }
 
 // One line to the deck for the session's life, reopened when the deck restarts. Ends with its parent.
@@ -127,15 +175,28 @@ function tell(body) {
   sock.on('connect', () => sock.end(JSON.stringify(body) + '\n', () => process.exit(0)));
 }
 
+function app(ev) {
+  if (!ev.session_id) return;
+  if (mode === 'event' && settles(ev)) return tell({ type: 'settled', session: ev.session_id });
+  const questions = mode === 'permission' && ev.tool_name === ASK ? questionsOf(ev) : null;
+  if (questions) askDeck(ev, questions, process.env.CLAUDE_CODE_HOST_SESSION_ID || '');
+}
+
 function main() {
-  if (!linked(process.env)) return;
+  if (!linked(process.env)) {
+    if (inApp(process.env) && (mode === 'event' || mode === 'permission')) app(JSON.parse(readStdin() || '{}'));
+    return;
+  }
   if (mode === 'bridge') return bridge(process.argv[3]);
   const input = JSON.parse(readStdin() || '{}');
   if (mode === 'tell') return tell(input);
   if (!input.session_id || input.agent_id && mode === 'event') return;
   const next = stateFor(input);
   if (next) writeState(input, next);
-  if (mode === 'permission' && !WAITING_TOOLS.has(input.tool_name)) askDeck(input);
+  if (mode !== 'permission') return;
+  if (appOnly(input)) return holdOpen(input);
+  const questions = input.tool_name === ASK ? questionsOf(input) : null;
+  if (questions || !WAITING_TOOLS.has(input.tool_name)) askDeck(input, questions);
 }
 // Imported by the tests, run by the hooks.
 if (['event', 'permission', 'bridge', 'tell'].includes(mode)) { try { main(); } catch { process.exit(0); } }
