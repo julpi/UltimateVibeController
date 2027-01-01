@@ -78,8 +78,6 @@ process.on('unhandledRejection', e => log(`unhandled: ${(e && e.stack) || e}`));
 // processes open the pad at once, and they then fight over it: doubled key presses and interleaved
 // image writes.
 if (!claim(path.join(DECK_DIR, 'deck.pid'), { log })) process.exit(0);
-// A simulated deck, which has a home folder of its own, closes nothing.
-if (process.platform === 'darwin' && os.homedir() === os.userInfo().homedir) closeWindows({ log });
 
 // ---------- key sender (one long-lived helper: PowerShell on Windows, Node + osascript on macOS) ----------
 let helper = null;
@@ -1716,4 +1714,7 @@ link.start();
 // actions.json and layout.schema.json, for whoever edits the layout section.
 writeEditorFiles(DECK_DIR, log);
 connect();
-startMenubar();
+// The pad does not wait for it, but the icon does: a simulator window has the same one (only-one.js).
+// A simulated deck, which has a home folder of its own, closes nothing.
+const mine = process.platform === 'darwin' && os.homedir() === os.userInfo().homedir;
+(mine ? closeWindows({ log }) : Promise.resolve()).then(startMenubar);

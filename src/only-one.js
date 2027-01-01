@@ -9,21 +9,25 @@
 // any number of them may run. On Windows the deck that runs stays and the new one leaves: a process
 // there cannot be asked to end, only cut off.
 const fs = require('node:fs');
-const { execFileSync } = require('node:child_process');
+const { execFile, execFileSync } = require('node:child_process');
 
 const LABELS = ['com.vibecontroller.deck', 'com.vibecontroller.deck-trial']; // install.sh, tools/trial.sh
 const PATIENCE_MS = 10000; // the deck puts the pad to sleep before it ends
-const DECK = /(^|[\s/])src\/main\.js(\s|$)/;
+const NODE = /(^|\/)node( |$)/; // however it was started: npm start, node ., ...
 const WINDOW = /(^|\/)node (.*\/)?tools\/sim\/browser\.js (.* )?--window( |$)/;
 const SHELL = /^\S*sh -/; // one that was told to start it
 
 // What reaches the computer; tests put their own in place.
+const LOOK = { encoding: 'utf8', timeout: 15000, env: { ...process.env, LC_ALL: 'C' } };
 const SYS = {
   pid: process.pid,
   uid: process.getuid ? process.getuid() : 0,
   platform: process.platform,
   log: () => {},
-  run: (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env: { ...process.env, LC_ALL: 'C' } }),
+  run: (cmd, args) => execFileSync(cmd, args, { ...LOOK, stdio: ['ignore', 'pipe', 'ignore'] }),
+  // The same two without holding anything up.
+  list: (cmd, args) => new Promise((yes, no) => execFile(cmd, args, { ...LOOK, maxBuffer: 1 << 26 }, (e, out) => (e ? no(e) : yes(out)))),
+  rest: ms => new Promise(r => setTimeout(r, ms)),
   kill: (pid, signal) => process.kill(pid, signal),
   wait: ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
   now: () => Date.now(),
@@ -44,11 +48,12 @@ function deckIn(file, sys) {
   const ps = what => {
     try { return s.run('/bin/ps', ['-ww', '-o', what, '-p', String(pid)]).trim(); } catch (e) { if (e.status === 1) return ''; throw e; }
   };
-  if (!DECK.test(ps('command='))) return null;
-  // The deck writes the file once it runs, so a process that began later is not the one meant.
+  if (!NODE.test(ps('command='))) return null;
+  // The deck writes the file once it runs, so a process that began later is not the one meant. ps leaves
+  // out the part of a second, which makes a start earlier, never later.
   let written;
   try { written = fs.statSync(file).mtimeMs; } catch { return null; }
-  return Date.parse(ps('lstart=')) > written + 2000 ? null : pid;
+  return Date.parse(ps('lstart=')) > written ? null : pid;
 }
 
 // Ends a process as Quit does, and waits for it. False if it is still there.
@@ -79,35 +84,58 @@ function unload(pid, s) {
 }
 
 // Makes this process the deck named in `file`, in place of any other. False if it cannot be, and has to end.
+//
+// Several can do this together, and one is left. The file is moved away before it is made anew: of any
+// number that move it only one gets it, and what it got says whom it took the place from. So a deck is
+// never pushed out without being ended.
 function claim(file, sys) {
   const s = { ...SYS, ...sys };
-  for (let i = 0; i < 20; i++) {
+  const taken = `${file}.${s.pid}`;
+  // Whether the deck named in `at` is out of the way.
+  const clear = at => {
     let other;
-    try { other = deckIn(file, s); } catch (e) { s.log(`cannot tell whether another deck runs (${e.message}); exiting`); return false; }
-    if (other && s.platform === 'win32') { s.log(`another deck is already running as pid ${other}; exiting`); return false; }
-    if (other) {
-      s.log(`taking over from the deck that runs as pid ${other}`);
-      unload(other, s);
-      if (alive(other, s) && !end(other, s)) { s.log(`the deck with pid ${other} does not end; exiting`); return false; }
-      if (Number(read(file)) !== other) continue; // another one got in meanwhile
+    try { other = deckIn(at, s); } catch (e) { s.log(`cannot tell whether another deck runs (${e.message}); exiting`); return false; }
+    if (!other) return true;
+    if (s.platform === 'win32') { s.log(`another deck is already running as pid ${other}; exiting`); return false; }
+    s.log(`taking over from the deck that runs as pid ${other}`);
+    unload(other, s);
+    if (!alive(other, s) || end(other, s)) return true;
+    s.log(`the deck with pid ${other} does not end; exiting`);
+    return false;
+  };
+  for (let i = 0; i < 20; i++) {
+    if (!clear(file)) return false;
+    let moved = true;
+    try { fs.renameSync(file, taken); } catch (e) { if (e.code !== 'ENOENT') throw e; moved = false; }
+    // Another one may have put its number there since.
+    if (moved && !clear(taken)) {
+      try { fs.linkSync(taken, file); } catch {} // it stays the deck, unless there is a newer one
+      fs.rmSync(taken, { force: true });
+      return false;
     }
-    // Made anew and only if it is not there, so that of two started together the later one sees the other.
-    fs.rmSync(file, { force: true });
+    fs.rmSync(taken, { force: true });
     try { fs.writeFileSync(file, String(s.pid), { flag: 'wx' }); return true; } catch (e) { if (e.code !== 'EEXIST') throw e; }
   }
   s.log('other decks keep starting; exiting');
   return false;
 }
 
-// Closes the simulator's windows, of any version. The simulator puts its own things away.
-function closeWindows(sys) {
+// Closes the simulator's windows, of any version, and resolves when they are gone. The simulator puts its
+// own things away.
+async function closeWindows(sys) {
   const s = { ...SYS, ...sys };
   let list;
-  try { list = s.run('/bin/ps', ['-x', '-ww', '-U', String(s.uid), '-o', 'pid=,command=']); } catch (e) { s.log(`simulator windows not looked for: ${e.message}`); return; }
-  for (const [, pid, command] of list.matchAll(/^\s*(\d+) (.*)$/gm)) {
-    if (Number(pid) === s.pid || !WINDOW.test(command) || SHELL.test(command)) continue;
-    s.log(`closing the simulator window of pid ${pid}`);
-    end(Number(pid), s);
+  try { list = await s.list('/bin/ps', ['-x', '-ww', '-U', String(s.uid), '-o', 'pid=,command=']); } catch (e) { s.log(`simulator windows not looked for: ${e.message}`); return; }
+  const windows = [...list.matchAll(/^\s*(\d+) (.*)$/gm)]
+    .filter(([, pid, command]) => Number(pid) !== s.pid && WINDOW.test(command) && !SHELL.test(command))
+    .map(([, pid]) => Number(pid));
+  for (const signal of ['SIGTERM', 'SIGKILL']) {
+    const open = windows.filter(pid => alive(pid, s));
+    for (const pid of open) {
+      s.log(`closing the simulator window of pid ${pid}${signal === 'SIGKILL' ? ', which did not close when asked' : ''}`);
+      try { s.kill(pid, signal); } catch {} // gone by itself
+    }
+    for (const until = s.now() + PATIENCE_MS; s.now() < until && open.some(pid => alive(pid, s));) await s.rest(50);
   }
 }
 

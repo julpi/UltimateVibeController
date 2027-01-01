@@ -45,12 +45,12 @@ test('the window opens at once, shows the deck, presses its keys, and Quit ends 
   assert.ok(sim.log.some(l => /gesture single on key7/.test(l)), sim.log.slice(-5).join('\n'));
 });
 
-test('the window opens only without a deck beside it, and in place of any other', () => {
+test('the window opens only without a deck beside it, and in place of any other', async () => {
   const closed = [];
   const closeWindows = () => closed.push('windows');
-  assert.throws(() => alone({ deckIn: () => 42, closeWindows }), /Vibe Controller is running.*npm run sim/s);
+  await assert.rejects(() => alone({ deckIn: () => 42, closeWindows }), /Vibe Controller is running.*npm run sim/s);
   assert.deepEqual(closed, []);
-  alone({ deckIn: () => null, closeWindows });
+  await alone({ deckIn: () => null, closeWindows });
   assert.deepEqual(closed, ['windows']);
 });
 

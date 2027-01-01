@@ -47,6 +47,7 @@ function computer(t, procs = {}) {
       return '';
     },
   };
+  Object.assign(c.sys, { list: async (...a) => c.sys.run(...a), rest: async ms => { c.time += ms; } });
   c.claim = () => claim(c.file, c.sys);
   c.holds = pid => fs.writeFileSync(c.file, String(pid));
   c.holder = () => fs.readFileSync(c.file, 'utf8');
@@ -84,6 +85,15 @@ for (const label of [LABEL, `${LABEL}-trial`]) {
     assert.deepEqual(c.done, [`bootout gui/501/${label}`]);
   });
 }
+
+test('a deck started in any other way counts too', t => {
+  for (const command of ['node .', '/opt/homebrew/bin/node --inspect src/main']) {
+    const c = computer(t, { 42: { command } });
+    c.holds(42);
+    assert.equal(c.claim(), true);
+    assert.deepEqual(c.done, ['SIGTERM 42'], command);
+  }
+});
 
 test('a login item that runs another process is left alone', t => {
   const c = computer(t, { 42: { command: DECK }, 43: { command: DECK, agent: LABEL } });
@@ -140,6 +150,33 @@ test('of several started together one is left', t => {
   assert.equal(c.holder(), '100');
 });
 
+// Another one claims at each step of this one: whatever the moment, one of the two is left.
+test('another that claims at any moment of it: one is left', t => {
+  for (const before of [null, 42]) for (let step = 0; step < 12; step++) {
+    const c = computer(t, { 77: { command: DECK }, [ME]: { command: DECK } });
+    if (before) c.holds(before); // gone, or not there
+    const { rmSync, renameSync, writeFileSync, readFileSync, statSync } = fs;
+    const real = { rmSync, renameSync, writeFileSync, readFileSync, statSync };
+    let n = 0;
+    let other = null;
+    const cut = f => (...a) => {
+      if (n++ === step) {
+        Object.assign(fs, real);
+        other = claim(c.file, { ...c.sys, pid: 77 });
+      }
+      return f(...a);
+    };
+    let mine;
+    try {
+      for (const [k, f] of Object.entries(real)) fs[k] = cut(f);
+      mine = c.claim();
+    } finally { Object.assign(fs, real); }
+    const left = [mine && c.procs[ME] && ME, (other ?? false) && c.procs[77] && 77].filter(Boolean);
+    assert.equal(left.length, 1, `step ${step}: ${left} run; ${c.done}`);
+    assert.equal(c.holder(), String(left[0]));
+  }
+});
+
 test('whether the deck runs', t => {
   const c = computer(t, { 42: { command: DECK }, 43: { command: 'vim' } });
   assert.equal(deckIn(c.file, c.sys), null);
@@ -149,7 +186,7 @@ test('whether the deck runs', t => {
   assert.equal(deckIn(c.file, c.sys), null);
 });
 
-test('the simulator windows are closed, and nothing else', t => {
+test('the simulator windows are closed, and nothing else', async t => {
   const c = computer(t, {
     [ME]: { command: WINDOW },
     50: { command: WINDOW },
@@ -160,14 +197,27 @@ test('the simulator windows are closed, and nothing else', t => {
     55: { command: DECK },
     56: { command: '/usr/bin/vim tools/sim/browser.js --window' },
   });
-  closeWindows(c.sys);
+  await closeWindows(c.sys);
   assert.deepEqual(c.done, ['SIGTERM 50', 'SIGTERM 51']);
 });
 
-test('without a list of what runs, no window is closed and the deck starts all the same', t => {
+test('a window that does not close holds up nothing else', async t => {
+  const c = computer(t, { 50: { command: WINDOW, deaf: true }, 51: { command: WINDOW } });
+  const closing = closeWindows(c.sys);
+  assert.ok(closing instanceof Promise);
+  await closing;
+  assert.deepEqual(c.done, ['SIGTERM 50', 'SIGTERM 51', 'SIGKILL 50']);
+});
+
+test('the deck has the pad before it looks for windows, and its icon after', () => {
+  const main = fs.readFileSync(require.resolve('../src/main'), 'utf8');
+  assert.match(main, /\nconnect\(\);\n[\s\S]*closeWindows\(\{ log \}\)[\s\S]*\.then\(startMenubar\)/);
+});
+
+test('without a list of what runs, no window is closed and the deck starts all the same', async t => {
   const c = computer(t, { 50: { command: WINDOW } });
   c.noPs = true;
-  closeWindows(c.sys);
+  await closeWindows(c.sys);
   assert.deepEqual(c.done, []);
 });
 
@@ -213,6 +263,6 @@ test('real processes: a simulator window is found in the list', { skip: process.
   await new Promise(done => p.stdout.once('data', done));
   // Looks for it without ending any that may be open on this computer.
   const found = [];
-  closeWindows({ kill: (pid, signal) => { if (signal) found.push(pid); else throw Object.assign(new Error(), { code: 'ESRCH' }); } });
+  await closeWindows({ kill: (pid, signal) => { if (signal) found.push(pid); else if (found.includes(pid)) throw Object.assign(new Error('gone'), { code: 'ESRCH' }); } });
   assert.ok(found.includes(p.pid), `${p.pid} not in ${found}`);
 });

@@ -90,10 +90,10 @@ function options(argv) {
 }
 
 // The window has the deck's icon in the menu bar, so there is never one beside the other (src/only-one.js).
-function alone({ deckIn, closeWindows } = OnlyOne) {
+async function alone({ deckIn, closeWindows } = OnlyOne) {
   const pid = deckIn(path.join(os.homedir(), 'Library', 'Application Support', 'ClaudeDeck', 'deck.pid'));
   if (pid) throw new Error(`Vibe Controller is running (pid ${pid}), and only one can be in the menu bar. \`npm run sim\` without --window opens the simulator in the browser instead.`);
-  closeWindows({ log: m => console.log(m) });
+  await closeWindows({ log: m => console.log(m) });
 }
 
 // Calls `stop` once the process that started this one is gone: a terminal closed, an npm that was killed.
@@ -106,7 +106,7 @@ function endWith(stop, parent = () => process.ppid, ms = 1000, first = parent())
 async function main() {
   const o = options(process.argv.slice(2));
   const starter = process.ppid;
-  if (o.window) alone();
+  if (o.window) await alone();
   const sim = await startSim({ ...SCENARIOS[o.scenario], config: o.config });
   const stop = async () => { await sim.stop(); process.exit(0); };
   process.on('SIGINT', stop);
@@ -128,7 +128,7 @@ async function main() {
     let window;
     try {
       const helper = build();
-      alone(); // building takes a while, and a deck may have started since
+      await alone(); // building takes a while, and a deck may have started since
       window = openWindow(sim, helper);
     } catch (e) { await sim.stop(); throw e; }
     const { over } = window;
