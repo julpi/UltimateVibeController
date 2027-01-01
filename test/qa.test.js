@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { qa } = require('../tools/qa');
+const { qa, choose } = require('../tools/qa');
 const { judge } = require('../tools/qa/tester');
 const { answer } = require('../tools/qa/model');
 const { CHECKS } = require('../tools/qa/checks');
@@ -42,14 +42,14 @@ afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const check = kind => ({ name: kind, kind, passed: results[kind], ms: 1, ...(results[kind] ? {} : { why: 'because' }) });
 const run = (more = {}) => qa({
-  repo, number: 7, log: () => {},
+  repo, number: 7, log: () => {}, feature: 'the new key',
   pull: () => ({ title: 'A change', body: '', head: { sha: git('rev-parse', 'change'), repo: { full_name: 'me/it' } }, base: { ref: 'main', repo: { full_name: 'me/it' } } }),
   status: (sha, state, text, context) => told.push({ sha, state, text, context }),
   work: {
     prepare() {},
     async tests(tree) { ran.push(fs.readdirSync(tree).filter(f => f !== '.git').sort().join()); return check('tests'); },
-    async checks({ kinds, told: t }) { kinds.forEach(k => t(check(k))); },
-    async tester({ diff }) { ran.push(`tester ${/\+one/.test(diff)}`); return tester; },
+    async checks({ kinds, words, told: t }) { ran.push(`${kinds} ${words}`); kinds.forEach(k => t(check(k))); },
+    async tester({ diff, feature }) { ran.push(`tester: ${feature || /\+one/.test(diff)}`); return tester; },
   },
   ...more,
 });
@@ -58,12 +58,37 @@ const states = () => told.map(t => t.state);
 test('it tests the change merged into today\'s main, and says so on the last commit', async () => {
   onMain('b', 'b');
   const head = git('rev-parse', 'change');
-  assert.equal((await run()).passed, true);
-  assert.deepEqual(ran, ['a,b,new', 'tester true']);
+  assert.equal((await run({ words: ['Stop'] })).passed, true);
+  assert.deepEqual(ran, ['a,b,new', 'mock,real Stop', 'tester: the new key']);
   assert.deepEqual(states(), ['pending', 'success']);
   assert.ok(told.every(t => t.sha === head && t.context === 'qa' && t.text.length <= 140));
-  assert.match(told[1].text, /4 of 4 checks, tester: passed, 30 steps, merged with main [0-9a-f]{7}/);
+  assert.match(told[1].text, /The feature on the simulator: 3 of 3 checks, tester: passed, 30 steps, merged with main [0-9a-f]{7}/);
   assert.equal(git('worktree', 'list').split('\n').length, 1);
+});
+
+test('one feature: the tests only when main has moved on, and it has to be said', async () => {
+  await run();
+  assert.deepEqual(ran, ['mock,real ', 'tester: the new key']);
+  await assert.rejects(run({ feature: '' }), /--feature/);
+});
+
+test('everything, for a release: all parts and the whole change; it covers any feature, not the other way round', async () => {
+  await run();
+  ran.length = 0;
+  await run({ full: true, feature: '' });
+  assert.deepEqual(ran, ['a,new', 'mock,scripted,real null', 'tester: true']);
+  ran.length = 0;
+  await run({ feature: 'another key' });
+  assert.deepEqual(ran, []);
+});
+
+test('the checks for a feature: by words of their names, and always one of each kind', () => {
+  const names = words => choose(CHECKS, words).map(c => c.name);
+  assert.equal(names([]).length, 2);
+  assert.ok(names(['stop ends a turn']).includes('Stop ends a turn'));
+  assert.equal(names(['stop ends a turn']).length, 2);
+  assert.ok(names(['the window']).length >= 3);
+  assert.throws(() => choose(CHECKS, ['no such thing']), /They are:/);
 });
 
 test('a pass holds while the merged tree is the same, and no longer', async () => {
@@ -71,6 +96,9 @@ test('a pass holds while the merged tree is the same, and no longer', async () =
   told.length = ran.length = 0;
   await run();
   assert.deepEqual([states(), ran], [['success'], []]);
+  await run({ feature: 'another key' });
+  assert.deepEqual(ran, ['mock,real ', 'tester: another key']);
+  told.length = 1;
   onMain('b', 'b');
   await run();
   assert.deepEqual(states(), ['success', 'pending', 'success']);

@@ -719,25 +719,34 @@ Tests use the same one: `startSim()` in `tools/sim/index.js`, with examples in `
 
 ### QA of a change
 
-`npm run qa -- 24` tests pull request 24 as a person would use it: merged into today's `main`, on a
-simulated pad of its own. It can run beside the real deck, and reaches no real app or session.
+```
+npm run qa -- 24 --feature "Skip on a question: hold it, and Claude goes on without an answer" --checks "a question"
+```
+
+tests what pull request 24 changes, and only that, as a person would use it: merged into today's
+`main`, on a simulated pad of its own. It can run beside the real deck, and reaches no real app or session.
 
 | Part | What happens |
 |---|---|
-| `tests` | `npm test` |
-| `mock` | whole tasks at the pad, such as answering a request in another chat, with made-up sessions |
-| `scripted` | the same with the real Claude Code, the plugin in this repository and a made-up model |
-| `real` | the same with real Claude |
-| `tester` | a Claude that did not write the change reads what it should do, looks at the screens, presses the keys and tries to break it |
+| `mock` | the checks you name that use made-up sessions, such as answering a request in another chat |
+| `real` | the checks you name that use the real Claude Code, with real Claude |
+| `tester` | a Claude that did not write the change tries the feature for a few minutes: it looks at the screens, presses the keys and tries to break it |
+| `tests` | `npm test`, only when `main` has moved on since the change was made |
 
-The result is the status `qa` on the pull request's last commit. It passes only if all five did, every
+`--checks` takes parts of the names in `tools/qa/checks.js`, with commas between them. One basic check of each
+kind is always done. A change to what the deck does brings its own checks.
+
+The result is the status `qa` on the pull request's last commit. It passes only if all parts did, every
 pressed key reacted within 200 ms, and nothing is left unseen that could send an answer to the wrong
 place: such a point has to be tried by a person. A pass holds while the merged result stays the same.
 Exit code 0 passed, 2 failed, 1 it broke.
 
-`real` and `tester` need Claude Code signed in on the computer it runs on, and use a little of its plan.
-While you work on a change, `-- 24 --only mock,scripted` runs some parts and tells GitHub nothing. The
-tasks are in `tools/qa/checks.js`; a change to what the deck does brings its own.
+`real` and `tester` need Claude Code signed in on the computer it runs on, and use a little of its plan; the
+report says how much. While you work on a change, `-- 24 --only mock,scripted` runs some parts and tells
+GitHub nothing (`scripted` is `real` with a made-up model).
+
+**`npm run qa -- 24 --full`** runs every check and has the tester go through the whole change. It is slow
+and uses far more of the plan, so it is for a release, when somebody asks for it.
 
 ### Tools
 

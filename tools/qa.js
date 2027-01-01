@@ -1,16 +1,21 @@
-// QA of a pull request of this repository: the deck as it would be with the change merged into today's
-// main, used from beginning to end, and GitHub is told whether it passed: the status `qa` on the pull
-// request's last commit. It can be merged only with that.
+// QA of a pull request of this repository: what it changes, used as a person would, on the deck as it
+// would be merged into today's main. GitHub is told whether it passed: the status `qa` on the pull
+// request's last commit. It is merged only with that.
 //
-//   node tools/qa.js 24                 all of it, and the status
-//   node tools/qa.js 24 --try           the same without telling GitHub or keeping the result
-//   node tools/qa.js 24 --only mock,scripted      some parts, for work on the change itself; implies --try
+//   node tools/qa.js 24 --feature "Skip on a question: hold it, and Claude goes on" --checks "a question,Stop ends"
+//                                       that feature alone: the checks with these words in their name (on
+//                                       their own, one basic check of each kind), then a short try of it
+//   node tools/qa.js 24 --full          everything. Slow and costly: for a release, when asked for
+//   ... --try                           the same without telling GitHub or keeping the result
+//   ... --only mock,scripted            some parts, for work on the change itself; implies --try
 //
 // The parts: tests (npm test), mock, scripted and real (qa/checks.js) and tester (qa/tester.js). The last
-// two need Claude Code signed in here, and use a little of its plan.
+// two need Claude Code signed in here, and use some of its plan; what the tester used is in the report.
+// For one feature, npm test runs only when main has moved on since the change was made, because nobody
+// has tried the two together, and a check with a real Claude is not done with a made-up model as well.
 //
-// A pass counts for the merged tree it was given for. Run again, it answers at once while that tree is
-// the same, and tests again when main or the change has moved on.
+// A pass counts for the merged tree and the feature it was given for. Run again, it answers at once while
+// they are the same, and tests again when main or the change has moved on.
 // Exit code: 0 passed, 2 failed, 1 it broke, which says nothing about the change: run it again.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -21,10 +26,27 @@ const { startTester } = require('./qa/tester');
 const { clean } = require('./qa/claude');
 
 const PARTS = ['tests', 'mock', 'scripted', 'real', 'tester'];
+// One check of each kind is always done: the deck shows the sessions, and a real Claude hears it.
+const BASIC = { mock: 'every session shows what it is doing', real: 'Approve runs the command Claude asks for' };
+
+// The checks for one feature. `words`: parts of their names.
+function choose(checks, words) {
+  const chosen = new Set();
+  for (const w of words) {
+    const found = checks.filter(c => c.name.toLowerCase().includes(w.trim().toLowerCase()));
+    if (!found.length) throw new Error(`no check has "${w}" in its name. They are:\n${checks.map(c => `- ${c.name}`).join('\n')}`);
+    found.forEach(c => chosen.add(c));
+  }
+  for (const [kind, name] of Object.entries(BASIC)) {
+    if (![...chosen].some(c => c.kinds.includes(kind))) checks.filter(c => c.name === name).forEach(c => chosen.add(c));
+  }
+  return checks.filter(c => chosen.has(c));
+}
 
 // pull(): the pull request as GitHub gives it. status(sha, state, text, context): tells GitHub.
 // work: how each part is done, { tests, checks, tester }, for tests of this file.
-async function qa({ repo, number, pull, status, work, only = null, trial = !!only, log = console.log, env = process.env }) {
+async function qa({ repo, number, pull, status, work, feature = '', words = [], full = false, only = null, trial = !!only, log = console.log, env = process.env }) {
+  if (!full && !feature && !only) throw new Error('say what to test: --feature "what it changes, and what a person does with it". Everything is --full, for a release');
   const git = (...args) => execFileSync('git', args, { cwd: repo, env, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const p = pull();
   if (!p.head.repo || p.head.repo.full_name !== p.base.repo.full_name) throw new Error(`#${number} comes from another repository: its code is not run here`);
@@ -42,7 +64,7 @@ async function qa({ repo, number, pull, status, work, only = null, trial = !!onl
     const { checks, tester } = entry;
     const good = checks.filter(c => c.passed).length;
     const said = entry.conflict ? `It conflicts with ${p.base.ref} ${base.slice(0, 7)}`
-      : `${good} of ${checks.length} checks${tester ? `, tester: ${tester.passed ? `passed, ${tester.steps} steps` : tester.why || `waits for a person to try ${tester.waiting.length}`}` : ''}, ${merged}`;
+      : `${entry.full ? 'Everything' : 'The feature'} on the simulator: ${good} of ${checks.length} checks${tester ? `, tester: ${tester.passed ? `passed, ${tester.steps} steps` : tester.why || `waits for a person to try ${tester.waiting.length}`}` : ''}, ${merged}`;
     tell(entry.passed ? 'success' : 'failure', said);
     log(`#${number} at ${head.slice(0, 7)}: ${entry.passed ? 'passed' : 'FAILED'}${again ? ' before, and nothing has changed' : ''}. ${said}`);
     if (!again || !entry.passed) report(entry, log);
@@ -54,7 +76,7 @@ async function qa({ repo, number, pull, status, work, only = null, trial = !!onl
     if (e.status !== 1) throw e;
     return done({ head, base, tree: '', conflict: true, passed: false, checks: [] });
   }
-  const before = !trial && past.findLast(e => e.tree === tree);
+  const before = !trial && past.findLast(e => e.tree === tree && (e.full || (!full && e.feature === feature)));
   if (before && before.passed) return done({ ...before, head }, true);
 
   tell('pending', `Testing it ${merged}`);
@@ -63,17 +85,18 @@ async function qa({ repo, number, pull, status, work, only = null, trial = !!onl
   try {
     const commit = git('-c', 'user.name=qa', '-c', 'user.email=qa@localhost', 'commit-tree', tree, '-p', base, '-p', head, '-m', `#${number} ${merged}`);
     git('worktree', 'add', '-q', '--detach', copy, commit);
-    const parts = only || PARTS;
+    const untried = tree !== git('rev-parse', `${head}^{tree}`);
+    const parts = only || (full ? PARTS : PARTS.filter(k => k !== 'scripted' && (k !== 'tests' || untried)));
     const checks = [];
     const told = c => { checks.push(c); log(`${c.passed ? 'ok  ' : 'FAIL'} ${c.kind}: ${c.name} (${(c.ms / 1000).toFixed(1)} s)`); };
     work.prepare(copy);
     if (parts.includes('tests')) told(await work.tests(copy));
     const kinds = parts.filter(k => ['mock', 'scripted', 'real'].includes(k));
-    if (kinds.length) await work.checks({ tree: copy, kinds, told });
+    if (kinds.length) await work.checks({ tree: copy, kinds, words: full || (only && !words.length) ? null : words, told });
     // A person would not go on with a deck that fails the basics.
     const sound = checks.every(c => c.passed);
-    const tester = parts.includes('tester') && sound ? await work.tester({ tree: copy, pull: p, diff: git('diff', base, commit) }) : null;
-    const entry = { head, base, tree, passed: sound && (tester ? tester.passed : !parts.includes('tester')), at: new Date().toISOString(), checks, tester };
+    const tester = parts.includes('tester') && sound ? await work.tester({ tree: copy, pull: p, ...(full ? { diff: git('diff', base, commit) } : { feature }) }) : null;
+    const entry = { head, base, tree, full, feature, passed: sound && (tester ? tester.passed : !parts.includes('tester')), at: new Date().toISOString(), checks, tester };
     if (!trial) {
       fs.writeFileSync(`${file}.new`, `${JSON.stringify([...past, entry], null, 2)}\n`);
       fs.renameSync(`${file}.new`, file);
@@ -91,7 +114,7 @@ async function qa({ repo, number, pull, status, work, only = null, trial = !!onl
 function report({ checks, tester }, log) {
   for (const c of checks.filter(x => !x.passed)) log(`\nFAILED ${c.kind}: ${c.name}\n${c.why}`);
   if (!tester) return;
-  log(`\nThe tester: ${tester.summary}`);
+  log(`\nThe tester${tester.cost ? ` (${tester.cost})` : ''}: ${tester.summary}`);
   for (const t of tester.tried) log(`${t.ok ? 'ok  ' : 'FAIL'} ${t.what}: ${t.saw}`);
   for (const f of tester.findings) log(`\n[${f.severity}] ${f.title}\n  steps: ${f.steps}\n  expected: ${f.expected}\n  saw: ${f.saw}`);
   if (tester.not_verified.length) log('\nNot verified:');
@@ -122,10 +145,10 @@ const work = {
     return { name: `${n('pass')} of ${n('tests')} tests, ${n('skipped')} skipped`, kind: 'tests', passed, ms: Date.now() - at, ...(passed ? {} : { why }) };
   },
   // The change's own checks: it may add some, or change what they expect.
-  checks({ tree, kinds, told }) {
+  checks({ tree, kinds, words, told }) {
     const own = path.join(tree, 'tools', 'qa', 'checks.js');
     const { CHECKS, SESSIONS } = require(fs.existsSync(own) ? own : './qa/checks');
-    return runChecks({ tree, checks: CHECKS, sessions: SESSIONS, kinds, told });
+    return runChecks({ tree, checks: words ? choose(CHECKS, words) : CHECKS, sessions: SESSIONS, kinds, told });
   },
   tester: q => startTester({ ...q, log: l => console.log(`  ${l}`) }),
 };
@@ -133,18 +156,19 @@ const work = {
 if (require.main === module) {
   const args = process.argv.slice(2);
   const number = Number(args[0]);
-  const i = args.indexOf('--only');
-  const only = i < 0 ? null : String(args[i + 1]).split(',');
+  const after = name => { const i = args.indexOf(name); return i < 0 ? '' : String(args[i + 1] || ''); };
+  const list = name => after(name).split(',').map(s => s.trim()).filter(Boolean);
+  const only = args.includes('--only') ? list('--only') : null;
   if (!Number.isInteger(number) || number < 1) throw new Error('which pull request? node tools/qa.js 24');
   if (only && !only.every(k => PARTS.includes(k))) throw new Error(`--only takes some of ${PARTS.join(',')}`);
   const url = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: ROOT, encoding: 'utf8' }).trim();
   const [, name] = /[/:]([^/:]+\/[^/]+?)(?:\.git)?$/.exec(url);
   const gh = (...a) => JSON.parse(execFileSync('gh', ['api', ...a], { encoding: 'utf8', maxBuffer: 1 << 28 }));
   qa({
-    repo: ROOT, number, only, trial: !!only || args.includes('--try'), work,
+    repo: ROOT, number, only, feature: after('--feature'), words: list('--checks'), full: args.includes('--full'), trial: !!only || args.includes('--try'), work,
     pull: () => gh(`repos/${name}/pulls/${number}`),
     status: (sha, state, description, context) => gh('-X', 'POST', `repos/${name}/statuses/${sha}`, '-f', `state=${state}`, '-f', `context=${context}`, '-f', `description=${description}`),
   }).then(out => process.exit(out.passed ? 0 : 2), e => { console.error(`QA did not finish: ${e.message}`); process.exit(1); });
 }
 
-module.exports = { qa, PARTS };
+module.exports = { qa, choose, PARTS };

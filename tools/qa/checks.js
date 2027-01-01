@@ -113,6 +113,35 @@ const CHECKS = [
     },
   },
   {
+    name: 'the window: a click answers the request on screen, as the pad does', kinds: ['mock'],
+    async run({ sim, until }) {
+      await sim.window({ op: 'open' });
+      await rest(READ_MS);
+      await sim.window({ op: 'down', control: 'key8' });
+      await sim.window({ op: 'up', control: 'key8' });
+      await until(() => sim.session('login').state === 'working', 'the session goes on');
+      await sim.window({ op: 'close' });
+      await sim.open('docs');
+      await rest(READ_MS);
+      await sim.tap(sim.keyOf('Fix the login'));
+      await until(() => sim.app().open === 'login', 'the pad goes on without the window');
+    },
+  },
+  {
+    name: 'the window has the keyboard: it gives it back before an answer goes out', kinds: ['mock'],
+    async run({ sim, until }) {
+      let given = 0;
+      sim.onWindow = m => { if (m.op === 'giveBack') { given = sim.sent.length + 1; sim.window({ op: 'keyboard', on: false }); } };
+      await sim.window({ op: 'open' });
+      await sim.window({ op: 'keyboard', on: true });
+      await rest(READ_MS);
+      await sim.window({ op: 'down', control: 'key8' });
+      await sim.window({ op: 'up', control: 'key8' });
+      await until(() => sim.session('login').state === 'working', 'the session goes on');
+      must(given === 1, 'the answer was typed while the window had the keyboard');
+    },
+  },
+  {
     name: 'Approve runs the command Claude asks for', kinds: ['scripted', 'real'],
     async run({ claude, press, shows, until, ready }) {
       await ready();
