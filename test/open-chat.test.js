@@ -26,7 +26,7 @@ function log(text, old) {
   if (text !== undefined) fs.writeFileSync(file, text);
   if (old !== undefined) fs.writeFileSync(path.join(dir, 'main1.log'), old);
   const chat = createOpenChat([dir]);
-  return { dir, file, read: chat.read, sure: chat.sure, add: t => fs.appendFileSync(file, t) };
+  return { dir, file, read: chat.read, sure: chat.sure, where: chat.where, add: t => fs.appendFileSync(file, t) };
 }
 
 test('the open chat is the last one the app logged', () => {
@@ -265,4 +265,17 @@ test('a question of the Codex app is not a request either', () => {
     assert.equal(k.on('next'), true, detail);
     assert.deepEqual(k.press('approve'), ['alert'], detail);
   }
+});
+
+test('where reading stopped is the end of the last whole line, so a line half written is not passed over', () => {
+  const l = log();
+  assert.equal(l.where(), null, 'never read');
+  const line = '2027-01-01 [info] LocalSessions.setFocusedSession: sessionId=local_a\n';
+  l.add(line);
+  l.add('2027-01-01 [info] LocalSessions.setFoc');
+  assert.equal(l.read(), 'local_a');
+  assert.deepEqual(l.where(), { file: l.file, ino: fs.statSync(l.file).ino, pos: line.length });
+  fs.rmSync(l.file);
+  l.read();
+  assert.equal(l.where(), null, 'the log is gone');
 });

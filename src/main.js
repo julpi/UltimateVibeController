@@ -33,7 +33,6 @@ const C = require('./controls');
 const A = require('./actions');
 const Layout = require('./layout');
 const { Deck, isPresent } = require('./device');
-const { CLAUDE_LOGS } = require('./platform');
 const { Store, loadConfig, configError, configStamp, DECK_DIR, STATE_DIR, CONFIG_FILE, readJson } = require('./store');
 const { createLayoutWatch } = require('./layout-watch');
 const { saveSetting } = require('./config-edit');
@@ -337,18 +336,17 @@ function openRequests(id) {
 }
 // Sends one command about that card. done(ok, found): `found` is what a reading gave. The helper needs a
 // moment to get to the buttons, so it gets what it takes to see that the chat and the request are still
-// the same: where the app's log ended when the deck last made sure of the chat, and the hook's list.
+// the same: how far the app's log was read when the deck last made sure of the chat, and the hook's list.
 const CARD_MS = 6000;
 function cardCommand(ask, cmd, done) {
-  const file = path.join(CLAUDE_LOGS, 'main.log');
-  let st = null;
-  try { st = fs.statSync(file); } catch {}
-  if (!st || openChat() !== ask.id) { log('card: the chat is not on screen any more'); done(false, null); return; }
+  const here = openChat() === ask.id;
+  const read = getProvider('claude').openChatWhere();
+  if (!here || !read) { log('card: the chat is not on screen any more'); done(false, null); return; }
   let found = null;
   const id = onDone(ok => { cardReads.delete(id); done(ok, found); }, 30000);
   if (cmd.do === 'read') cardReads.set(id, r => { found = r; });
   runAction([{
-    op: 'card', ...cmd, chat: ask.id, log: { file, ino: st.ino, pos: st.size }, request: { file: requestFile(ask.id), asks: ask.key }, until: Date.now() + CARD_MS, id,
+    op: 'card', ...cmd, chat: ask.id, log: read, request: { file: requestFile(ask.id), asks: ask.key }, until: Date.now() + CARD_MS, id,
   }], 'claude', 'local');
 }
 function readCard(ask) {

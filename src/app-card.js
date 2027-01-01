@@ -157,9 +157,10 @@ function note(ax, { label }) {
   return 'ok note';
 }
 
-// Whether the chat on screen may have changed, from what the app logged since (see open-chat.js).
+// Whether the chat on screen may have changed, from what the app logged since (see open-chat.js). A line
+// only half written could say so.
 function leftChat(log, chat) {
-  if (typeof log !== 'string' || /\[startup-perf\] main window created/.test(log)) return true;
+  if (typeof log !== 'string' || (log && !log.endsWith('\n')) || /\[startup-perf\] main window created/.test(log)) return true;
   return [...log.matchAll(/LocalSessions\.setFocusedSession: sessionId=(\S+)/g)].some(m => m[1] !== chat);
 }
 

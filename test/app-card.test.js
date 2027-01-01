@@ -159,7 +159,7 @@ test('the app log tells whether the chat on screen changed since', () => {
   const focus = id => `2027-01-01 [info] [CCD] LocalSessions.setFocusedSession: sessionId=${id}\n`;
   assert.equal(leftChat('', 'local_a'), false);
   assert.equal(leftChat(`other\n${focus('local_a')}`, 'local_a'), false);
-  for (const log of [focus('local_b'), focus('null'), focus('local_b') + focus('local_a'), '[startup-perf] main window created\n']) assert.equal(leftChat(log, 'local_a'), true, log);
+  for (const log of [focus('local_b'), focus('null'), focus('local_b') + focus('local_a'), '[startup-perf] main window created\n', '[info] LocalSessions.setFoc', 'setFocusedSession: sessionId=local_']) assert.equal(leftChat(log, 'local_a'), true, log);
   assert.equal(leftChat(null, 'local_a'), true, 'a log that cannot be read');
 });
 

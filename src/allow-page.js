@@ -83,7 +83,7 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
     if (a !== ask || !open) return;
     change(() => {
       Object.assign(ask, { label: found.label, summary: found.error ? t('allow.unread') : found.summary, choices: found.choices || [] });
-      Object.assign(st, { at: now(), read: 0 }); // what just came up is not for a press already on its way
+      Object.assign(st, { id: ++seq, at: now(), read: 0 }); // what just came up is not for a press already begun
     });
   }
 

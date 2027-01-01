@@ -278,6 +278,22 @@ test('a card of the app: the page opens at once, and nothing allows before the c
   assert.deepEqual(r.sent, [['allow', { choice: 'always' }]]);
 });
 
+test('a press begun before the card was shown does nothing, however late it ends', () => {
+  const r = rig();
+  const a = inApp(r);
+  r.press(r.approve, 'long');
+  const held = [r.key('once'), r.approve].map(id => [id, r.bind(id)]);
+  r.page.fill(a, { label: 'x', summary: 'Run rm made.txt', choices: [AUTO] });
+  r.clock += SETTLE_MS * 2;
+  for (const [id, b] of held) {
+    assert.notDeepEqual(b, r.bind(id), 'the deck drops a press whose key changed');
+    r.run(id, 'single', b);
+  }
+  assert.deepEqual([r.sent, r.alerts], [[], 2]);
+  r.press(r.key('once'));
+  assert.deepEqual(r.sent, [['allow', {}]]);
+});
+
 test('a card of the app that cannot be read says so, and allows nothing from the page', () => {
   const r = rig();
   const a = inApp(r);

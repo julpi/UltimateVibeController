@@ -69,7 +69,9 @@ function createOpenChat(dirs) {
     }
     return chat;
   }
-  return { read, sure: () => ok };
+  // Where reading stopped, for a helper that has to see what came after: the end of the last whole line.
+  const where = () => (ok && at ? { ...at } : null);
+  return { read, sure: () => ok, where };
 }
 
 // A chat the pad asked the app to open. Until the app says it is there, the old one may still be on
