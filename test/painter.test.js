@@ -98,3 +98,16 @@ test('a face counts once the pad has it, and one that could not be drawn is trie
   r.p.show(0, 'bad', false, 'b'); r.all();
   assert.equal(r.log.length, tried + 1);
 });
+
+test('a face the pad did not get does not count, and is sent again', async () => {
+  const r = rig();
+  const settle = () => new Promise(f => setImmediate(f));
+  r.p.show(0, 'a', false, 'a'); r.all(); await settle();
+  r.sending = () => Promise.resolve(false);
+  r.p.show(0, 'b', false, 'b'); r.all(); await settle();
+  assert.equal(r.p.standsFor(0), 'a');
+  r.sending = null;
+  r.p.show(0, 'b', false, 'b'); r.all(); await settle();
+  assert.equal(r.p.standsFor(0), 'b');
+  assert.equal(r.sent.length, 3);
+});

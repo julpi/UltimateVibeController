@@ -667,8 +667,12 @@ function drawStrip() {
         svg = withHoldMark(svg, under, face, null, false, n === span - 1);
         svg = dimIfUnavailable(svg, bind(under)[namedBy(bind(under), face)]);
       }
+      // The screen above a control without one also says that its press or turn did nothing.
+      const f = flash.get(pressed(C.BY_ID[screens[i].below]).index);
+      const no = !!f && f.kind === 'alert' && f.until > Date.now();
+      if (no) svg = flashOverlay(svg, 'alert');
       if (show) svg = show.applyStrip(svg, i);
-      painter.show(`strip:${i}`, svg);
+      painter.show(`strip:${i}`, svg, no);
     });
   }
 }
@@ -1321,10 +1325,10 @@ function wire(d) {
   // A press held across a layout change does nothing: the face no longer shows what it would do.
   const outdated = (id, b) => JSON.stringify(b) !== JSON.stringify(bind(id));
   const dropped = new Set(); // presses that did nothing going down, so nothing either coming up
-  // The face still to come stands for something else than the one you saw when you pressed.
+  // The face still to come stands for something else than the one you saw when you pressed, or none
+  // came yet.
   const unseen = c => {
-    const seen = c.kind === 'key' ? painter.standsFor(c.index) : undefined;
-    if (seen === undefined || seen === purpose(bind(c.id))) return false;
+    if (c.kind !== 'key' || painter.standsFor(c.index) === purpose(bind(c.id))) return false;
     log(`press on ${c.id} dropped: its new face was not on the pad yet`);
     return true;
   };
@@ -1367,7 +1371,7 @@ function wire(d) {
   });
   // A knob detent runs the knob's left or right binding, once per detent.
   d.on('knob', delta => {
-    if (waited('knob turn')) return;
+    if (waited('knob turn')) { showAlert('knob'); return; }
     const name = bind('knob')[delta < 0 ? 'left' : 'right'];
     if (name && delta) perform(name, pressed(C.KNOB));
   });
@@ -1378,7 +1382,7 @@ function wire(d) {
   let knobReleases = false;
   d.on('knobPress', () => {
     knobDownAt = 0;
-    if (waited('knob press')) return;
+    if (waited('knob press')) { showAlert('knob'); return; }
     knobDownAt = Date.now();
     const snap = snapshot(C.KNOB);
     downBinding.set('knob', snap);
@@ -1392,7 +1396,7 @@ function wire(d) {
     holdEnd('knob');
     const { b, k } = downBinding.get('knob') || snapshot(C.KNOB);
     downBinding.delete('knob');
-    if (waited('knob press', knobDownAt)) return;
+    if (waited('knob press', knobDownAt)) { showAlert('knob'); return; }
     if (outdated('knob', b)) { log('knob press dropped: the layout changed while it was held'); return; }
     G.release(k, held, { dropTaps: false, binding: b });
   });

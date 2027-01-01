@@ -33,7 +33,7 @@ function run(script) {
       const { performance } = require('node:perf_hooks'); const path = require('node:path'); const os = require('node:os'); const fs = require('node:fs');
       const SRC = process.argv[1];
       const P = require(path.join(SRC, 'protocol.js')); const encode = P.encodeImage;
-      const { keys, texts, press, wait, until } = require(path.join(SRC, '..', 'tools', 'fake-pad.js'));
+      const { keys, strips, texts, press, wait, until } = require(path.join(SRC, '..', 'tools', 'fake-pad.js'));
       const pad = require(path.join(SRC, 'device.js')).Deck.prototype;
       const spin = ms => { const end = performance.now() + ms; while (performance.now() < end); };
       // What was drawn: when, which key, and in which turn of the event loop.
@@ -80,11 +80,17 @@ test('presses that waited through a freeze do nothing, and the next one works', 
     const emit = require(path.join(SRC, '..', 'tools', 'fake-pad.js')).emit;
     out.before = texts(0);
     spin(1500);
+    emit('knob', 1);
     for (const n of [0, 6, 7]) { emit('down', 'key', n); emit('up', 'key', n); }
-    await wait(150); out.seen = [0, 6, 7].map(n => keys[n].includes('opacity="0.28"'));
+    emit('down', 'round', 1); emit('up', 'round', 1);
+    const no = face => face.includes('opacity="0.28"');
+    const t = performance.now();
+    await until2(() => [0, 6, 7].every(n => no(keys[n])) && no(strips[1]) && no(strips[2])); // the round buttons and the knob say it on the strip
+    out.ms = Math.round(performance.now() - t); out.first = no(strips[0]);
     await wait(500); out.after = texts(0); out.sent = sent.filter(m => m.op !== 'fg').length;
     await press(1); await wait(300); out.next = texts(0);`);
-  assert.deepEqual(out.seen, [true, true, true]); // not in silence: each says that it did nothing
+  assert.ok(out.ms <= LIMIT, `said after ${out.ms} ms`); // not in silence: each says that it did nothing
+  assert.equal(out.first, false);
   assert.match(out.before, /Garden/);
   assert.match(out.after, /Garden/);
   assert.equal(out.sent, 0);
@@ -106,4 +112,25 @@ test('a press between a page change and the new faces opens nothing: the key sti
   assert.equal(out.stillOld, true);
   assert.notEqual(out.now, out.before);
   assert.deepEqual([out.opened, out.then], [0, 1]);
+});
+
+test('a key whose picture did not arrive, or has none yet, does nothing but say so', { skip }, () => {
+  const out = run(`
+    const { sent, emit } = require(path.join(SRC, '..', 'tools', 'fake-pad.js'));
+    const turn = keys.findIndex((_, i) => /PAGE/.test(texts(i)));
+    const opened = () => sent.filter(m => m.op === 'open').length;
+    const tap = async n => { emit('down', 'key', n); await wait(20); emit('up', 'key', n); await wait(400); };
+    const set = pad.setKeyImage; let fail = true;
+    pad.setKeyImage = function (i, image) { if (i === 4 && fail) return Promise.resolve(false); return set.call(this, i, image); };
+    out.old = texts(4); let had = opened();
+    await tap(turn); await until2(() => /PAGE 2/.test(texts(turn))); await wait(300);
+    out.stillOld = texts(4) === out.old;
+    await tap(4); out.failed = opened() - had;
+    fail = false; await wait(2500); // drawn again by itself
+    out.fresh = texts(4) !== out.old;
+    had = opened(); await tap(4); out.works = opened() - had;
+    pad.setKeyImage = () => new Promise(() => {}); // unplugged and back: nothing has arrived yet
+    emit('disconnected'); await wait(2600);
+    had = opened(); await tap(4); out.none = opened() - had;`);
+  assert.deepEqual(out, { old: out.old, stillOld: true, failed: 0, fresh: true, works: 1, none: 0 });
 });

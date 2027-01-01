@@ -3,7 +3,8 @@
 // Only the newest face of a screen is drawn, and an encoded one is kept: most come back.
 const KEEP = 300; // encoded faces, a few kilobytes each
 
-// encode(target, svg) -> the picture; send(target, picture), resolved once the pad has it; target: a key index or "strip:0".
+// encode(target, svg) -> the picture; send(target, picture), resolved once the pad has
+// it, to false if it did not get it; target: a key index or "strip:0".
 function createPainter({ encode, send, log = () => {}, later = setImmediate }) {
   const shown = new Map(); // target -> the face it has, or is about to have
   const todo = new Map();  // target -> face, in the order they will be drawn
@@ -36,7 +37,8 @@ function createPainter({ encode, send, log = () => {}, later = setImmediate }) {
     const now = pad;
     const what = means.get(target);
     try {
-      Promise.resolve(send(target, picture(target, svg))).then(() => {
+      Promise.resolve(send(target, picture(target, svg))).then(ok => {
+        if (ok === false) { if (pad === now && shown.get(target) === svg) shown.delete(target); return; } // show() tries again
         // Meanwhile the same picture may have come to stand for something else (see show).
         if (pad === now) on.set(target, shown.get(target) === svg ? means.get(target) : what);
       });
