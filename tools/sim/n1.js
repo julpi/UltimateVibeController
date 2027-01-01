@@ -23,8 +23,9 @@ const DOCK = 0x33;
 const AWAKE_MS = 3000; // this long without CONNECT and it goes back to its own face
 
 class N1 extends EventEmitter {
-  constructor({ now = Date.now } = {}) {
+  constructor({ now = Date.now, serial = 'SIM000000001' } = {}) {
     super();
+    this.serial = serial;
     this.now = now;
     this.faults = [];
     this.plugged = true;
@@ -130,28 +131,33 @@ class N1 extends EventEmitter {
   plug() { this.plugged = true; }
 }
 
-// Stands in for the node-hid module, with this pad as the only thing on USB.
-function fakeHid(n1) {
-  const entry = { vendorId: VID, productId: PID, product: 'HOTSPOTEKUSB HID DEMO', path: 'sim-n1' };
+// Stands in for the node-hid module, with these pads as the only things on USB.
+function fakeHid(...n1s) {
+  const pathOf = i => `sim-n1${i ? `-${i + 1}` : ''}`;
   class HID extends EventEmitter {
     constructor(path) {
       super();
-      if (!n1.plugged || path !== entry.path) throw new Error(`cannot open device with path ${path}`);
+      const n1 = n1s.find((n, i) => n.plugged && pathOf(i) === path);
+      if (!n1) throw new Error(`cannot open device with path ${path}`);
+      this.n1 = n1;
       this.data = b => this.emit('data', b);
       this.gone = () => { this.close(); this.emit('error', new Error('could not read from HID device')); };
       n1.on('data', this.data);
       n1.on('unplugged', this.gone);
     }
-    write(b) { n1.write(b); return b.length; }
-    close() { n1.off('data', this.data); n1.off('unplugged', this.gone); }
+    write(b) { this.n1.write(b); return b.length; }
+    close() { this.n1.off('data', this.data); this.n1.off('unplugged', this.gone); }
   }
   return {
     HID,
     // The keyboard on interface 1 comes first, as on the real one.
-    devices: () => (n1.plugged ? [
-      { ...entry, path: 'sim-n1-keyboard', interface: 1, usagePage: 1, usage: 6 },
-      { ...entry, interface: 0, usagePage: 0xffa0, usage: 1 },
-    ] : []),
+    devices: () => n1s.flatMap((n1, i) => {
+      const entry = { vendorId: VID, productId: PID, product: 'HOTSPOTEKUSB HID DEMO', serialNumber: n1.serial };
+      return n1.plugged ? [
+        { ...entry, path: `${pathOf(i)}-keyboard`, interface: 1, usagePage: 1, usage: 6 },
+        { ...entry, path: pathOf(i), interface: 0, usagePage: 0xffa0, usage: 1 },
+      ] : [];
+    }),
   };
 }
 

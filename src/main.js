@@ -1413,7 +1413,7 @@ async function connect() {
     if (process.platform !== 'darwin') sendLocal({ op: 'fg' });
     repaintAll();
     refreshAndDraw();
-    log(`deck ready: ${d.keyCount} keys at ${d.keyPx}px, slots ${protocol.slotScheme}${protocol.learned ? ', learned input map' : ''}`);
+    log(`deck ready: ${d.id}, ${d.keyCount} keys at ${d.keyPx}px, slots ${protocol.slotScheme}${protocol.learned ? ', learned input map' : ''}`);
   } catch (e) {
     log(`open failed: ${e.message}`);
     setTimeout(connect, 3000);
