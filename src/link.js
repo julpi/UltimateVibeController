@@ -180,7 +180,8 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now, chats = () 
     if (!a) return 'nothing to answer';
     if (a.questions && behavior === 'allow' && !answers) return 'a question needs an answer';
     if (choice && !(a.choices || []).some(c => c && c.id === choice)) return 'that choice is not offered';
-    if (now() - Math.max(a.at, a.shownAt || 0, shownSince) < SETTLE_MS) return 'the request only just appeared';
+    // Answers were chosen for this very question after it came up, so they need no such moment.
+    if (!answers && now() - Math.max(a.at, a.shownAt || 0, shownSince) < SETTLE_MS) return 'the request only just appeared';
     say(a.sock, { behavior, ...(answers && { answers }), ...(choice && { choice }), ...(note && { note }) });
     drop(a);
     onChange();
