@@ -4,13 +4,14 @@ const assert = require('node:assert/strict');
 const { createVirtualPad, page } = require('../src/virtual-pad');
 
 const tick = () => new Promise(r => setImmediate(() => setImmediate(r)));
-function setup({ full = false } = {}) {
+function setup({ full = false, fresh } = {}) {
   const out = [];
   const events = [];
   const timers = [];
   const pad = createVirtualPad({
     send: m => { out.push(m); return !full; },
     texts: () => ({ title: 'Virtual Pad' }),
+    fresh,
     timers: { setTimeout: (f, ms) => { const t = { f, ms }; timers.push(t); return t; }, clearTimeout: t => { if (timers.includes(t)) timers.splice(timers.indexOf(t), 1); } },
   });
   for (const e of ['down', 'up', 'knob', 'knobPress', 'knobRelease', 'open']) pad.on(e, (...a) => events.push([e, ...a]));
@@ -141,13 +142,52 @@ test('a keyboard not given back in time: nothing is typed, and the deck is told'
   pad.receive({ op: 'open' });
   pad.receive({ op: 'keyboard', on: true });
   pad.beforeTyping(() => got.push('typed'), () => got.push('refused'));
-  run(1000);
+  run(200);
   assert.deepEqual(got, ['refused']);
   // The window goes away meanwhile: the keyboard is the app's again.
   pad.beforeTyping(() => got.push('typed'));
   pad.closed();
   run(500);
   assert.deepEqual(got, ['refused', 'typed']);
+});
+
+test('the window takes the keyboard again before the keys went out: they are refused at once', () => {
+  const { pad, timers } = setup();
+  const got = [];
+  pad.receive({ op: 'open' });
+  pad.receive({ op: 'keyboard', on: true });
+  pad.beforeTyping(() => got.push('typed'), () => got.push('refused'));
+  pad.receive({ op: 'keyboard', on: false });
+  pad.receive({ op: 'keyboard', on: true });
+  assert.deepEqual(got, ['refused']);
+  assert.equal(timers.length, 0);
+});
+
+test('before the keys go out, the deck reads the apps again; what comes meanwhile waits its turn', async () => {
+  let done;
+  const { pad, run } = setup({ fresh: () => new Promise(r => { done = r; }) });
+  const got = [];
+  const press = n => pad.beforeTyping(() => got.push(`typed ${n}`), () => got.push(`refused ${n}`));
+  pad.receive({ op: 'open' });
+  pad.receive({ op: 'keyboard', on: true });
+  press(1);
+  pad.receive({ op: 'keyboard', on: false });
+  run(500);
+  press(2);
+  await tick();
+  assert.deepEqual(got, []);
+  done();
+  await tick();
+  assert.deepEqual(got, ['typed 1', 'typed 2']);
+  // The window takes the keyboard while the deck is reading.
+  pad.receive({ op: 'keyboard', on: true });
+  press(3);
+  pad.receive({ op: 'keyboard', on: false });
+  run(500);
+  pad.receive({ op: 'keyboard', on: true });
+  done();
+  await tick();
+  assert.deepEqual(got.slice(2), ['refused 3']);
 });
 
 test('the page is one file that loads nothing', () => {

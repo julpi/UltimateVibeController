@@ -1,0 +1,127 @@
+// What could go wrong with two pads at once, and with keys that wait for the keyboard: none of it may
+// answer a request you did not mean to answer.
+const { test, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const { startSim } = require('../tools/sim');
+
+const wait = ms => new Promise(r => setTimeout(r, ms));
+let sim;
+let from;
+const told = [];
+const keys = () => sim.sent.slice(from).filter(c => c.op === 'keys').map(c => c.keys);
+const approvals = () => keys().filter(k => k.includes('{ENTER}'));
+const press = async control => { await sim.window({ op: 'down', control }); await sim.window({ op: 'up', control }); };
+const red = id => sim.svg(id).includes('opacity="0.28"') && /fill="#ef4444"[^>]*opacity="0.28"/.test(sim.svg(id));
+const flashed = id => sim.svg(id).includes('opacity="0.28"');
+// Presses Approve while the window has the keyboard, and gives the keyboard back.
+async function approveFromKeyboard() {
+  await sim.window({ op: 'keyboard', on: true });
+  told.length = 0;
+  await press('key8');
+  await sim.until(() => told.some(m => m.op === 'giveBack'));
+  await sim.window({ op: 'keyboard', on: false });
+}
+before(async () => {
+  sim = await startSim({
+    sessions: [
+      { id: 'login', title: 'Fix the login page', project: 'web', state: 'input' },
+      { id: 'docs', title: 'Tidy the docs', project: 'web', state: 'input' },
+    ],
+    open: 'login',
+    config: { layout: { controls: { key9: { single: 'ship', double: 'stop' } } } },
+  });
+  sim.onWindow = m => told.push(m);
+  await sim.window({ op: 'open' });
+});
+after(() => sim.stop());
+beforeEach(async () => {
+  await sim.window({ op: 'keyboard', on: false });
+  await sim.open('login');
+  await sim.set('login', { state: 'input' });
+  await wait(1700); // the deck has read it, and the last test's taps are over
+  from = sim.sent.length;
+});
+
+test('an approval that waited goes out when nothing changed', async () => {
+  await approveFromKeyboard();
+  await sim.until(() => approvals().length === 1);
+});
+
+test('you open another chat while it waits: the approval goes nowhere, and the key says so', async () => {
+  await approveFromKeyboard();
+  await sim.open('docs');
+  await sim.until(() => red('key8'));
+  await wait(300);
+  assert.deepEqual(approvals(), []);
+});
+
+test('the chat has another request by then: the approval was not for that one', async () => {
+  await approveFromKeyboard();
+  await sim.set('login', { state: 'input', tool: 'Write' });
+  await sim.until(() => red('key8'));
+  await wait(300);
+  assert.deepEqual(approvals(), []);
+});
+
+test('the keys answer within 200 ms while the keyboard is on its way back, on either pad', async () => {
+  for (const on of [() => press('key8'), async () => { await sim.down('key8'); await sim.up('key8'); }]) {
+    await sim.window({ op: 'keyboard', on: true });
+    await sim.until(() => !flashed('key8'));
+    const at = Date.now();
+    await on();
+    await sim.until(() => flashed('key8'));
+    assert.ok(Date.now() - at < 200, `${Date.now() - at} ms`);
+    // Never given back: refused, in red.
+    await sim.until(() => red('key8'));
+    await sim.window({ op: 'keyboard', on: false });
+  }
+  await wait(700);
+  assert.deepEqual(approvals(), []);
+});
+
+test('a dictation the app never heard of is not shown as on', async () => {
+  await sim.window({ op: 'keyboard', on: true });
+  const log = sim.log.length;
+  await press('round1');
+  await sim.until(() => sim.log.slice(log).some(l => /kept the keyboard/.test(l)));
+  await sim.window({ op: 'keyboard', on: false });
+  await wait(600);
+  await press('round1');
+  await sim.until(() => keys().length === 1);
+  await wait(1300);
+  assert.deepEqual(approvals(), []); // it began a dictation; it did not send one
+  await press('round1');
+  await sim.until(() => approvals().length === 1);
+});
+
+test('a press on one pad does not shorten a hold on the other', async () => {
+  await sim.down('key8');
+  await wait(700);
+  await sim.window({ op: 'down', control: 'key8' });
+  await sim.window({ op: 'cancel', control: 'key8' });
+  await sim.up('key8');
+  await wait(500);
+  assert.deepEqual(approvals(), []);
+});
+
+test('one tap on each pad is two single presses, not a double one', async () => {
+  const log = sim.log.length;
+  await sim.tap('key9');
+  await press('key9');
+  await wait(600);
+  const ran = sim.log.slice(log).filter(l => /gesture \w+ on key9/.test(l)).map(l => /gesture (\w+)/.exec(l)[1]);
+  assert.deepEqual(ran, ['single', 'single']);
+});
+
+test('closing the window leaves a dictation held on the pad alone', async () => {
+  await sim.down('round1');
+  await sim.until(() => keys().length === 1);
+  await sim.window({ op: 'down', control: 'key3' });
+  await sim.window({ op: 'close' });
+  await wait(300);
+  assert.equal(keys().length, 1);
+  await sim.window({ op: 'open' });
+  await wait(300);
+  await sim.up('round1');
+  await sim.until(() => approvals().length === 1);
+});

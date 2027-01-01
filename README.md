@@ -236,7 +236,9 @@ plugged in. With a pad plugged in, both show the same and either can be pressed.
 
 Clicking it leaves the app you work in in front, so its keys act on the chat you see. It has the
 keyboard only after **Use the keyboard**, and gives it back on `Esc`, when you click elsewhere, or
-when a key you press has to type something in the app. Drag the case to move the window, its edges to
+when a key you press has to type something in the app. That takes about half a second, because Claude
+ignores its shortcuts just after it gets the keyboard; if you open another chat meanwhile, or the
+request on screen is another one, nothing is typed and the key turns red. Drag the case to move the window, its edges to
 resize it.
 
 ### Language and region

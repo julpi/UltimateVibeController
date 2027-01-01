@@ -19,7 +19,8 @@ const EventEmitter = require('node:events');
 const C = require('../controls');
 const { WIDTH, HEIGHT, PLACES, padSvg } = require('./drawing');
 
-const GIVE_BACK_MS = 1000;
+// The window answers in a few ms. One that does not: the press is refused while you still look at it.
+const GIVE_BACK_MS = 200;
 // Claude takes no shortcuts for a moment after its window gets the keyboard (sendkeys-mac.js).
 const SETTLE_MS = 500;
 const MOST_DETENTS = 10; // in one message
@@ -28,8 +29,9 @@ const targetId = target => (typeof target === 'number' ? `key${target + 1}` : `s
 const pressable = id => C.PRESSABLE.find(c => c.id === id) || null;
 
 // send(message): false when the window has not taken what it was sent before; then call drained()
-// once it has. texts(): the window's words, in the language in force.
-function createVirtualPad({ send, texts, log = () => {}, timers = globalThis }) {
+// once it has. texts(): the window's words, in the language in force. fresh(): reads the apps again,
+// before keys that waited go out.
+function createVirtualPad({ send, texts, fresh = null, log = () => {}, timers = globalThis }) {
   const pad = new EventEmitter();
   let open = false;
   let keyboard = false;
@@ -76,26 +78,39 @@ function createVirtualPad({ send, texts, log = () => {}, timers = globalThis }) 
   // the keyboard back to the app first, and it keeps nothing of it: you go on in the app.
   let waiting = []; // { type, refuse }, in order
   let timer = null;
+  let round = 0;    // goes up when a wait ends, so that a reading begun for it changes nothing any more
   function stopWaiting(how) {
+    timers.clearTimeout(timer);
     timer = null;
+    round++;
     for (const w of waiting.splice(0)) w[how]();
   }
-  function after(ms, how) {
-    timers.clearTimeout(timer);
-    timer = timers.setTimeout(() => stopWaiting(how), ms);
+  function settled() {
+    if (!fresh) { stopWaiting('type'); return; }
+    const mine = round;
+    const end = how => () => { if (round === mine) stopWaiting(how); };
+    fresh().then(end('type'), end('refuse'));
   }
+  function after(ms, then) {
+    timers.clearTimeout(timer);
+    timer = timers.setTimeout(then, ms);
+  }
+  // Whether keys typed now would have to wait.
+  pad.holdsKeys = () => keyboard || waiting.length > 0;
   // `type` runs at once when it can, `refuse` when the window keeps the keyboard.
   pad.beforeTyping = (type, refuse = () => {}) => {
-    if (!keyboard && !waiting.length) { type(); return; }
+    if (!pad.holdsKeys()) { type(); return; }
     waiting.push({ type, refuse });
     if (waiting.length > 1) return;
     send({ op: 'giveBack' });
-    after(GIVE_BACK_MS, 'refuse');
+    after(GIVE_BACK_MS, () => stopWaiting('refuse'));
   };
   function setKeyboard(on) {
     if (keyboard === on) return;
     keyboard = on;
-    if (!on && waiting.length) after(SETTLE_MS, 'type');
+    if (!waiting.length) return;
+    if (on) stopWaiting('refuse'); // taken again: the keys would go to the window
+    else after(SETTLE_MS, settled);
   }
 
   // ---------- the window ----------

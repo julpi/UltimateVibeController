@@ -133,14 +133,39 @@ function onDone(cb, timeoutMs = 60000) {
   setTimeout(() => once(false), timeoutMs);
   return id;
 }
-function sendLocal(cmd) {
+// What a command that has to wait (virtual-pad/) is meant for: the chat on screen, and for an answer
+// the request in it. By the time it can go out you may be in another chat, or at another request.
+// `null`: an answer with no telling which request it is for.
+const ANSWERS = ['approve', 'reject'];
+function meantFor(answers) {
+  const st = active();
+  const chat = activeProviderId() === 'claude' ? openChat() : st.focused && st.focused.id;
+  const place = `${targetKey()}/${chat}`;
+  if (!answers) return place;
+  const cards = [...st.all.values()].filter(s => s.inApp && s.onScreen !== false && s.card);
+  return st.online && cards.length === 1 ? `${place}/${cards[0].key}@${cards[0].since}` : null;
+}
+// `anyChat`: it goes out whichever chat is on screen, as one that opens or starts something does.
+// `refused()`: it was not sent.
+let pressing = null; // the press being carried out: { name, index }
+function sendLocal({ anyChat = false, refused = () => {}, ...cmd }) {
   const write = () => { try { sender().stdin.write(JSON.stringify(cmd) + '\n'); } catch (e) { log(`send failed: ${e.message}`); } };
-  if (cmd.op === 'fg') { write(); return; }
-  virtual.beforeTyping(write, () => {
-    log(`${cmd.op} not sent: the virtual pad kept the keyboard`);
+  if (cmd.op === 'fg' || !virtual.holdsKeys()) { write(); return; }
+  const press = pressing;
+  const free = anyChat || cmd.launch || ['open', 'focus'].includes(cmd.op);
+  const answers = !!press && ANSWERS.includes(press.name);
+  const meant = free ? '' : meantFor(answers);
+  const refuse = why => {
+    log(`${cmd.op} not sent: ${why}`);
     const cb = doneCallbacks.get(cmd.id);
     if (cb) cb(false);
-  });
+    refused();
+    if (press) showAlert(press.index);
+  };
+  virtual.beforeTyping(() => {
+    if (free || (meant !== null && meantFor(answers) === meant)) write();
+    else refuse(answers ? 'the request on screen is not surely the one it was for' : 'another chat is on screen');
+  }, () => refuse('the virtual pad kept the keyboard'));
 }
 
 // ---------- remote PCs & per-provider stores ----------
@@ -301,7 +326,8 @@ function exec(cmd, pid = activeProviderId(), host = activeHost()) {
   if (host === 'local') return sendLocal(payload);
   const r = remotes[host];
   if (!r) return;
-  request(r, 'POST', '/cmd', payload).catch(e => log(`remote ${host} cmd failed: ${e.message}`));
+  const { anyChat, ...there } = payload;
+  request(r, 'POST', '/cmd', there).catch(e => log(`remote ${host} cmd failed: ${e.message}`));
 }
 
 function runAction(cmds, pid = activeProviderId(), host = activeHost()) {
@@ -316,13 +342,13 @@ let deck = null;
 const virtual = createVirtualPad({
   send: m => (menubar ? menubar.stdin.write(`pad ${JSON.stringify(m)}\n`) : true),
   texts: () => L.padTexts(),
+  fresh: async () => { followChat(); await active().refresh(); },
   log,
 });
 const drawing = () => !!deck || virtual.isOpen();
 let page = 0;
 let tick = 0;
 const lastSent = new Map();  // key index -> hash of the image last written
-const downAt = new Map();    // "type:index" -> when it went down
 const flash = new Map();     // key index -> { kind: 'ok'|'alert', until }
 
 let effortPick = null;
@@ -605,8 +631,8 @@ function stripData() {
 // ---------- hold mark ----------
 // Keys with a hold carry a faint bar on the right; it lights while a press has become a hold,
 // and fades again once the press passes the cancel time, where releasing does nothing.
-const holdLit = new Set();        // control ids whose press is currently a hold
-const holdTimers = new Map();     // control id -> [lightTimer, cancelTimer]
+const holdLit = new Set();        // presses that are holds now: "pad:control id", for each pad
+const holdTimers = new Map();     // the same -> [lightTimer, cancelTimer]
 function holdColor(face, slot) {
   // A project's key has no hold.
   if (face === 'slot') return slot && !slot.group ? R.COLORS[slot.state] || R.HOLD_GREY : null;
@@ -617,7 +643,7 @@ function withHoldMark(svg, id, face, slot, bright = false, mark = true) {
   if (!hasHold(id)) return svg;
   const color = holdColor(face, slot);
   if (!color) return svg;
-  const armed = holdLit.has(id);
+  const armed = INPUTS.some(name => holdLit.has(`${name}:${id}`));
   // Armed: the whole key goes amber until release (then the usual green flash) or cancel.
   if (armed) svg = svg.replace(/<\/svg>$/, `<rect width="100%" height="100%" fill="${R.COLORS.input}" opacity="0.32"/></svg>`);
   if (!mark) return svg;
@@ -628,18 +654,20 @@ function withHoldMark(svg, id, face, slot, bright = false, mark = true) {
 // A key whose single press can do nothing now but whose hold still can (Reject: held, it clears
 // the message box even with nothing waiting): the key dims, but its hold mark is drawn on top, bright.
 const holdWorksGreyed = b => !!b.long && unavailable(b.single) && !unavailable(b.long);
-function holdStart(id) {
+function holdStart(name, id) {
   if (!hasHold(id)) return;
-  holdEnd(id);
-  holdTimers.set(id, [
-    setTimeout(() => { holdLit.add(id); draw(); }, C.HOLD_MS),
-    setTimeout(() => { holdLit.delete(id); draw(); }, holdCancelMs()),
+  holdEnd(name, id);
+  const press = `${name}:${id}`;
+  holdTimers.set(press, [
+    setTimeout(() => { holdLit.add(press); draw(); }, C.HOLD_MS),
+    setTimeout(() => { holdLit.delete(press); draw(); }, holdCancelMs()),
   ]);
 }
-function holdEnd(id) {
-  for (const t of holdTimers.get(id) || []) clearTimeout(t);
-  holdTimers.delete(id);
-  if (holdLit.delete(id)) draw();
+function holdEnd(name, id) {
+  const press = `${name}:${id}`;
+  for (const t of holdTimers.get(press) || []) clearTimeout(t);
+  holdTimers.delete(press);
+  if (holdLit.delete(press)) draw();
 }
 
 // Which gesture of a control does what a strip widget names, or null: then the widget has nothing
@@ -999,8 +1027,9 @@ function voiceStart() {
     return { pid, host };
   }
   // Starting dictation may launch the app if it is closed.
-  runAction(prov.actions.voiceToggle().map(c => ({ ...c, launch: true })), pid, host);
   listeningByProvider[pid] = true;
+  const refused = () => { listeningByProvider[pid] = false; draw(); };
+  runAction(prov.actions.voiceToggle().map(c => ({ ...c, launch: true, refused })), pid, host);
   log(`voice listening (${pid})`);
   return { pid, host };
 }
@@ -1012,8 +1041,11 @@ function voiceStop({ pid, host }, { long = false, send = true } = {}) {
   if (opening.has(pid)) { log(`voice: ${pid} is still opening; dictation will stay on`); return; }
   if (!listeningByProvider[pid]) return;
   const prov = getProvider(pid);
-  runAction(prov.actions.voiceToggle(), pid, host);
   listeningByProvider[pid] = false;
+  // Not taken, it is still on: then nothing is sent either.
+  let on = false;
+  const refused = () => { on = true; listeningByProvider[pid] = true; draw(); };
+  runAction(prov.actions.voiceToggle().map(c => ({ ...c, anyChat: true, refused })), pid, host);
   if (!send) log(`voice stopped (${pid}), nothing sent`);
   else {
     const cfg = loadConfig();
@@ -1038,11 +1070,12 @@ function voiceStop({ pid, host }, { long = false, send = true } = {}) {
             draw();
           }
         }, 120000) };
-        runAction(cmds, pid, host);
+        if (on) doneCallbacks.get(cmds[last].id)(false);
+        else runAction(cmds, pid, host);
       }, wait);
     } else {
       sendingUntil[sendKey] = Date.now() + wait + 500;
-      setTimeout(() => runAction(prov.actions.voiceSend(), pid, host), wait);
+      setTimeout(() => { if (!on) runAction(prov.actions.voiceSend(), pid, host); }, wait);
     }
     log(`voice sent (${pid}), Enter in ${wait}ms${long ? ' (held)' : ''}`);
   }
@@ -1164,6 +1197,10 @@ const D = {
 // Runs one action for a pressed control k ({ id, index, slot }), then refreshes the session
 // state soon after, so the keys catch up with what the press did.
 function perform(name, k) {
+  pressing = { name, index: k.index };
+  try { carryOut(name, k); } finally { pressing = null; }
+}
+function carryOut(name, k) {
   // You opened a chat since the deck last looked, which took the keys: the press was for the session
   // they were on, so it goes nowhere.
   const was = targetKey();
@@ -1282,8 +1319,10 @@ function startShow() {
 }
 
 // ---------- gestures ----------
-// Single, double, triple and long press on every control: see gestures.js.
-const G = createGestures({
+// Single, double, triple and long press on every control: see gestures.js. Each pad has its own, and
+// its own push-to-talk: a press on one is no part of a double press, a hold or a dictation on the other.
+const INPUTS = ['pad', 'window'];
+const gesturesOf = () => createGestures({
   loadConfig,
   bindings: bind,
   run: perform,
@@ -1295,7 +1334,7 @@ const G = createGestures({
     && (isListening() || !canCall()),
 });
 const talkDone = () => { draw(); setTimeout(refreshAndDraw, 50); };
-const talk = createPushToTalk({
+const talkOf = G => createPushToTalk({
   gestures: G,
   voice: {
     listening: isListening,
@@ -1310,11 +1349,13 @@ const talk = createPushToTalk({
 // Taps still being counted belong to what the controls did until now: they must not act in the app
 // or on the page that has just come up. `same(id)`: a control that still does what it did.
 function dropTaps(same) {
-  talk.reset(same);
-  G.reset(same);
+  for (const { G, talk } of Object.values(inputs)) {
+    talk.reset(same);
+    G.reset(same);
+  }
 }
-const hasHold = G.hasHold;
-const holdCancelMs = G.holdCancelMs;
+const inputs = Object.fromEntries(INPUTS.map(name => { const G = gesturesOf(); return [name, { G, talk: talkOf(G) }]; }));
+const { hasHold, holdCancelMs } = inputs.pad.G;
 
 // A pressed control, as actions see it: its id, its flash index (grid keys only flash), and on a
 // slot key its 0-based slot.
@@ -1325,7 +1366,9 @@ function pressed(c, b = bind(c.id), stride = slotsPerPage()) {
 }
 
 // `knobReleases`: this pad is known to report when its knob is let go.
-function wire(d, { knobReleases = false } = {}) {
+function wire(d, name, { knobReleases = false } = {}) {
+  const { G, talk } = inputs[name];
+  const downAt = new Map(); // "type:index" -> when it went down
   // control id -> { b, k }: its binding when the press began, and the control as pressed then
   const downBinding = new Map();
   const snapshot = c => { const b = bind(c.id); return { b, k: pressed(c, b) }; };
@@ -1338,7 +1381,7 @@ function wire(d, { knobReleases = false } = {}) {
     const snap = snapshot(c);
     downBinding.set(c.id, snap);
     // The hold mark's light and cancel time do not apply to push-to-talk: its strip says that it listens.
-    if (!talk.press(snap.k, snap.b)) holdStart(c.id);
+    if (!talk.press(snap.k, snap.b)) holdStart(name, c.id);
   });
   // `cancelled`: let go without meaning it (the virtual pad's window closed under the finger).
   d.on('up', (kind, index, cancelled = false) => {
@@ -1347,7 +1390,7 @@ function wire(d, { knobReleases = false } = {}) {
     downAt.delete(id);
     const c = C.control(kind, index);
     if (!c) { log(`press on unmapped key ${id}`); return; }
-    holdEnd(c.id);
+    holdEnd(name, c.id);
     const { b, k } = downBinding.get(c.id) || snapshot(c);
     downBinding.delete(c.id);
     if (cancelled) talk.drop(); // as when the pad goes away: a dictation it started stops, unsent
@@ -1361,8 +1404,8 @@ function wire(d, { knobReleases = false } = {}) {
   });
   // A knob detent runs the knob's left or right binding, once per detent.
   d.on('knob', delta => {
-    const name = bind('knob')[delta < 0 ? 'left' : 'right'];
-    if (name && delta) perform(name, pressed(C.KNOB));
+    const action = bind('knob')[delta < 0 ? 'left' : 'right'];
+    if (action && delta) perform(action, pressed(C.KNOB));
   });
   // The knob's press is a control like the others. Some firmware reports its release and some
   // does not: until a release has been seen, every press counts as a tap straight away; once one
@@ -1372,13 +1415,13 @@ function wire(d, { knobReleases = false } = {}) {
     knobDownAt = Date.now();
     const snap = snapshot(C.KNOB);
     downBinding.set('knob', snap);
-    if (knobReleases) holdStart('knob');
+    if (knobReleases) holdStart(name, 'knob');
     else G.tap(snap.k, snap.b);
   });
   d.on('knobRelease', (cancelled = false) => {
     if (!knobReleases) { knobReleases = true; log('the knob reports releases'); return; }
     const held = Date.now() - knobDownAt;
-    holdEnd('knob');
+    holdEnd(name, 'knob');
     const { b, k } = downBinding.get('knob') || snapshot(C.KNOB);
     downBinding.delete('knob');
     if (cancelled) { log('knob press dropped: cancelled'); return; }
@@ -1395,7 +1438,7 @@ function wire(d, { knobReleases = false } = {}) {
   });
 }
 
-wire(virtual, { knobReleases: true });
+wire(virtual, 'window', { knobReleases: true });
 virtual.on('open', () => draw());
 
 async function connect() {
@@ -1407,7 +1450,7 @@ async function connect() {
   if (!isPresent()) { setTimeout(connect, 3000); return; }
   try {
     const d = new Deck(protocol, log);
-    wire(d);                 // before open, so no early event is missed
+    wire(d, 'pad');          // before open, so no early event is missed
     await d.open();          // sends MOD software mode, then wakes and clears the pad
     deck = d;
     R.setKeySize(d.keyPx);   // brightness and the first clear happen inside open()
