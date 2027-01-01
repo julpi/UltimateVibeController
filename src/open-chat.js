@@ -96,13 +96,19 @@ function createOpenChat(dirs) {
   function certain() {
     if (!sure()) return false;
     const fresh = createOpenChat(dirs);
-    fresh.read(); // takes a moment: then also what came meanwhile
-    if (fresh.read() === chat && fresh.sure()) return true;
+    // Reading takes a moment: then also what came meanwhile, until there is nothing more.
+    for (let tries = 0; tries < 5; tries++) {
+      const same = fresh.read() === chat && fresh.sure();
+      if (!same) break;
+      if (fresh.atEnd()) return true;
+    }
     at = null;
     gap = true;
     return false;
   }
-  return { read, sure, certain };
+  // Whether the log is still as read, to its last byte.
+  const atEnd = () => { const st = at && stat(at.file); return !!st && st.ino === at.ino && st.size === at.pos; };
+  return { read, sure, certain, atEnd };
 }
 
 // A chat the pad asked the app to open. Until the app says it is there, the old one may still be on

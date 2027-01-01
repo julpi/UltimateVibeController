@@ -144,6 +144,19 @@ test('certain() sees a chat opened while it reads, and is not put off by another
   }
 });
 
+test('certain() goes on until nothing was added, also while it read again, and gives up on a log that does not rest', () => {
+  const B = FOCUS('local_b');
+  const other = `${T}something else\n`;
+  for (const [added, yes] of [[[other, B], false], [[other, other, B], false], [[other, other], true], [[B.trimEnd()], false], [Array(50).fill(other), false]]) {
+    const l = log(FOCUS('local_a'));
+    l.read();
+    const { fstatSync } = fs;
+    const rest = [...added];
+    fs.fstatSync = fd => { const st = fstatSync(fd); if (rest.length) l.add(rest.shift()); return st; };
+    try { assert.equal(l.certain(), yes, added.slice(0, 3).join('')); } finally { fs.fstatSync = fstatSync; }
+  }
+});
+
 test('a log rewritten in place with the same end is told by the line that named the chat', () => {
   const END = `2026-12-31 20:00:00 [info] ${'the same '.repeat(40)}\n`;
   for (const more of ['', END]) {
