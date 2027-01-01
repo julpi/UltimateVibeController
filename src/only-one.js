@@ -113,8 +113,10 @@ function claim(file, sys) {
       fs.rmSync(taken, { force: true });
       return false;
     }
+    // Written in full under the other name, so that the file never is there without its number.
     fs.rmSync(taken, { force: true });
-    try { fs.writeFileSync(file, String(s.pid), { flag: 'wx' }); return true; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    fs.writeFileSync(taken, String(s.pid));
+    try { fs.linkSync(taken, file); return true; } catch (e) { if (e.code !== 'EEXIST') throw e; } finally { fs.rmSync(taken, { force: true }); }
   }
   s.log('other decks keep starting; exiting');
   return false;

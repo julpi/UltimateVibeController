@@ -152,11 +152,14 @@ test('of several started together one is left', t => {
 
 // Another one claims at each step of this one: whatever the moment, one of the two is left.
 test('another that claims at any moment of it: one is left', t => {
-  for (const before of [null, 42]) for (let step = 0; step < 12; step++) {
+  for (const before of [null, 42]) for (let step = 0; step < 16; step++) {
     const c = computer(t, { 77: { command: DECK }, [ME]: { command: DECK } });
     if (before) c.holds(before); // gone, or not there
-    const { rmSync, renameSync, writeFileSync, readFileSync, statSync } = fs;
-    const real = { rmSync, renameSync, writeFileSync, readFileSync, statSync };
+    const { rmSync, renameSync, linkSync, readFileSync, statSync, openSync, writeSync, closeSync } = fs;
+    const real = { rmSync, renameSync, linkSync, readFileSync, statSync, openSync, writeSync, closeSync };
+    // Made first and filled then, as it is in truth, so that the other can come in between.
+    const { writeFileSync } = fs;
+    fs.writeFileSync = (name, text, { flag = 'w' } = {}) => { const fd = fs.openSync(name, flag); fs.writeSync(fd, text); fs.closeSync(fd); };
     let n = 0;
     let other = null;
     const cut = f => (...a) => {
@@ -170,7 +173,7 @@ test('another that claims at any moment of it: one is left', t => {
     try {
       for (const [k, f] of Object.entries(real)) fs[k] = cut(f);
       mine = c.claim();
-    } finally { Object.assign(fs, real); }
+    } finally { Object.assign(fs, real, { writeFileSync }); }
     const left = [mine && c.procs[ME] && ME, (other ?? false) && c.procs[77] && 77].filter(Boolean);
     assert.equal(left.length, 1, `step ${step}: ${left} run; ${c.done}`);
     assert.equal(c.holder(), String(left[0]));
