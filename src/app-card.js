@@ -143,11 +143,13 @@ function read(ax) {
   return { label: card.label, summary: card.label.replace(GROUP, ''), note: canNote, choices: LASTING.filter(id => found[id]).map(id => found[id]) };
 }
 
+// Why it is no longer the moment for a press, or null.
+const over = ax => (ax.late() ? 'err it waited too long' : ax.moved() ? 'err the chat or the request changed' : null);
 // The card that was read (`label`), as it is now: { card }, or { no } when nothing may be pressed on it.
 // What is pressed is looked up on this very card, never on one that another look found.
 function theCard(ax, label) {
-  if (ax.late()) return { no: 'err it waited too long' };
-  if (ax.moved()) return { no: 'err the chat or the request changed' };
+  const no = over(ax);
+  if (no) return { no };
   const card = cardIn(ax);
   if (!card) return { no: 'err no card on screen' };
   return card.label === label ? { card } : { no: 'err another request is open now' };
@@ -172,7 +174,8 @@ function pick(ax, { label, choice, name }) {
     const now = theCard(ax, label);
     no = now.no || null;
     const el = now.card && look(now.card);
-    return !!el && ax.press(el);
+    if (el) no = over(ax); // looking takes a moment too
+    return !!el && !no && ax.press(el);
   };
   const pressed = onCard(card) ? press(onCard)
     : choice !== 'deny' && withMenu(ax, card, open => press(() => { const el = the(menuItem(ax, open, words)); return expanded(ax, label) ? el : null; }));
@@ -191,7 +194,7 @@ function pick(ax, { label, choice, name }) {
 // Opens the card's own field for a note, with the cursor in it. It denies only once you send it.
 function note(ax, { label }) {
   const field = () => find(ax, ax.root(), el => /^AXText(Area|Field)$/.test(ax.role(el)) && nameOf(ax, el, FIELD));
-  const no = ax.late() ? 'err it waited too long' : ax.moved() ? 'err the chat or the request changed' : null;
+  const no = over(ax);
   if (no) return no;
   let hit = field();
   if (!hit) {
@@ -200,6 +203,8 @@ function note(ax, { label }) {
     if (label && card.label !== label) return 'err another request is open now';
     const add = button(ax, card.el, NOTE);
     if (!add) return 'err the card takes no note';
+    const late = over(ax);
+    if (late) return late;
     ax.press(add);
     for (let i = 0; i < 15 && !(hit = field()); i++) ax.wait(80);
   }

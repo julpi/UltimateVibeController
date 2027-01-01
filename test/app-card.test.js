@@ -281,3 +281,23 @@ test('Deny is pressed on the card that was read, and on no other', () => {
   const c = app();
   assert.match(pick(c.ax, { label: 'Permission request: Run ls', choice: 'deny' }), /^err/);
 });
+
+test('the chat, the request or the time changes at any moment of the last look: nothing is pressed after it', () => {
+  const KINDS = [['once', undefined], ['deny', undefined], ['auto', EN.auto], ['always', EN.always]];
+  for (const [choice, name] of KINDS) {
+    for (const why of ['moved', 'late']) {
+      for (let at = 0; ; at++) {
+        const a = app();
+        let n = 0;
+        const { root, children, press } = a.ax;
+        const tick = () => { if (n++ === at) a[why] = true; };
+        Object.assign(a.ax, {
+          root: () => { tick(); return root(); }, children: e => { tick(); return children(e); },
+          press: e => { assert.ok(!a[why] || e.key === 'more', `${choice}: pressed after it ${why}, at ${at}`); return press(e); },
+        });
+        pick(a.ax, { label: LABEL, choice, name });
+        if (n <= at) break; // the whole of it went by
+      }
+    }
+  }
+});
