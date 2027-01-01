@@ -372,10 +372,11 @@ const editor = createEditor({
   file: CONFIG_FILE, log,
   send: m => { if ('on' in m) virtual.setEditing(m.on); virtual.send(m); if (m.on === false) draw(); },
   faces: draft => {
-    pictures.use([...usedPictures(), ...Object.values(draft.controls)], { wait: false });
+    pictures.use([...usedPictures(), ...Object.values(draft.controls)]);
     return draftFaces(draft, { face: faceFor, session: i => active().slot(i), widgets: stripData() });
   },
-  saved: () => { usePictures(); layoutWatch.check('edited on the virtual pad'); },
+  // The draft's pictures stay until the layout that has them is in force.
+  saved: () => { layoutWatch.check('edited on the virtual pad'); usePictures(); },
 });
 virtual.on('edit', m => editor.receive(m));
 virtual.on('closed', () => { editor.closed(); help = null; });
@@ -486,7 +487,7 @@ const layoutWatch = createLayoutWatch({
     usePictures();
     updateAssistant();
     updateProject();
-    repaintAll();
+    draw(); // what changed: drawing every key again takes longer than a press may wait
   },
   onConfig: cfg => {
     const { changed, problems } = L.apply(cfg);
@@ -499,7 +500,7 @@ const layoutWatch = createLayoutWatch({
 let menubar = null;     // the menu bar helper's process (startMenubar)
 let profileMenu = 'null'; // the Profile menu the helper has, as JSON
 let layoutError = null; // { text, unreadable }: why the default layout stands in for the one in config.json
-const pictures = createPictures({ dir: DECK_DIR, log, changed: () => repaintAll() });
+const pictures = createPictures({ dir: DECK_DIR, log, changed: () => draw() });
 const layout = () => Layout.forApp(layoutWatch.current(), activeProviderId());
 // The assistant of an app on a PC, if it has one (assistant-page.js). It has a key on the first page
 // (layout.js), which is an ordinary session key everywhere else.
@@ -507,8 +508,8 @@ const assistantOf = (pid, host) => (host === 'local' ? offered(getProvider(pid).
 const assistantHere = () => assistantOf(activeProviderId(), activeHost());
 const controls = () => Layout.controlsOn(layout(), page, !!assistantHere());
 // The pictures of every app's layout, so switching apps never waits for a file.
-function usePictures() {
-  pictures.use(usedPictures());
+function usePictures(how) {
+  pictures.use(usedPictures(), how);
 }
 function usedPictures() {
   const all = layoutWatch.current();
@@ -1595,7 +1596,7 @@ L.readSystem();
 
 // ---------- layout reload ----------
 layoutWatch.start();
-usePictures();
+usePictures({ wait: true }); // nothing is on the pad yet
 
 // ---------- menu bar (macOS) ----------
 // A small Swift helper shows the deck's icon in the menu bar, with launch at login, the config

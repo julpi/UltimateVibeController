@@ -74,17 +74,14 @@ function createPictures({ dir, log = () => {}, changed = () => {}, debounceMs = 
     try { const s = fs.statSync(file); return `${s.ino}:${s.size}:${s.mtimeMs}`; } catch { return 'missing'; }
   };
 
-  // Reads the pictures whose file is not the one last read. Returns whether any changed.
+  // Reads the pictures whose file is not the one last read, and only then returns.
   function read() {
-    let any = false;
     for (const [key, p] of loaded) {
       const stamp = stampOf(p.file);
       if (stamp === p.stamp) continue;
       p.stamp = stamp;
-      any = true;
       try { p.uri = load(p.file, p.kind); } catch (e) { failed(key, p, e); }
     }
-    return any;
   }
   function failed(key, p, e) {
     p.uri = null;
@@ -92,7 +89,7 @@ function createPictures({ dir, log = () => {}, changed = () => {}, debounceMs = 
   }
   // The same one after another, while the deck goes on: each is on its key once it is read.
   async function readLater() {
-    // All are marked before the first is read, or read() would stop the deck for the others.
+    // All are marked before the first is read, so that none is read twice.
     const stale = [...loaded].map(([key, p]) => [key, p, stampOf(p.file)]).filter(([, p, stamp]) => stamp !== p.stamp);
     for (const [, p, stamp] of stale) p.stamp = stamp;
     for (const [key, p, stamp] of stale) {
@@ -130,7 +127,7 @@ function createPictures({ dir, log = () => {}, changed = () => {}, debounceMs = 
 
   function schedule() {
     clearTimeout(timer);
-    timer = setTimeout(() => { timer = null; watch(); if (read()) changed(); }, debounceMs);
+    timer = setTimeout(() => { timer = null; watch(); readLater(); }, debounceMs);
   }
 
   // Called by the deck's own refresh: macOS can drop a watch event, so a changed file is also
@@ -139,8 +136,9 @@ function createPictures({ dir, log = () => {}, changed = () => {}, debounceMs = 
     if (!timer && [...loaded.values()].some(p => stampOf(p.file) !== p.stamp)) schedule();
   }
 
-  // The pictures the layout in force uses. `wait` false: for those not read yet, changed() says when.
-  function use(controls, { wait = true } = {}) {
+  // The pictures the layout in force uses. For those not read yet, changed() says when they are, unless
+  // `wait`: then the deck stops for some tenths of a second for each, so only before there is a pad.
+  function use(controls, { wait = false } = {}) {
     const keep = new Set();
     for (const b of Object.values(controls)) {
       for (const kind of ['image', 'icon']) {

@@ -39,7 +39,7 @@ test('PNG, JPEG and SVG load; a missing, broken, foreign or oversized file is na
   // This one makes resvg abort the process that draws it.
   fs.writeFileSync(path.join(dir, 'abort.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><circle cx="-900" r="5" opacity="0.5"/></svg>');
   const names = ['a.svg', 'a.png', 'a.jpg', 'text.png', 'cut.png', 'big.png', 'none.png', 'abort.svg'];
-  p.use(Object.fromEntries(names.map((image, i) => [`key${i + 1}`, { image }])));
+  p.use(Object.fromEntries(names.map((image, i) => [`key${i + 1}`, { image }])), { wait: true });
   for (const n of names.slice(0, 3)) assert.match(p.get('image', n), /^data:image\/png;base64,/, n);
   for (const n of names.slice(3)) assert.equal(p.get('image', n), null, n);
   assert.equal(logs.length, 5, logs.join(' | '));
@@ -53,7 +53,7 @@ test('pictures can be read without keeping the deck waiting', async t => {
   const names = ['a.svg', 'b.svg', 'c.svg', 'none.svg'];
   for (const n of names.slice(0, 3)) fs.writeFileSync(path.join(dir, n), svg('#00ff00'));
   const at = Date.now();
-  p.use(Object.fromEntries(names.map((image, i) => [`key${i + 1}`, { image }])), { wait: false });
+  p.use(Object.fromEntries(names.map((image, i) => [`key${i + 1}`, { image }])));
   // Nor does Save, which asks for them again before they are there.
   p.use(Object.fromEntries(names.map((image, i) => [`key${i + 1}`, { image }])));
   assert.ok(Date.now() - at < 100, `${Date.now() - at} ms`);
@@ -67,7 +67,7 @@ test('a picture that changes, or turns up in a folder made later, is read again'
   let changes = 0;
   const { dir, p } = setup(t, { changed: () => { changes++; } });
   fs.writeFileSync(path.join(dir, 'a.svg'), svg('#00ff00'));
-  p.use({ key1: { image: 'a.svg' }, key2: { icon: 'icons/b.svg' } });
+  p.use({ key1: { image: 'a.svg' }, key2: { icon: 'icons/b.svg' } }, { wait: true });
   const before = p.get('image', 'a.svg');
   assert.equal(p.get('icon', 'icons/b.svg'), null);
   fs.writeFileSync(path.join(dir, 'a.svg'), svg('#ff0000 '.trim()) + ' ');
