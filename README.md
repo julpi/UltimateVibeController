@@ -482,7 +482,8 @@ The deck picks up a saved change at once; no restart.
   nothing. A tap count with no binding falls back to the nearest bound one below it (a triple on a
   key with only a double is a double), and taps beyond a key's highest count are absorbed. A long
   press never becomes a tap. A key acts as soon as it reaches its highest bound count (single-only
-  keys at once); taps count while they come within `tapWindowMs` (350 ms) of each other.
+  keys at once); taps count while they come within `tapWindowMs` (350 ms) of each other. While a request
+  is waiting, a tap on Approve or Reject answers it at once, whatever a double press does.
 - **`face`**: what the key shows: `slot`, `new`, `approve`, `reject`, `ship`, `plan`, `voice`,
   `stop`, `model`, `effort`, `next`, `page`, `project`, `assistant` or `blank`. Left out, it is the face of the
   key's single action. The hold mark appears when `long` is bound; greying out follows the single

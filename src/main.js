@@ -483,6 +483,7 @@ function sourceInfo() {
 const layoutWatch = createLayoutWatch({
   file: CONFIG_FILE, loadConfig, configError, resolve: Layout.resolve, stamp: configStamp, log,
   repaint: () => {
+    dropTaps(); // they were for what the controls did in the layout that is gone
     if (page >= layout().pages) page = 0;
     usePictures();
     updateAssistant();
@@ -1382,7 +1383,8 @@ const gesturesOf = () => createGestures({
   where: targetKey,
   // A tap that stops a dictation does not wait for a second tap, which could start a call; nor
   // does any tap in an app without calls. Push-to-talk's own runs carry no single: they count.
-  instant: (k, b) => b.single === 'voice.toggle' && b.double === 'voice.call' && !b.triple
+  // Nor does an answer, while there is something to answer.
+  instant: (k, b) => (ANSWERS.includes(b.single) && !unavailable(b.single)) || b.single === 'voice.toggle' && b.double === 'voice.call' && !b.triple
     && (isListening() || !canCall()),
 });
 const talkDone = () => { draw(); setTimeout(refreshAndDraw, 50); };

@@ -33,7 +33,8 @@ const PRESSES = [...C.GESTURES, ...C.TURNS];
 const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const between = (low, high) => v => typeof v === 'number' && v >= low && v <= high;
 // What each setting in Pads.SETTINGS may be: a time in ms, unless it is here.
-const GOOD = { dimUnavailable: between(0, 1), easterEgg: v => ['random', 'fireworks', 'shatter'].includes(v) };
+// A second tap awaited for long would hold up what the first one does.
+const GOOD = { dimUnavailable: between(0, 1), tapWindowMs: between(0, 1000), easterEgg: v => ['random', 'fireworks', 'shatter'].includes(v) };
 const aTime = between(0, 60000);
 
 const fail = message => { throw Object.assign(new Error(message), { code: 'FILE' }); };

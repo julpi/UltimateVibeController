@@ -72,6 +72,7 @@ test('a file with anything wrong is refused, in words, and writes nothing', t =>
     'a mistake in a profile not in use': [{ ...good, profiles: { A: key('key7', { face: 'nope' }) } }, /profiles\.A\.controls\.key7/],
     'an unknown setting': [{ ...good, remotes: {} }, /remotes/],
     'a setting that is no time': [{ ...good, tapWindowMs: 'soon' }, /tapWindowMs/],
+    'a second tap awaited for a minute': [{ ...good, tapWindowMs: 60000 }, /tapWindowMs/],
     'a dimming over 1': [{ ...good, dimUnavailable: 4 }, /dimUnavailable/],
     'more than a pad can use': [{ ...good, profiles: Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`P${i}`, key('key7', { single: 'ship', label: 'x'.repeat(1000) })])) }, /too big/],
     'a Reject that approves when held': [{ ...good, layout: key('key7', { single: 'reject', long: 'approve' }) }, /key7\.long.*Reject/],
