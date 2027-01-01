@@ -13,7 +13,7 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
   const file = path.join(dir, 'link.sock');
   const sessions = new Map(); // session id -> its command connection
   const asks = [];            // waiting requests, oldest first: { session, tool, summary, at, sock }
-  const phone = [];           // requests only the phone can answer: { session, tool, at, sock }
+  const phone = [];           // requests only the phone can answer: { session, tool, sock }
   const waiting = new Map();  // command id -> callback(ok, message)
   const models = new Map();   // session id -> the model it last said it uses
   // session id -> { level, was }: effort set from here. Claude Code only tells its hooks the effort,
@@ -64,7 +64,7 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
       asks.push(sock.ask);
       log(`link: ${m.session} asks to use ${sock.ask.tool}`);
     } else if (m.type === 'elsewhere' && m.session) {
-      sock.phone = { session: m.session, tool: String(m.tool || 'tool'), at: now(), sock };
+      sock.phone = { session: m.session, tool: String(m.tool || 'tool'), sock };
       phone.push(sock.phone);
       log(`link: ${m.session} waits on the phone to use ${sock.phone.tool}`);
     } else if (m.type === 'ack') {
@@ -158,7 +158,7 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
   function withWaiting(snap) {
     const hooks = (snap.hooks || []).map(h => {
       const a = h.linked && h.state === 'working' && elsewhere(h.cliSessionId);
-      return a ? { ...h, state: 'input', detail: `Allow ${a.tool}?`, at: a.at } : h;
+      return a ? { ...h, state: 'input', detail: `Allow ${a.tool}?` } : h;
     });
     return { ...snap, hooks };
   }

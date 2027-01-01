@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createLink, SETTLE_MS } = require('../src/link');
+const { Store } = require('../src/store');
 const { createAim } = require('../src/aim');
 const { ACTIONS, available } = require('../src/actions');
 
@@ -177,6 +178,26 @@ for (const phoneFirst of [false, true]) {
     assert.deepEqual(shown(), ['working', 'working']);
   });
 }
+
+test('a hidden session that waits on the phone comes back with new activity, as waiting', async () => {
+  const { dir, link, clock, state } = await deck();
+  const phone = hook(dir, 'permission', request('a', { tool_name: 'mcp__x__do', mcp_server: { name: 'x', source: 'claudeai' } }));
+  await until(() => link.elsewhere('a'));
+  const store = new Store(() => {}, `t${process.pid}`);
+  store.save = () => {};
+  const show = hooks => { store.apply(link.withWaiting({ now: clock.t, records: [], hooks })); return store.all.get('rc_a'); };
+  const first = { ...state('a'), pid: process.pid, live: true };
+  assert.equal(show([first]).state, 'input');
+  clock.t = first.at + 1000;
+  store.hide('rc_a');
+  assert.equal(show([first]), undefined);
+  clock.t = first.at + 5000;
+  const back = show([{ ...first, state: 'working', event: 'PostToolUse', at: clock.t }]);
+  assert.ok(back, 'it is listed again');
+  assert.equal(back.state, 'input');
+  link.stop();
+  await phone;
+});
 
 test('a command goes to one session and reports back; the model it says it uses is shown', async () => {
   const { link } = await deck();
