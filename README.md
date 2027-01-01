@@ -852,8 +852,13 @@ would have sent. It touches no real app, session or pad, and can run beside the 
 |---|---|
 | `npm run sim -- --scenario empty` | Other sessions to begin with: `busy` (the default), `quiet`, `empty` |
 | `npm run sim -- --language it` | Any setting of `config.json` |
-| `npm run sim -- --window` | In the window the menu bar opens, on a Mac |
+| `npm run sim -- --window` | In the window the menu bar opens, on a Mac. Not while the real deck runs |
 | `npm run sim -- --shot pad.png --press hold:key12` | A picture instead, here after holding a key |
+
+On a Mac only one Vibe Controller is in the menu bar at a time, whatever version or folder it comes
+from. Starting the deck ends the one that runs and closes a simulator window; a second simulator window
+closes the first. A deck started by hand also unloads the login item until the next login. On Windows
+the deck that runs stays, and a second one leaves.
 
 Tests use the same one: `startSim()` in `tools/sim/index.js`, with examples in `test/sim.test.js`.
 
