@@ -176,9 +176,10 @@ function options(d, id) {
   return B.optionsOf(kind, kind === 'knob' && B.ANSWERS.includes(e.single) ? e.single : e.face, C.spansFor(C.BY_ID[at])).map(o => ({ ...o, value: e[o.field] ?? (o.field === 'span' ? 1 : null) }));
 }
 
-// Sets one of them; null clears it.
+// Sets one of them; null clears it, and so does a name that shows nothing.
 function set(d, id, field, value) {
   const o = options(d, id).find(x => x.field === field);
+  if (o?.type === 'text' && typeof value === 'string' && B.unseen(value)) value = null;
   const empty = value === null;
   const fits = o && (empty ? o.type !== 'choice' : o.values ? o.values.includes(value) : typeof value === 'string');
   if (!fits) return no('notHere');

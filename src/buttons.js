@@ -52,6 +52,9 @@ const EXTRAS = { key: ['face', 'slot', 'image', 'icon', 'label'], round: ['face'
 // Of a key's own picture, symbol and name, those that its face leaves room for.
 const decorations = face => (BUTTONS[face].live ? ['image'] : ['label', 'icon', 'image']);
 
+// Whether a name shows nothing: spaces and characters that are not drawn.
+const unseen = name => /^[\s\p{Cc}\p{Cf}\p{DI}\u2800]*$/u.test(name);
+
 // A button as it comes out of the palette. `slot`: the number of a session's key.
 const fresh = (face, slot) => ({ face, ...(BUTTONS[face].slot ? { slot } : {}), ...BUTTONS[face].presses });
 
@@ -89,4 +92,4 @@ function optionsOf(kind, face, spans = [1, 2, 3]) {
   return [...presses, ...decorations(face).map(field => ({ field, type: field === 'label' ? 'text' : 'file' }))];
 }
 
-module.exports = { BUTTONS, WIDGETS, nameOf, EXTRAS, ANSWERS, unsafe, facesOn, goesOn, decorations, fresh, actionsFor, optionsOf };
+module.exports = { BUTTONS, WIDGETS, nameOf, EXTRAS, ANSWERS, unsafe, facesOn, goesOn, decorations, unseen, fresh, actionsFor, optionsOf };

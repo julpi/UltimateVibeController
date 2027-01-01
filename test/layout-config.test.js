@@ -335,3 +335,11 @@ test('"none" as the double or triple press of an answer is left out too, without
   assert.deepEqual(r.controls.knob, { single: 'reject', left: 'ship' });
   assert.deepEqual(r.problems, []);
 });
+
+test('a name that shows nothing is no name: the key keeps its own, and only "" takes it away', () => {
+  const r = resolve({ layout: { version: 1, controls: { key7: { single: 'reject', label: '   ' }, key8: { single: 'ship', label: '\u200b\u00a0' }, key9: { single: 'plan', label: '' }, key10: { single: 'new', label: ' Go ' } } } });
+  assert.ok(!('label' in r.controls.key7) && !('label' in r.controls.key8));
+  assert.equal(r.controls.key9.label, '');
+  assert.equal(r.controls.key10.label, ' Go ');
+  assert.deepEqual(r.problems.map(p => p.split(':')[0]), ['layout.controls.key7.label', 'layout.controls.key8.label']);
+});

@@ -521,7 +521,7 @@ The deck picks up a saved change at once; no restart.
 - **`image`, `icon`, `label`** (keys only): your own picture, symbol and name. Paths start at the
   folder `config.json` is in; PNG, JPEG or SVG, up to 2 MB. On a key with a fixed face (New,
   Ship, a `blank` key, ...) an `image` fills the key, with the key's name on a dark band; `label`
-  changes the name, and `"label": ""` leaves the picture alone. An `icon` replaces only the symbol
+  changes the name, and `"label": ""` leaves the picture alone (a name of only spaces is ignored). An `icon` replaces only the symbol
   on the standard cap. On a live face (`slot`, `model`, `effort`, `next`, `page`, `project`, `assistant`) an
   `image` sits dimmed behind it, and `icon` and `label` are ignored. A saved change to a picture
   shows at once; one that is missing, too large or unreadable is logged, and the key shows its

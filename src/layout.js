@@ -159,6 +159,7 @@ function picture(where, entry, b, ignored) {
   if (!('label' in entry) || entry.label === null) return;
   if (typeof entry.label !== 'string') ignored(`${where}.label: not a text`);
   else if (live) ignored(`${where}.label: a ${b.face} face shows its own text`);
+  else if (entry.label && B.unseen(entry.label)) ignored(`${where}.label: it shows nothing ("" leaves the name out)`);
   else b.label = entry.label;
 }
 

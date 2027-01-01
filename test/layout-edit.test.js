@@ -175,6 +175,13 @@ test('a control made to answer loses a double or triple press set to "none" as w
   }
 });
 
+test('a name typed as nothing but spaces gives the button its own name back', () => {
+  const named = ok(E.set(start(), 'key10', 'label', 'Push'));
+  for (const typed of ['', '   ', '\u200b', '\u00a0\t']) {
+    for (const d of [start(), named]) assert.ok(!('label' in saved(ok(E.set(d, 'key10', 'label', typed))).r.controls.key10), JSON.stringify(typed));
+  }
+});
+
 test('what cannot be set is refused', () => {
   const no = (...a) => assert.equal(E.set(start(), ...a).why, 'notHere', a.join(' '));
   no('key7', 'single', 'launch');
