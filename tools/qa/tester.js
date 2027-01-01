@@ -14,7 +14,7 @@ const { spawn } = require('node:child_process');
 const { startClaude, Unavailable, clean } = require('./claude');
 const { guarded } = require('./guard');
 const { SESSIONS, QUESTION } = require('./checks');
-const { simOf, flashOf } = require('./run');
+const { simOf, flashOf, faultsOf } = require('./run');
 const { KEYS, STRIPS } = require('../../src/controls');
 
 // How thorough: one feature is a few minutes, everything is for a release. `dollars`: where it is stopped, at
@@ -173,7 +173,17 @@ function desk({ tree, folder, realModel, pad, most = Infinity, start = startClau
     sent = 0;
     inWindow = false;
   };
-  const close = async () => { if (claude) { spent += claude.spent(); await claude.stop(); } claude = null; if (sim) await sim.stop(); sim = null; };
+  // Of the decks before this one: ./pad restart starts another.
+  const past = [];
+  const faults = async () => [...past, ...(sim ? await faultsOf(sim).catch(e => [e.message]) : [])];
+  const close = async () => {
+    if (claude) { spent += claude.spent(); await claude.stop(); }
+    claude = null;
+    if (!sim) return;
+    past.splice(0, Infinity, ...await faults());
+    await sim.stop();
+    sim = null;
+  };
   // Nobody can talk to it, or ever will, unless it was seen to be guarded.
   let unfit = null;
   const begin = async () => {
@@ -300,7 +310,7 @@ function desk({ tree, folder, realModel, pad, most = Infinity, start = startClau
     },
   };
   return {
-    open, close, steps: () => steps, spent: () => spent + (claude ? claude.spent() : 0),
+    open, close, faults, sim: () => sim, steps: () => steps, spent: () => spent + (claude ? claude.spent() : 0),
     async run([name = 'help', ...args]) {
       if (!Object.hasOwn(DO, name)) return HELP;
       if (++commands > most) throw new Error('that was the last command. Write your report now');
@@ -308,7 +318,7 @@ function desk({ tree, folder, realModel, pad, most = Infinity, start = startClau
       const said = await DO[name](...args);
       const since = passed.length ? `\nsince the last command: ${passed.join('; ')}` : '';
       passed = [];
-      return `${said}${since}${most - commands === 10 ? '\n(ten commands left)' : ''}`;
+      return `${said}${since}${[30, 10].includes(most - commands) ? `\n(${most - commands} commands left: first what the feature says)` : ''}`;
     },
   };
 }
@@ -371,7 +381,7 @@ async function startTester({ tree, pull, covered = [], feature = '', diff = '', 
     try { result = JSON.parse(out); } catch { throw new Unavailable(`the tester ended (${code}) without a report: ${errors.slice(-300)}`); }
     if (result.is_error || !result.structured_output) throw new Unavailable(`the tester gave no report: ${String(result.result || result.terminal_reason).slice(0, 300)}`);
     if (unavailable) throw unavailable;
-    return { ...judge(result.structured_output, at.steps(), size.least), cost: costOf(result, at.spent()) };
+    return { ...judge(result.structured_output, at.steps(), size.least, await at.faults()), cost: costOf(result, at.spent()) };
   } finally {
     server.closeAllConnections();
     server.close();
@@ -387,19 +397,21 @@ function costOf({ duration_ms: ms = 0, usage: u = {}, total_cost_usd: usd = 0 },
 }
 
 // What the report amounts to. `waiting`: points nobody has verified that could send an answer to the
-// wrong place. Those keep the change from passing until a person has tried them.
-function judge(report, steps, least = SIZES.full.least) {
+// wrong place. Those keep the change from passing until a person has tried them. `faults`: what the deck did
+// wrong meanwhile, which the tester cannot see.
+function judge(report, steps, least = SIZES.full.least, faults = []) {
   const blocking = report.findings.filter(f => f.severity !== 'low');
   const waiting = report.not_verified.filter(n => n.wrong_place);
   const failed = report.tried.filter(t => !t.ok);
   const missed = (report.untried || []).filter(u => u.claimed);
   const why = [
     steps < least && `only ${steps} steps were taken, which is not a test`,
+    faults.length && `${faults.length} fault${faults.length > 1 ? 's' : ''} of the deck`,
     blocking.length && `${blocking.length} finding${blocking.length > 1 ? 's' : ''}`,
     !blocking.length && failed.length && `${failed.length} thing${failed.length > 1 ? 's' : ''} did not work, with no finding to say why`,
     missed.length && `${missed.length} part${missed.length > 1 ? 's' : ''} of the feature not tried`,
   ].filter(Boolean);
-  return { ...report, steps, waiting, passed: !why.length && !waiting.length, why: why.join('; ') };
+  return { ...report, steps, waiting, faults, passed: !why.length && !waiting.length, why: why.join('; ') };
 }
 
 module.exports = { startTester, desk, flashes, errand, judge, HELP };

@@ -23,7 +23,8 @@ function find(sim, what, places = new Map()) {
   return wordsOn(sim).get(what.toLowerCase()) || sim.keyOf(what) || places.get(what.toLowerCase());
 }
 
-function hands(sim, slow, answerMs = ANSWER_MS) {
+// `slow`: gets what took too long, in words; `times`: how long everything took, in ms.
+function hands(sim, slow, answerMs = ANSWER_MS, times = []) {
   const places = wordsOn(sim);
   const until = async (test, what, ms = 8000) => {
     try { await sim.until(test, ms); } catch (e) { throw new Error(`not seen within ${ms / 1000} s: ${what}\n${e.message.split('\n').slice(1).join('\n')}`); }
@@ -39,6 +40,7 @@ function hands(sim, slow, answerMs = ANSWER_MS) {
       await until(() => first, `${what} reacting`);
     } finally { unwatch(); }
     const ms = Math.round(first - from);
+    times.push(ms);
     if (ms > answerMs) slow.push(`${what} reacted after ${ms} ms`);
   };
   // `by`: 'window' presses in the pad's window. `does`: needed for the round buttons and the knob, which have
@@ -68,6 +70,9 @@ function hands(sim, slow, answerMs = ANSWER_MS) {
   return { until, press, turn, shows };
 }
 
+// What the deck did wrong so far, on the cable and in its log.
+const faultsOf = async sim => [...await sim.faults(), ...sim.log.filter(l => WRONG.test(l))];
+
 // The simulator of the change under test. An older one would quietly use its made-up pad.
 function simOf(tree, pad) {
   const { startSim, deckRuns } = require(path.join(tree, 'tools', 'sim'));
@@ -79,18 +84,19 @@ async function one(check, kind, { tree, sessions, model, realModel, answerMs, pa
   const startSim = simOf(tree, pad);
   const mock = kind === 'mock';
   const slow = [];
+  const times = [];
   const at = Date.now();
   let claude = null;
   const usd = () => (kind === 'real' && claude ? { usd: claude.spent() } : {});
   const sim = await startSim({ pad, ...(mock || check.beside ? { sessions, open: check.open || 'login' } : {}) });
   try {
-    const hand = hands(sim, slow, answerMs);
+    const hand = hands(sim, slow, answerMs, times);
     if (!mock) claude = await startClaude({ sim, plugin: path.join(tree, 'plugin'), ...(kind === 'scripted' ? { url: model.url } : { model: realModel }) });
     const ready = () => claude.ready();
     await check.run({ sim, claude, ready, ...hand });
-    const faults = [...await sim.faults(), ...sim.log.filter(l => WRONG.test(l)), ...slow];
+    const faults = [...await faultsOf(sim), ...slow];
     if (faults.length) throw new Error(faults.slice(0, 5).join('\n'));
-    return { name: check.name, kind, passed: true, ms: Date.now() - at, ...usd() };
+    return { name: check.name, kind, passed: true, ms: Date.now() - at, ...(times.length ? { slowest: Math.max(...times) } : {}), ...usd() };
   } catch (e) {
     if (claude) claude.check();
     if (e instanceof Unavailable || /Unavailable|did not answer/.test(e.message)) throw e;
@@ -117,4 +123,4 @@ async function runChecks({ tree, checks, sessions, kinds = KINDS, realModel = 'h
   return results;
 }
 
-module.exports = { runChecks, simOf, hands, find, flashOf, KINDS, ANSWER_MS };
+module.exports = { runChecks, simOf, faultsOf, hands, find, flashOf, KINDS, ANSWER_MS };
