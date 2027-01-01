@@ -144,6 +144,8 @@ function onDone(cb, timeoutMs = 60000) {
 // `null`: an answer with no telling which request it is for, as in an app that does not say which chat
 // is on screen.
 const ANSWERS = ['approve', 'reject'];
+// What acts on the session with the white border.
+const ON_TARGET = [...ANSWERS, 'stop', 'ship', 'plan', 'voice.toggle', 'voice.call', 'voice.hold', 'model.next', 'model.default', 'effort.down', 'effort.up', 'effort.apply'];
 function meantFor(answers) {
   const store = active();
   if (answers) return requestOn({ store, arriving: D.arriving(), closed: appClosed(activeProviderId()) });
@@ -536,6 +538,13 @@ function updateTarget() {
   target = D.assistantWaiting() !== undefined ? null
     : targetOf({ aimed: aimed(), store: active(), arriving: D.arriving(), closed: appClosed() });
 }
+// The session the keys act on as of this moment, and not of the last redraw.
+function targetNow() { updateTarget(); return target ? target.key : null; }
+// Whether the pad still has the border on another session: the press is for that one.
+function marksAnother() {
+  const now = targetNow();
+  return !!now && C.KEYS.some(k => { const on = painter.standsFor(k.index); return !!on && !!on.marks && on.marks !== now; });
+}
 
 // A key's face with its own picture, symbol or name on it, where the layout gives it one. A
 // picture that cannot be read leaves the face as it was.
@@ -763,7 +772,8 @@ function draw() {
       svg = withHoldMark(svg, k.id, b.face, slot);
       svg = dimIfUnavailable(svg, b.single);
     }
-    if (target && slot && slot.key === target.key) svg = R.markTarget(svg);
+    const marks = target && slot && slot.key === target.key ? target.key : null;
+    if (marks) svg = R.markTarget(svg);
     const f = flash.get(k.index);
     if (f) {
       if (f.until > now) svg = flashOverlay(svg, f.kind);
@@ -772,7 +782,8 @@ function draw() {
     if (show) svg = show.apply(svg, k.row, k.col);
     virtual.show(k.index, svg);
     // The SVG string is the face's identity: one already there is not drawn again.
-    if (deck) painter.show(k.index, svg, !!f, purpose(b));
+    // The border goes first, because until it has moved the keys wait (marksAnother).
+    if (deck) painter.show(k.index, svg, !!f || marks !== ((painter.standsFor(k.index) || {}).marks || null), { is: purpose(b), marks });
   }
 }
 
@@ -1244,6 +1255,8 @@ function carryOut(name, k) {
   if (targetKey() !== was) { log(`${name}: not sent, the keys just moved to another chat`); return showAlert(k.index); }
   // The request you pressed for is gone, and another one is in its place.
   if (ANSWERS.includes(name) && k.ask !== undefined && k.ask !== askNumber()) { log(`${name}: not sent, another request took the place of the one it was for`); return showAlert(k.index); }
+  // Held, or still being counted, while the keys went to another session.
+  if (ON_TARGET.includes(name) && k.target && ![k.target, null].includes(targetNow())) { log(`${name}: not sent, the keys went to another session since the press`); return showAlert(k.index); }
   if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
   if (projectPage.perform(D, name, k) || A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
 }
@@ -1400,7 +1413,7 @@ const { hasHold, holdCancelMs } = inputs.pad.G;
 // `stride`: the page offset of the layout the press began under.
 function pressed(c, b = bind(c.id), stride = slotsPerPage()) {
   const index = c.kind === 'round' ? -1 - c.index : c.kind === 'knob' ? 'knob' : c.index;
-  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride, thread: b.thread, ask: askNumber() };
+  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride, thread: b.thread, ask: askNumber(), target: targetNow() };
 }
 
 const freeze = createFreeze();
@@ -1417,15 +1430,21 @@ function wire(d, name, { knobReleases = false } = {}) {
   // The face still to come stands for something else than the one you saw when you pressed, or none
   // came yet.
   const unseen = c => {
-    if (name !== 'pad' || c.kind !== 'key' || painter.standsFor(c.index) === purpose(bind(c.id))) return false;
+    if (name !== 'pad' || c.kind !== 'key' || (painter.standsFor(c.index) || {}).is === purpose(bind(c.id))) return false;
     log(`press on ${c.id} dropped: its new face was not on the pad yet`);
+    return true;
+  };
+  // `b`: what is set for the control pressed.
+  const elsewhere = (what, b) => {
+    if (name !== 'pad' || !Object.values(b).some(a => ON_TARGET.includes(a)) || !marksAnother()) return false;
+    log(`${what} dropped: the pad still marked another session`);
     return true;
   };
   const waited = (what, since) => freeze.waited(since) && (log(`${what} dropped: the deck stood still while it waited`), true);
   d.on('down', (kind, index) => {
     const c = C.control(kind, index);
     dropped.delete(`${kind}:${index}`);
-    if (c && (waited(`press on ${c.id}`) || unseen(c))) {
+    if (c && (waited(`press on ${c.id}`) || unseen(c) || elsewhere(`press on ${c.id}`, bind(c.id)))) {
       dropped.add(`${kind}:${index}`);
       showAlert(pressed(c).index); // not in silence: press again
       return;
@@ -1462,7 +1481,7 @@ function wire(d, name, { knobReleases = false } = {}) {
   });
   // A knob detent runs the knob's left or right binding, once per detent.
   d.on('knob', delta => {
-    if (waited('knob turn')) { showAlert('knob'); return; }
+    if (waited('knob turn') || elsewhere('knob turn', bind('knob'))) { showAlert('knob'); return; }
     const action = bind('knob')[delta < 0 ? 'left' : 'right'];
     if (action && delta) perform(action, pressed(C.KNOB));
   });
@@ -1472,7 +1491,7 @@ function wire(d, name, { knobReleases = false } = {}) {
   let knobDownAt = 0;
   d.on('knobPress', () => {
     knobDownAt = 0;
-    if (waited('knob press')) { showAlert('knob'); return; }
+    if (waited('knob press') || elsewhere('knob press', bind('knob'))) { showAlert('knob'); return; }
     knobDownAt = Date.now();
     const snap = snapshot(C.KNOB);
     downBinding.set('knob', snap);

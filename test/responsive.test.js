@@ -114,6 +114,31 @@ test('a press between a page change and the new faces opens nothing: the key sti
   assert.deepEqual([out.opened, out.then], [0, 1]);
 });
 
+test('while the pad still marks the chat you left, keys that act on a chat do nothing but say so', { skip }, () => {
+  const out = run(`
+    const { sent, emit } = require(path.join(SRC, '..', 'tools', 'fake-pad.js'));
+    const show = id => fs.appendFileSync(path.join(os.homedir(), 'Library/Logs/Claude/main.log'), '2026-12-31 22:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=local_' + id + '\\n');
+    const marked = () => keys.flatMap((f, i) => (/stroke="#ffffff" stroke-width="12"/.test(f) ? [texts(i)] : [])).join();
+    const ship = keys.findIndex((_, i) => /SHIP/.test(texts(i)));
+    const typed = () => sent.filter(m => ['keys', 'type', 'seq'].includes(m.op)).length;
+    const no = i => keys[i].includes('opacity="0.28"');
+    require(path.join(SRC, '..', 'tools', 'fake-pad.js')).front('Claude', '/Applications/Claude.app');
+    show('s1'); await until(() => /number 1\\b/.test(marked())); await wait(600);
+    const set = pad.setKeyImage; const held = []; let slow = true; let asked = 0;
+    pad.setKeyImage = function (i, image) { if (!slow || i === ship) return set.call(this, i, image); asked++; return new Promise(r => held.push(() => { set.call(this, i, image); r(true); })); };
+    show('s2'); await until2(() => asked); await wait(100);
+    out.stillOld = /number 1\\b/.test(marked());
+    emit('down', 'key', ship); await wait(20); out.said = no(ship); emit('up', 'key', ship); await wait(400);
+    emit('knob', 1); await wait(900); out.typed = typed();
+    slow = false; held.forEach(f => f()); await wait(600);
+    out.now = /number 2\\b/.test(marked());
+    // Held while the chat changes: it was for the one marked when it went down.
+    emit('down', 'key', ship); await wait(20); show('s1'); await until2(() => /number 1\\b/.test(marked())); emit('up', 'key', ship);
+    await wait(500); out.held = typed();
+    await press(ship + 1); out.then = typed();`);
+  assert.deepEqual(out, { stillOld: true, said: true, typed: 0, now: true, held: 0, then: 1 });
+});
+
 test('a key whose picture did not arrive, or has none yet, does nothing but say so', { skip }, () => {
   const out = run(`
     const { sent, emit } = require(path.join(SRC, '..', 'tools', 'fake-pad.js'));
