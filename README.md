@@ -737,13 +737,17 @@ tests what pull request 24 changes, and only that, as a person would use it: mer
 kind is always done. A change to what the deck does brings its own checks.
 
 The result is the status `qa` on the pull request's last commit. It passes only if all parts did, every
-pressed key reacted within 200 ms, and the change leaves nothing unseen that could send an answer to the wrong
-place. Such a point waits for a person: once they have tried it and said it was fine,
+control reacted within 200 ms of the touch, the tester got round to all that `--feature` says, and the change
+leaves nothing unseen that could send an answer to the wrong place. Such a point waits for a person: once they have tried it and said it was fine,
 `npm run qa -- 24 --tried "what was done and seen"` makes it a pass. A pass holds while the merged result stays the same.
 Exit code 0 passed, 2 failed, 1 it broke.
 
 `real` and `tester` need Claude Code signed in on the computer it runs on, and use a little of its plan; the
-report says how much. While you work on a change, `-- 24 --only mock,scripted` runs some parts and tells
+report says how much. They run under your account, so `tools/qa/guard.js` refuses, before anything can be approved,
+all but this: the session under test may run the one command it was asked for (such as `touch made-by-claude`, in an
+empty folder), and the tester its simulated pad and the files in its own folder.
+
+While you work on a change, `-- 24 --only mock,scripted` runs some parts and tells
 GitHub nothing (`scripted` is `real` with a made-up model).
 
 **On the real pad**: add `--on pad`. The same run then also goes over the cable, so its screens show it, under a

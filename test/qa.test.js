@@ -7,10 +7,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { qa, choose } = require('../tools/qa');
-const { judge, desk } = require('../tools/qa/tester');
+const { judge, desk, errand } = require('../tools/qa/tester');
 const { answer } = require('../tools/qa/model');
 const { CHECKS } = require('../tools/qa/checks');
-const { KINDS } = require('../tools/qa/run');
+const { KINDS, hands } = require('../tools/qa/run');
 
 let dir;
 let repo;
@@ -59,7 +59,7 @@ test('it tests the change merged into today\'s main, and says so on the last com
   onMain('b', 'b');
   const head = git('rev-parse', 'change');
   assert.equal((await run({ words: ['Stop'] })).passed, true);
-  assert.deepEqual(ran, ['a,b,new', 'mock,real Stop', 'tester: the new key']);
+  assert.deepEqual(ran, ['a,b,new', 'mock,real stop', 'tester: the new key']);
   assert.deepEqual(states(), ['pending', 'success']);
   assert.ok(told.every(t => t.sha === head && t.context === 'qa' && t.text.length <= 140));
   assert.match(told[1].text, /The feature on the simulator: 3 of 3 checks, tester: passed, 30 steps, merged with main [0-9a-f]{7}/);
@@ -118,6 +118,19 @@ test('a pass holds while the merged tree is the same, and no longer', async () =
   assert.deepEqual(states().slice(3), ['pending', 'failure']);
 });
 
+test('more checks asked for: the pass from before does not cover them', async () => {
+  await run({ words: ['Stop'] });
+  ran.length = 0;
+  await run();
+  await run({ words: [' stop'] });
+  assert.deepEqual(ran, []);
+  await run({ words: ['Stop', 'another chat'] });
+  assert.deepEqual(ran, ['mock,real another chat,stop', 'tester: the new key']);
+  ran.length = 0;
+  await run({ words: ['another chat'] });
+  assert.deepEqual(ran, []);
+});
+
 test('a failure is tested again when asked again', async () => {
   results.real = false;
   assert.equal((await run()).passed, false);
@@ -158,6 +171,15 @@ test('the tester sees what came and went between two commands, and runs out of t
   } finally { await at.close(); }
 });
 
+test('the tester gives a real Claude tasks from a list, not its own words, and the deck no other computers', async () => {
+  assert.deepEqual(errand(['run', 'made-here']), { ask: 'touch made-here' });
+  assert.ok(errand(['hello']).say && errand(['question']).say && errand(['slow']).ask);
+  for (const words of [['run'], ['run', '../x'], ['run', '-x'], ['run', 'a;id'], ['run', 'a\nid'], ['delete everything'], []]) assert.throws(() => errand(words), /hello, run NAME/);
+  const at = desk({ tree: path.join(__dirname, '..'), folder: dir });
+  await at.open();
+  try { await assert.rejects(at.run(['config', '{"remotes": {"x": {"url": "http://127.0.0.1:1"}}}']), /no other computers/); } finally { await at.close(); }
+});
+
 test('it broke: an error, never a pass or a failure', async () => {
   await assert.rejects(run({ work: { prepare() {}, tests: async () => check('tests'), checks: async () => { throw new Error('not signed in'); } } }), /not signed in/);
   assert.deepEqual(states(), ['pending', 'error']);
@@ -187,6 +209,9 @@ test('the tester\'s report: what passes and what does not', () => {
   assert.equal(judge({ ...report, findings: [finding('medium')] }, 20).passed, false);
   assert.match(judge(report, 3).why, /only 3 steps/);
   assert.equal(judge({ ...report, tried: [{ what: 'a', saw: 'b', ok: false }] }, 20).passed, false);
+  const untried = claimed => judge({ ...report, untried: [{ what: 'a', claimed }] }, 20);
+  assert.equal(untried(false).passed, true);
+  assert.match(untried(true).why, /1 part of the feature not tried/);
   const unseen = wrong_place => ({ ...report, not_verified: [{ what: 'w', why: 'y', wrong_place }] });
   assert.equal(judge(unseen(false), 20).passed, true);
   const waits = judge(unseen(true), 20);
@@ -200,4 +225,35 @@ test('the made-up model does what the checks ask for; every kind has checks', ()
   assert.equal(said('The question: Which one?').name, 'AskUserQuestion');
   assert.equal(said('push').type, 'text');
   for (const kind of KINDS) assert.ok(CHECKS.some(c => c.kinds.includes(kind)), kind);
+});
+
+// A deck that answers when it is told to: what `hands` measures of it.
+function slowDeck({ down = 0, up = 0, redraw = false } = {}) {
+  const faces = { key8: '<svg><text >APPROVE</text></svg>' };
+  const watchers = new Set();
+  const after = (ms, f) => new Promise(r => setTimeout(() => { f(); watchers.forEach(w => w()); r(); }, ms));
+  const sim = {
+    sent: [], log: [], svg: id => faces[id] || '', keyOf: () => undefined,
+    texts: id => [...(faces[id] || '').matchAll(/<text >([^<]*)</g)].map(m => m[1]),
+    watch(f) { watchers.add(f); return () => watchers.delete(f); },
+    async until(test, ms) { const end = Date.now() + ms; while (!test()) { if (Date.now() > end) throw new Error('not within'); await new Promise(r => setTimeout(r, 2)); } },
+    down: () => after(down, () => { if (redraw) faces.key8 = faces.key8.replace('<svg>', '<svg> '); }),
+    up: id => after(up, () => { if (id === 'key8') faces.key8 = faces.key8.replace('</svg>', '<rect fill="#22c55e" opacity="0.28"/></svg>'); else sim.sent.push({}); }),
+    turn: () => after(up, () => { faces.strip3 = '<svg><text >HIGH</text></svg>'; }),
+  };
+  return sim;
+}
+const reactions = async (options, act) => { const slow = []; await act(hands(slowDeck(options), slow, 150)); return slow; };
+
+test('how long a control takes: from the touch to what answers that control, whatever else happens', async () => {
+  const key = h => h.press('APPROVE');
+  assert.deepEqual(await reactions({}, key), []);
+  const late = /reacted after (1[5-9]|2)\d\d? ms/;
+  const [blocked, redrawn, round, knob] = await Promise.all([
+    reactions({ down: 200, up: 200 }, key),       // the deck does not even take the press
+    reactions({ up: 200, redraw: true }, key),    // the key is redrawn for another reason first
+    reactions({ up: 200 }, h => h.press('round2')),
+    reactions({ up: 200 }, h => h.turn(1)),
+  ]);
+  for (const slow of [blocked, redrawn, round, knob]) { assert.equal(slow.length, 1); assert.match(slow[0], late); }
 });

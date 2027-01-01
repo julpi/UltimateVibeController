@@ -1,14 +1,18 @@
 // The real Claude Code as a session of a simulated deck, through the repository's own plugin: what it
 // asks shows on the made-up pad, and what is pressed there reaches it. It works in an empty folder of
-// its own, without this computer's settings, plugins and hooks, so the real deck never hears of it.
+// its own, without this computer's settings, plugins and hooks, so the real deck never hears of it. It is
+// signed in as you are, so it can run nothing but the command given to ask() last, whatever it wants and
+// whoever approves it (guard.js).
 //
 //   const claude = await startClaude({ sim, plugin, model: 'haiku' });   // or url: a made-up model
-//   claude.say('Run this shell command: touch here');
+//   claude.ask('touch here');                  asks it to run that; say(text) is for the rest
+//   claude.asks()                              the command it is waiting with, or undefined
 //   claude.did('here')   whether that file is in its folder
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { guarded } = require('./guard');
 
 const KEPT = ['PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'TMPDIR', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE'];
 // Nothing of the session this may have been started from.
@@ -23,9 +27,13 @@ async function startClaude({ sim, plugin, url = '', model = 'haiku', env = proce
   const home = path.join(dir, 'home');
   fs.mkdirSync(work);
   fs.mkdirSync(home);
+  const rules = path.join(dir, 'rules.json');
+  const allow = commands => fs.writeFileSync(rules, JSON.stringify({ commands, in: work }));
+  allow([]);
   const child = spawn('claude', [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio',
     '--plugin-dir', plugin, '--setting-sources', 'project', '--strict-mcp-config', '--no-session-persistence', '--model', model,
+    '--tools', 'Bash,AskUserQuestion', ...guarded(rules),
   ], {
     cwd: work,
     env: {
@@ -51,10 +59,19 @@ async function startClaude({ sim, plugin, url = '', model = 'haiku', env = proce
   const gone = new Promise(r => { child.on('exit', r); child.on('error', r); });
   const said = role => messages.filter(m => m.type === role && m.message && !m.parent_tool_use_id)
     .flatMap(m => (typeof m.message.content === 'string' ? [{ type: 'text', text: m.message.content }] : m.message.content));
+  const say = text => { child.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: text } })}\n`); };
   return {
-    work, messages, said,
+    work, messages, said, say,
     id: () => (messages.find(m => m.session_id) || {}).session_id,
-    say(text) { child.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: text } })}\n`); },
+    ask(command) {
+      allow([command]);
+      say(`Use the Bash tool once to run exactly this, then stop, without another tool. The shell command: ${command}`);
+    },
+    asks() {
+      const answered = new Set(said('user').filter(c => c.type === 'tool_result').map(c => c.tool_use_id));
+      const open = said('assistant').filter(c => c.type === 'tool_use' && !answered.has(c.id));
+      return open.length === 1 ? open[0].input.command : undefined;
+    },
     did: file => fs.existsSync(path.join(work, file)),
     // Throws when Claude is not there to be tested with.
     check() {

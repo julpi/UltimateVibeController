@@ -93,7 +93,10 @@ async function qa({ repo, number, pull, status, work, feature = '', words = [], 
     keep(entry);
     return done(entry);
   }
-  const before = !trial && past.findLast(e => e.tree === tree && (pad !== 'real' || e.pad === 'real') && (e.full || (!full && e.feature === feature)));
+  // The words that chose the checks count too: on the same tree they name the same ones.
+  words = [...new Set(words.map(w => w.trim().toLowerCase()))].sort();
+  const covers = e => e.full || (!full && e.feature === feature && words.every(w => (e.words || []).includes(w)));
+  const before = !trial && past.findLast(e => e.tree === tree && (pad !== 'real' || e.pad === 'real') && covers(e));
   if (before && before.passed) return done({ ...before, head }, true);
 
   tell('pending', `Testing it ${merged}`);
@@ -113,7 +116,7 @@ async function qa({ repo, number, pull, status, work, feature = '', words = [], 
     // A person would not go on with a deck that fails the basics.
     const sound = checks.every(c => c.passed);
     const tester = parts.includes('tester') && sound ? await work.tester({ tree: copy, pad, pull: p, covered: checks.filter(c => c.kind !== 'tests').map(c => c.name), ...(full ? { diff: git('diff', base, commit) } : { feature }) }) : null;
-    const entry = { head, base, tree, full, feature, pad, passed: sound && (tester ? tester.passed : !parts.includes('tester')), at: new Date().toISOString(), checks, tester };
+    const entry = { head, base, tree, full, feature, words, pad, passed: sound && (tester ? tester.passed : !parts.includes('tester')), at: new Date().toISOString(), checks, tester };
     if (!trial) keep(entry);
     return done(entry);
   } catch (e) {
@@ -133,7 +136,7 @@ function report({ checks, tester }, log) {
   log(`\nThe tester${tester.cost ? ` (${tester.cost})` : ''}: ${tester.summary}`);
   for (const t of tester.tried) log(`${t.ok ? 'ok  ' : 'FAIL'} ${t.what}: ${t.saw}`);
   for (const f of tester.findings) log(`\n[${f.severity}] ${f.title}\n  steps: ${f.steps}\n  expected: ${f.expected}\n  saw: ${f.saw}`);
-  if ((tester.untried || []).length) log(`\nNot tried:\n${tester.untried.map(t => `- ${t}`).join('\n')}`);
+  if ((tester.untried || []).length) log(`\nNot tried:\n${tester.untried.map(t => `- ${t.what}${t.claimed ? ' (THE FEATURE SAYS SO ITSELF)' : ''}`).join('\n')}`);
   if (tester.not_verified.length) log('\nNot verified:');
   for (const n of tester.not_verified) log(`- ${n.what}: ${n.why}${n.wrong_place ? ' COULD SEND AN ANSWER TO THE WRONG PLACE: a person has to try it' : ''}`);
 }

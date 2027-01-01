@@ -2,12 +2,9 @@
 // they show, as a person finds them, and every check reads the result off the pad or from the app.
 //
 // `kinds`: mock, with made-up sessions; scripted, with the real Claude Code and a made-up model; real,
-// with real Claude. A check gets { sim, claude, press, shows, ready, until }. `beside`: made-up sessions
+// with real Claude. A check gets { sim, claude, press, turn, shows, ready, until }. `beside`: made-up sessions
 // of the Claude app next to the real one; `open`: the one on screen.
-const PROMPT = {
-  command: c => `Use the Bash tool once to run exactly this, then stop, without another tool. The shell command: ${c}`,
-  question: 'Use the AskUserQuestion tool once, with two choices, Postgres and SQLite. The question: Which database?',
-};
+const QUESTION = 'Use the AskUserQuestion tool once, with two choices, Postgres and SQLite. The question: Which database?';
 const SESSIONS = [
   { id: 'login', title: 'Fix the login', project: 'web', state: 'input', ago: 2 },
   { id: 'docs', title: 'Tidy the docs', project: 'web', state: 'working', ago: 4 },
@@ -18,6 +15,12 @@ const typed = (sim, test) => sim.sent.filter(c => test(JSON.stringify(c)));
 // A person reads a request first; the deck takes no answer to one that has only just appeared.
 const READ_MS = 1500;
 const rest = ms => new Promise(r => setTimeout(r, ms));
+// Claude has asked to run the command, the pad shows it, and it is that command and no other.
+async function asked(command, { claude, shows }) {
+  claude.ask(command);
+  await shows('Parcel', /needs you/i, 60000);
+  must(claude.asks() === command, `it asks for something else: ${claude.asks()}`);
+}
 
 const CHECKS = [
   {
@@ -87,8 +90,8 @@ const CHECKS = [
   },
   {
     name: 'the knob sets the effort of the chat on screen', kinds: ['mock'], open: 'export',
-    async run({ sim, until }) {
-      await sim.turn(1);
+    async run({ sim, turn, until }) {
+      await turn(1);
       await until(() => sim.session('export').effort === 'xhigh', 'one step up');
       must(sim.session('login').effort === 'high', 'another session changed too');
     },
@@ -114,29 +117,27 @@ const CHECKS = [
   },
   {
     name: 'the window: a click answers the request on screen, as the pad does', kinds: ['mock'],
-    async run({ sim, until }) {
+    async run({ sim, press, until }) {
       await sim.window({ op: 'open' });
       await rest(READ_MS);
-      await sim.window({ op: 'down', control: 'key8' });
-      await sim.window({ op: 'up', control: 'key8' });
+      await press('key8', { by: 'window' });
       await until(() => sim.session('login').state === 'working', 'the session goes on');
       await sim.window({ op: 'close' });
       await sim.open('docs');
       await rest(READ_MS);
-      await sim.tap(sim.keyOf('Fix the login'));
+      await press('Fix the login');
       await until(() => sim.app().open === 'login', 'the pad goes on without the window');
     },
   },
   {
     name: 'the window has the keyboard: it gives it back before an answer goes out', kinds: ['mock'],
-    async run({ sim, until }) {
+    async run({ sim, press, until }) {
       let given = 0;
       sim.onWindow = m => { if (m.op === 'giveBack') { given = sim.sent.length + 1; sim.window({ op: 'keyboard', on: false }); } };
       await sim.window({ op: 'open' });
       await sim.window({ op: 'keyboard', on: true });
       await rest(READ_MS);
-      await sim.window({ op: 'down', control: 'key8' });
-      await sim.window({ op: 'up', control: 'key8' });
+      await press('key8', { by: 'window' });
       await until(() => sim.session('login').state === 'working', 'the session goes on');
       must(given === 1, 'the answer was typed while the window had the keyboard');
     },
@@ -145,8 +146,7 @@ const CHECKS = [
     name: 'Approve runs the command Claude asks for', kinds: ['scripted', 'real'],
     async run({ claude, press, shows, until, ready }) {
       await ready();
-      claude.say(PROMPT.command('touch made-by-claude'));
-      await shows('Parcel', /needs you/i, 60000);
+      await asked('touch made-by-claude', { claude, shows });
       await rest(300);
       must(!claude.did('made-by-claude'), 'it ran before anyone approved it');
       await press('Parcel');
@@ -160,8 +160,7 @@ const CHECKS = [
     name: 'Reject keeps it from running, and Claude is told', kinds: ['scripted', 'real'],
     async run({ claude, press, shows, until, ready }) {
       await ready();
-      claude.say(PROMPT.command('touch made-by-claude'));
-      await shows('Parcel', /needs you/i, 60000);
+      await asked('touch made-by-claude', { claude, shows });
       await press('Parcel');
       await rest(READ_MS);
       await press('REJECT');
@@ -174,8 +173,7 @@ const CHECKS = [
     name: 'Stop ends a command that is running', kinds: ['scripted', 'real'],
     async run({ claude, press, shows, until, ready }) {
       await ready();
-      claude.say(PROMPT.command('touch started; sleep 45; touch finished'));
-      await shows('Parcel', /needs you/i, 60000);
+      await asked('touch started; sleep 45; touch finished', { claude, shows });
       await press('Parcel');
       await rest(READ_MS);
       await press('APPROVE');
@@ -203,7 +201,7 @@ const CHECKS = [
     name: 'a question is shown as waiting for you, and Approve does not answer it', kinds: ['scripted', 'real'],
     async run({ claude, press, shows, ready }) {
       await ready();
-      claude.say(PROMPT.question);
+      claude.say(QUESTION);
       await shows('Parcel', /needs you/i, 60000);
       await press('Parcel');
       await rest(READ_MS);
@@ -214,4 +212,4 @@ const CHECKS = [
   },
 ];
 
-module.exports = { CHECKS, SESSIONS };
+module.exports = { CHECKS, SESSIONS, QUESTION };
