@@ -44,7 +44,7 @@ function checked(answer) {
   return answer;
 }
 
-// pull(): the pull request as GitHub gives it. status(sha, state, text): tells GitHub.
+// pull(): the pull request as GitHub gives it. status(sha, state, text, context): tells GitHub.
 // ask({ tree, base, focus }): the review, by `by`. `accept`: why Jules takes it as it is.
 function review({ repo, number, pull, status, ask, by = 'Codex', at = '', replies = '', accept = '', more = false, log = console.log, env = process.env }) {
   const git = (...args) => execFileSync('git', args, { cwd: repo, env, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -52,6 +52,9 @@ function review({ repo, number, pull, status, ask, by = 'Codex', at = '', replie
   if (!p.head.repo || p.head.repo.full_name !== p.base.repo.full_name) throw new Error(`#${number} comes from another repository: not reviewed here`);
   const head = p.head.sha;
   git('fetch', '-q', '--no-tags', 'origin', `+refs/heads/${p.base.ref}:refs/remotes/origin/${p.base.ref}`, `refs/pull/${number}/head`);
+  // The status is on the commit, whatever pull request it is in. So one into another branch gets its own
+  // name, or it would open main to what that branch holds.
+  const tell = (state, said) => status(head, state, said, p.base.ref === 'main' ? 'review' : `review into ${p.base.ref}`);
   const base = git('rev-parse', `origin/${p.base.ref}`);
   if (at && !head.startsWith(at)) throw new Error(`#${number} has moved on from ${at} to ${head.slice(0, 7)}: that one was not reviewed`);
   const from = git('merge-base', base, head);
@@ -82,7 +85,7 @@ function review({ repo, number, pull, status, ask, by = 'Codex', at = '', replie
     const reviews = () => past.filter(e => e.round);
     const used = () => past.length - 1 - Math.max(past.findLastIndex(e => e.passed), past.findLastIndex(e => e.more));
     const done = (out, said) => {
-      status(head, out.passed ? 'success' : 'failure', said);
+      tell(out.passed ? 'success' : 'failure', said);
       log(`#${number} at ${head.slice(0, 7)}: ${said}`);
       if (out.findings.length) log(listed(out.findings));
       return { ...out, decide: !out.passed && used() >= ROUNDS };
@@ -107,7 +110,7 @@ function review({ repo, number, pull, status, ask, by = 'Codex', at = '', replie
       focus += `\n\nThe last review found:\n${listed(before.findings) || '(nothing it named)'}\n\nCheck each against the code as it is now. Report again only what still holds.`;
       if (replies) focus += `\n\nWhat the author answered, to be checked and not taken on trust:\n${replies}`;
     }
-    status(head, 'pending', `${by}, round ${round} of ${ROUNDS}: reading`);
+    tell('pending', `${by}, round ${round} of ${ROUNDS}: reading`);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-'));
     const copy = path.join(dir, 'tree');
     let answer;
@@ -115,7 +118,7 @@ function review({ repo, number, pull, status, ask, by = 'Codex', at = '', replie
       git('worktree', 'add', '-q', '--detach', copy, head);
       answer = checked(ask({ tree: copy, base, focus }));
     } catch (e) {
-      status(head, 'error', 'The review did not finish: run it again');
+      tell('error', 'The review did not finish: run it again');
       throw e;
     } finally {
       try { git('worktree', 'remove', '--force', copy); } catch { /* it was never made */ }
@@ -129,16 +132,17 @@ function review({ repo, number, pull, status, ask, by = 'Codex', at = '', replie
   }
 }
 
-// One review of a pull request at a time. The file names the process, so a dead one is not waited for.
+// One review of a pull request at a time. What a dead one left is never cleared here: two that both
+// saw it dead could each remove the other's new one.
 function lock(file, number) {
-  for (;;) {
-    try { fs.writeFileSync(file, String(process.pid), { flag: 'wx' }); return () => fs.rmSync(file, { force: true }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+  try { fs.writeFileSync(file, String(process.pid), { flag: 'wx' }); } catch (e) {
+    if (e.code !== 'EEXIST') throw e;
     const pid = Number(fs.readFileSync(file, 'utf8'));
-    try { process.kill(pid, 0); } catch (e) {
-      if (e.code === 'ESRCH') { fs.rmSync(file, { force: true }); continue; }
-    }
-    throw new Error(`#${number} is being reviewed already, by process ${pid}`);
+    let gone = false;
+    try { process.kill(pid, 0); } catch (k) { gone = k.code === 'ESRCH'; }
+    throw new Error(gone ? `#${number} was being reviewed by process ${pid}, which is gone: delete ${file} and run again` : `#${number} is being reviewed already, by process ${pid}`);
   }
+  return () => fs.rmSync(file, { force: true });
 }
 
 // Codex, or whoever is named, with what they say about it.
@@ -204,7 +208,7 @@ if (require.main === module) {
   const out = review({
     repo, number, accept: after('--accept'), more: args.includes('--more'), replies: replies && fs.readFileSync(replies, 'utf8'),
     pull: () => gh(`repos/${name}/pulls/${number}`),
-    status: (sha, state, description) => gh('-X', 'POST', `repos/${name}/statuses/${sha}`, '-f', `state=${state}`, '-f', 'context=review', '-f', `description=${description}`),
+    status: (sha, state, description, context) => gh('-X', 'POST', `repos/${name}/statuses/${sha}`, '-f', `state=${state}`, '-f', `context=${context}`, '-f', `description=${description}`),
     ...reviewer({ by: after('--by'), at: after('--at'), passed: args.includes('--passed'), findings: after('--findings') }),
   });
   process.exitCode = out.passed ? 0 : out.decide ? 3 : 2;

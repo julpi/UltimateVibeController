@@ -53,6 +53,7 @@ Claude writes the changes, so no Claude session counts as a reviewer, and Claude
 - The author fixes a finding or answers it: `--replies <file>` gives Codex the answers in the next round.
 - After the third round with findings left, Jules decides: `--accept "<why>"` takes the change as it was last reviewed, `--more` gives three more rounds to a changed one. Never use either without Jules's word.
 - Taking in `main` keeps a pass as long as git merges it by itself. Anything else pushed, a conflict settled by hand too, needs a new review.
+- One based on another pull request gets `review into <branch>` instead. Once it targets `main`, run the command again for `review`.
 - A pull request from someone else's copy is not reviewed here.
 
 The rounds and findings are kept in `.git/reviews/<number>.json` of the main checkout; only the status goes on GitHub.

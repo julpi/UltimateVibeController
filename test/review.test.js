@@ -42,7 +42,7 @@ function rig() {
   r.review = (more = {}) => review({
     repo: work, number: 7, env, log: () => {},
     pull: () => ({ number: 7, title: 'A change', head: { sha: r.head(), repo: { full_name: r.from } }, base: { ref: r.base, repo: { full_name: 'me/deck' } } }),
-    status: (sha, state, said) => r.statuses.push({ sha, state, said }),
+    status: (sha, state, said, context) => r.statuses.push({ sha, state, said, context }),
     ask: q => {
       r.asked.push({ ...q, sees: fs.readFileSync(path.join(q.tree, 'b'), 'utf8') });
       const a = r.answers.shift();
@@ -195,17 +195,31 @@ test('and keeps it once that branch is in main', () => {
   assert.deepEqual([r.asked.length, last(r).state], [1, 'success']);
 });
 
-test('two reviews of one pull request cannot run at once, and one that died is not in the way', () => {
+test('only a review of what goes into main sets the status main asks for', () => {
+  const r = rig();
+  r.git('push', '-q', 'origin', 'change:refs/heads/under');
+  r.base = 'under';
+  r.push('on top\n');
+  r.answers = [fine, fine];
+  r.review();
+  assert.deepEqual([...new Set(r.statuses.map(s => s.context))], ['review into under']);
+  r.base = 'main';
+  r.review();
+  assert.deepEqual([last(r).context, last(r).state], ['review', 'success']);
+});
+
+test('two reviews of one pull request cannot run at once, and what one that died left is named, not taken', () => {
   const r = rig();
   let second;
   r.review({ ask: () => { try { r.review(); } catch (e) { second = e; } return fine; } });
   assert.match(second.message, /being reviewed already/);
   const lock = path.join(r.work, '.git/reviews/7.lock');
   assert.equal(fs.existsSync(lock), false);
-  fs.writeFileSync(lock, String(execFileSync(process.execPath, ['-p', 'process.pid'])).trim());
+  const dead = String(execFileSync(process.execPath, ['-p', 'process.pid'])).trim();
+  fs.writeFileSync(lock, dead);
   r.push('2\n');
-  r.answers = [fine];
-  assert.equal(r.review().passed, true);
+  assert.throws(() => r.review(), e => e.message.includes(`process ${dead}, which is gone`) && e.message.includes(lock));
+  assert.equal(fs.readFileSync(lock, 'utf8'), dead);
 });
 
 test('GitHub shows who reviewed, whoever it was', () => {
