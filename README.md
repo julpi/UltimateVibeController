@@ -632,8 +632,9 @@ The first menu of edit mode copies from another pad, saves the configuration to 
 and undoes the last of these, also after Save. A file holds the buttons, all profiles, these settings and
 the pictures on the keys, and nothing else of `config.json`. It is checked whole before anything changes:
 one mistake, and it is refused with the reason. Its pictures go into `pictures/`, beside `config.json`.
-A button that approves comes out of it with its usual face, without a name or picture of its own, as the file
-may be someone else's. And no button that says Reject can approve on any press, wherever its layout is from.
+As the file may be someone else's, only a tap approves in what comes out of it: a double or triple press, a
+hold or a turn set to `approve` is left out, and a button that approves has its usual face, without a name
+or picture of its own. The window says so when that changed something. And no button that says Reject can approve on any press, wherever its layout is from.
 
 #### Edit mode
 

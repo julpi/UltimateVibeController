@@ -1,6 +1,10 @@
 // Approve and Reject with more on them than a tap, in the whole deck on the simulator.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const F = require('../src/pad-files');
 const { startSim } = require('../tools/sim');
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -62,4 +66,19 @@ test('a knob changed to Reject in edit mode answers at once, though its double p
   await wait(1500);
   await sim.tap('knob');
   await sim.until(() => sim.session('login').state === 'done', 2000);
+});
+
+test('two taps on a Stop from a file do not approve, though the file asks for it', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deck-presses-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const { config } = F.read(F.write({ layout: controls({ single: 'stop', double: 'approve' }) }, undefined, dir).text, dir);
+  const sim = await startSim({ sessions, open: 'login', config });
+  t.after(() => sim.stop());
+  await wait(1500);
+  await sim.tap('key10');
+  await sim.tap('key10');
+  await sim.until(() => sim.log.some(l => /gesture single on key10 -> stop/.test(l)));
+  await wait(600);
+  assert.ok(!sim.log.some(l => /-> approve/.test(l)));
+  assert.equal(sim.session('login').state, 'input');
 });

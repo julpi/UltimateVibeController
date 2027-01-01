@@ -61,14 +61,17 @@ function withControls(config, change) {
   };
 }
 
-// A file can come from someone else, so what approves must look like what its tap does: without a face,
-// a name or a picture of its own. `plain`: whether any had one.
+// A file can come from someone else, so in it only a tap approves, never another press behind a Stop, and
+// what approves must look it: without a face, a name or a picture of its own. `plain`: whether any changed.
 function unmasked(config) {
   let plain = false;
   const out = withControls(config, b => {
-    if (!PRESSES.some(g => actionName(b[g]) === 'approve')) return b;
-    const { face, label, icon, image, ...rest } = b;
-    plain ||= [label, icon, image].some(v => v !== undefined && v !== null) || (!!face && face !== (ACTIONS[actionName(b.single)]?.face || 'blank'));
+    const hidden = PRESSES.filter(g => g !== 'single' && actionName(b[g]) === 'approve');
+    plain ||= hidden.length > 0;
+    const shown = Object.fromEntries(Object.entries(b).filter(([k]) => !hidden.includes(k)));
+    if (actionName(b.single) !== 'approve') return shown;
+    const { face, label, icon, image, ...rest } = shown;
+    plain ||= [label, icon, image].some(v => v !== undefined && v !== null) || (!!face && face !== ACTIONS.approve.face);
     return rest;
   });
   return { config: out, plain };

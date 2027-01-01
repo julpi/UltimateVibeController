@@ -50,7 +50,7 @@
   "file.saved": "Salvato in {file}.",
   "file.without": "Salvato in {file}, senza le immagini che non si leggono: {names}",
   "file.loaded": "{file} è caricato. Salva per tenerlo.",
-  "file.plain": "{file} è caricato. I pulsanti che approvano mostrano il loro aspetto normale. Salva per tenerlo.",
+  "file.plain": "{file} è caricato. I pulsanti approvano solo con un tocco, e in quel caso mostrano il loro aspetto normale. Salva per tenerlo.",
   "file.notLoaded": "{file} non è stato caricato: {why}",
   "file.other": "non è la configurazione di un pad.",
   "file.big": "è troppo grande per un pad.",

@@ -104,8 +104,26 @@ test('a key that approves comes out of a file looking like what its tap does', t
   const r = resolve(config);
   for (const c of [r.controls, resolve({ ...config, profile: 'A' , layout: config.profiles.A }).apps.codex.controls]) {
     assert.deepEqual(c.key7, { face: 'approve', single: 'approve' });
-    assert.deepEqual(c.key8, { face: 'ship', single: 'ship', long: 'approve' });
+    assert.deepEqual(c.key8, { face: 'ship', single: 'ship', label: 'Deny' }, 'nor does a hold approve');
     assert.equal(c.key10.label, 'Push');
   }
   assert.equal(F.read(F.write({}, undefined, dir).text, dir).plain, false);
+});
+
+test('out of a file only a tap approves: no double, triple, hold or turn does, on any control', t => {
+  const dir = folder(t);
+  const controls = {
+    key7: { single: 'stop', double: 'approve', long: 'plan' }, key8: { triple: 'approve' }, key9: { single: 'approve', long: 'approve' },
+    round1: { single: 'stop', long: 'approve' }, knob: { single: 'stop', double: 'approve', left: 'approve', right: 'approve' },
+  };
+  for (const file of [{ layout: { version: 1, controls } }, { layout: { version: 1, apps: { claude: { controls } } } }, { profile: 'A', profiles: { A: { version: 1, controls } } }]) {
+    const { config, plain } = F.read(F.write(file, undefined, dir).text, dir);
+    assert.equal(plain, true);
+    const { controls: all, apps, problems } = resolve(config);
+    assert.deepEqual(problems, []);
+    const c = file.layout?.apps ? apps.claude.controls : all;
+    assert.deepEqual(c.key7, { face: 'stop', single: 'stop', long: 'plan' });
+    assert.deepEqual(c.key9, { face: 'approve', single: 'approve' });
+    for (const [id, b] of Object.entries(c)) for (const g of ['double', 'triple', 'long', 'left', 'right']) assert.notEqual(b[g], 'approve', `${id}.${g}`);
+  }
 });
