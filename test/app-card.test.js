@@ -214,3 +214,21 @@ test('a menu that comes up instead of the card\'s own, or beside it, gets no pre
   a.ax.expanded = () => null;
   refused(a);
 });
+
+test('a window too big to look through whole: another menu could be in the rest, so no menu is used', () => {
+  const big = () => {
+    const a = app();
+    const { root } = a;
+    a.root = () => { const r = root(); r.children.splice(1, 0, ...Array.from({ length: 8001 }, () => ({ role: 'AXGroup', names: [] }))); return r; };
+    return a;
+  };
+  const a = big();
+  assert.match(read(a.ax).error, /too big/);
+  assert.match(pick(a.ax, { label: LABEL, choice: 'auto', name: EN.auto }), /^err .*too big/);
+  assert.deepEqual(a.pressed, []);
+  const b = app(); // it grows, with another menu in it, once the card's own is open
+  const press = b.ax.press;
+  b.ax.press = e => { if (e.key === 'more' && !b.foreign) { b.foreign = true; b.root = (root => () => { const r = root(); r.children.splice(-1, 0, ...Array.from({ length: 8001 }, () => ({ role: 'AXGroup', names: [] }))); return r; })(b.root); } return press(e); };
+  assert.match(pick(b.ax, { label: LABEL, choice: 'auto', name: EN.auto }), /^err/);
+  assert.ok(b.pressed.every(k => k === 'more'), b.pressed.join());
+});

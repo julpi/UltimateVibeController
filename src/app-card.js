@@ -65,11 +65,18 @@ function cardIn(ax) {
   return null;
 }
 
-// The menus open in the window: no more than two are looked for.
+// The menus open in the window, or null when it is too big to look through whole: then there could be
+// more. No more than two are looked for.
 function menus(ax) {
   const out = [];
-  find(ax, ax.root(), el => ax.role(el) === 'AXMenu' && out.push(el) > 1);
-  return out;
+  let seen = 0;
+  find(ax, ax.root(), el => { seen++; return ax.role(el) === 'AXMenu' && out.push(el) > 1; });
+  return seen < MAX_NODES ? out : null;
+}
+// Why no menu can be used now, or null.
+function noMenu(ax) {
+  const open = menus(ax);
+  return !open ? 'the window is too big to look through' : open.length ? 'a menu is open already' : null;
 }
 const menuItem = (ax, menu, words) => {
   const hit = find(ax, menu, el => ax.role(el) === 'AXMenuItem' && ax.enabled(el) && nameOf(ax, el, words));
@@ -82,7 +89,6 @@ const expanded = (ax, label) => {
   const more = card && card.label === label && button(ax, card.el, MORE);
   return !!more && ax.expanded(more) === true;
 };
-const MENU_OPEN = 'a menu is open already';
 // Runs fn(menu) with the card's own menu open, and closes it again if it is still there. Call it with
 // no menu open: that could be another card's, or one you are using.
 function withMenu(ax, card, fn) {
@@ -91,8 +97,8 @@ function withMenu(ax, card, fn) {
   for (let i = 0; i < 10 && !expanded(ax, card.label); i++) ax.wait(80);
   if (!expanded(ax, card.label)) return null;
   let open = menus(ax);
-  for (let i = 0; i < 5 && !open.length; i++) { ax.wait(80); open = menus(ax); }
-  const out = open.length === 1 ? fn(open[0]) : null;
+  for (let i = 0; i < 5 && open && !open.length; i++) { ax.wait(80); open = menus(ax); }
+  const out = open && open.length === 1 ? fn(open[0]) : null;
   if (!out && expanded(ax, card.label)) ax.press(more);
   return out;
 }
@@ -107,7 +113,8 @@ function read(ax) {
   const card = cardIn(ax);
   if (!card) return { error: 'no card on screen' };
   if (!card.label) return { error: 'the card has no name to know it by' };
-  if (menus(ax).length) return { error: MENU_OPEN };
+  const not = noMenu(ax);
+  if (not) return { error: not };
   const found = {};
   const look = (id, el) => {
     if (!el || found[id]) return;
@@ -138,7 +145,8 @@ function pick(ax, { label, choice, name }) {
   if (!label || (choice !== 'once' && !name)) return 'err the card was not read';
   let no = stop(ax, label);
   if (no) return no;
-  if (menus(ax).length) return `err ${MENU_OPEN}`;
+  const not = noMenu(ax);
+  if (not) return `err ${not}`;
   const card = cardIn(ax);
   const the = el => (el && (choice === 'once' || ax.names(el).includes(name)) ? el : null);
   const press = (el, still = () => true) => { no = el && (stop(ax, label) || (still() ? null : 'err its menu closed')); return !!el && !no && ax.press(el); };
