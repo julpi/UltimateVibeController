@@ -90,10 +90,10 @@ cp.execFile = (cmd, args, opts, cb = opts) => {
 cp.execFileSync = () => '';
 
 // ---------- the apps ----------
-const { DECK_DIR, CLAUDE_LOGS, ROAMING } = platform;
+const { DECK_DIR, CLAUDE_LOGS, CLAUDE_HOME, ROAMING } = platform;
 const { createApps } = require('./apps');
 const apps = createApps({
-  dirs: { deck: DECK_DIR, state: path.join(DECK_DIR, 'state'), records: path.join(ROAMING, 'Claude', 'claude-code-sessions', 'account', 'org'), logs: CLAUDE_LOGS },
+  dirs: { deck: DECK_DIR, state: path.join(DECK_DIR, 'state'), records: path.join(ROAMING, 'Claude', 'claude-code-sessions', 'account', 'org'), logs: CLAUDE_LOGS, live: path.join(CLAUDE_HOME, 'sessions') },
   watch: l => line('front', l),
   changed: all => say({ apps: all }),
 });
