@@ -159,6 +159,9 @@ const focusLines = target => {
 };
 const systemEvents = body => ['tell application "System Events"', ...body, 'end tell'];
 
+const LATE = 'err it waited too long';
+const tooLate = cmd => !!cmd.until && Date.now() > cmd.until;
+
 async function handle(cmd) {
   if (cmd.op !== 'fg' && cmd.op !== 'open' && !(await ensureRunning(cmd.target, !!cmd.launch))) {
     return `err ${cmd.target || 'claude'} is not running`;
@@ -195,9 +198,8 @@ async function handle(cmd) {
     }
     case 'card': {
       // The app's permission card (app-card.js). A reading is a "card" line with the command's id.
-      if (cmd.until && Date.now() > cmd.until) return 'err it waited too long';
-      const focused = await osascript(focusLines(cmd.target));
-      if (focused.startsWith('err')) return focused;
+      // take() has brought the app forward: done here, it could catch a key meant for another app.
+      if (tooLate(cmd)) return LATE;
       const { do: what, choice, name, label, chat, log, request, until } = cmd;
       const arg = JSON.stringify({ do: what, choice, name, label, chat, log, request, until, lib: path.join(__dirname, 'app-card.js') });
       const out = await new Promise(resolve => {
@@ -231,8 +233,13 @@ async function handle(cmd) {
 }
 
 // Commands run one at a time, in order, like the PowerShell helper. Those about the app's card look at
-// the screen for a second or two, so they have a line of their own and no key waits behind them.
+// the screen for a second or two, so they have a line of their own and no key waits behind them. Only
+// bringing the app forward goes in the line of the keys, which are typed into whatever is in front.
 const chains = { keys: Promise.resolve(), card: Promise.resolve() };
+async function bringForward(cmd) {
+  if (tooLate(cmd)) return LATE;
+  return (await ensureRunning(cmd.target, false)) ? osascript(focusLines(cmd.target)) : `err ${cmd.target || 'claude'} is not running`;
+}
 function take(line, say) {
   let cmd = null;
   let bad = null;
@@ -241,7 +248,11 @@ function take(line, say) {
   chains[of] = chains[of].then(async () => {
     let reply;
     const t0 = Date.now();
-    try { if (bad) throw bad; reply = await handle(cmd); } catch (e) { reply = `err ${e.message}`; }
+    try {
+      if (bad) throw bad;
+      const front = of === 'card' ? await (chains.keys = chains.keys.then(() => bringForward(cmd))) : '';
+      reply = front.startsWith('err') ? front : await handle(cmd);
+    } catch (e) { reply = `err ${e.message}`; }
     const ms = Date.now() - t0;
     say(reply);
     // Slow commands are reported, so lag shows up in the deck's log with the step that caused it.

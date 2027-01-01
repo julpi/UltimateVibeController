@@ -179,3 +179,11 @@ test('a card that changes chat or request while it is read gives nothing', () =>
   a.ax.press = e => { a.moved = true; return press(e); };
   assert.match(read(a.ax).error, /changed/);
 });
+
+test('a menu that is already open may belong to another card: nothing is read from it or pressed in it', () => {
+  const a = app();
+  a.open = true;
+  assert.match(read(a.ax).error, /menu/);
+  assert.match(pick(a.ax, { label: LABEL, choice: 'auto', name: EN.auto }), /^err .*menu/);
+  assert.deepEqual([a.pressed, a.open], [[], true]);
+});

@@ -67,14 +67,14 @@ const menuItem = (ax, words) => {
   const hit = find(ax, ax.root(), el => ax.role(el) === 'AXMenuItem' && (!words || (ax.enabled(el) && nameOf(ax, el, words))));
   return hit && hit.el;
 };
-// Runs fn with the card's menu open, and closes it again if it is still there.
+// A menu that is open already may be another card's, or one you are using.
+const MENU_OPEN = 'a menu is open already';
+// Runs fn with the card's menu open, and closes it again if it is still there. Call it with none open.
 function withMenu(ax, card, fn) {
   const more = button(ax, card.el, MORE);
   if (!more) return null;
-  if (!menuItem(ax)) {
-    ax.press(more);
-    for (let i = 0; i < 10 && !menuItem(ax); i++) ax.wait(80);
-  }
+  ax.press(more);
+  for (let i = 0; i < 10 && !menuItem(ax); i++) ax.wait(80);
   const out = fn();
   if (!out && menuItem(ax)) ax.press(more);
   return out;
@@ -90,6 +90,7 @@ function read(ax) {
   const card = cardIn(ax);
   if (!card) return { error: 'no card on screen' };
   if (!card.label) return { error: 'the card has no name to know it by' };
+  if (menuItem(ax)) return { error: MENU_OPEN };
   const found = {};
   const look = (id, el) => {
     if (!el || found[id]) return;
@@ -120,6 +121,7 @@ function pick(ax, { label, choice, name }) {
   if (!label || (choice !== 'once' && !name)) return 'err the card was not read';
   let no = stop(ax, label);
   if (no) return no;
+  if (menuItem(ax)) return `err ${MENU_OPEN}`;
   const card = cardIn(ax);
   const the = el => (el && (choice === 'once' || ax.names(el).includes(name)) ? el : null);
   const press = el => { no = el && stop(ax, label); return !!el && !no && ax.press(el); };
