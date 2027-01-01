@@ -17,8 +17,14 @@ if (path.resolve(os.homedir()) === path.resolve(os.userInfo().homedir)) {
 }
 
 const typed = [];   // what would have been typed into the app in front
+const windows = []; // the windows opened for "Other"
 let watcher;
 cp.spawn = (cmd, args) => {
+  if (args.some(a => String(a).includes('ask-text'))) { // the window for "Other"
+    const w = Object.assign(new EventEmitter(), { pid: 7000, stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill() {} });
+    windows.push(w);
+    return w;
+  }
   const p = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill() {}, exitCode: null });
   p.stdin.on('data', d => {
     const cmds = String(d).split('\n').filter(Boolean).map(l => JSON.parse(l));
@@ -46,7 +52,7 @@ require('../src/device').Deck = Deck;
 require('../src/device').isPresent = () => true;
 require('../src/protocol').encodeImage = svg => svg;
 
-const { DECK_DIR, CLAUDE_LOGS } = require('../src/platform');
+const { DECK_DIR, LOCAL, CLAUDE_LOGS } = require('../src/platform');
 const STATE = path.join(DECK_DIR, 'state');
 fs.mkdirSync(STATE, { recursive: true });
 const write = (id, state, event = 'Stop') => fs.writeFileSync(path.join(STATE, `rc_${id}.json`), JSON.stringify({
@@ -79,6 +85,9 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   require('../src/main');
   await sleep(300);
   watcher.write(`apps ${JSON.stringify({ names: [], bundles: [] })}\n`); // Claude Desktop is closed
+  const front = (proc, bundle = '', pid = 1) => watcher.write(`fg ${JSON.stringify({ proc, title: '', bundle, pid })}\n`);
+  const claudeFront = () => front('Claude', 'com.anthropic.claudefordesktop');
+  claudeFront();
   const a = session('a');
   session('b');
   await sleep(1800);
@@ -114,6 +123,40 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await sleep(500);
   await key(9);
   out.answersAfter = { ...answers };
+  // A question to the session the keys drive: nothing but Approve and Reject changes until Answer.
+  const wait = async () => { await sleep(800); };
+  const has = (n, t) => faces[n - 1].includes(t);
+  const before = faces.slice(0, 6);
+  const effortsBefore = got.a.length;
+  const questions = [{ question: 'Which checks?', header: 'Checks', multiSelect: true, options: [{ label: 'Lint', description: '' }, { label: 'Types', description: '' }] }];
+  const answered = [];
+  write('a', 'input', 'PermissionRequest');
+  connect({ type: 'permission', session: 'a', tool: 'AskUserQuestion', summary: 'Which checks?', questions }, m => answered.push(m));
+  await wait();
+  // The session keys, but for the glow of a working one and the key of the one that asks.
+  const still = svg => svg.replace(/stop-opacity="[^"]*"|opacity="[^"]*"/g, '');
+  out.question = {
+    answer: has(8, '>Answer<') && !has(8, '#16a34a'), skip: has(9, '>SKIP<') && !has(9, '#dc2626'), says: has(slotKey('a'), '>question<'),
+    sessionsStay: before.every((f, i) => i === slotKey('a') - 1 || still(f) === still(faces[i])),
+  };
+  await key(8);
+  await wait();
+  out.question.page = has(1, 'Which checks?') && has(2, '>Lint<') && has(3, '>Types<') && has(4, '>Other<');
+  await key(2);
+  pad.emit('knob', 1);
+  await key(4);
+  front('osascript', '', windows[0].pid); // the window comes up, over the app that was in front
+  windows[0].stdout.end(JSON.stringify({ text: 'A smoke test' }));
+  await sleep(50);
+  windows[0].emit('close', 0);
+  claudeFront(); // the system brings it back
+  await sleep(100);
+  out.question.send = has(8, '>SEND 2<') && has(8, '#16a34a');
+  await key(8);
+  await wait();
+  out.question.answered = answered;
+  out.question.closed = has(8, '>APPROVE<') && !has(2, '>Lint<');
+  out.question.nothingElseSent = got.a.length === effortsBefore;
   pad.emit('knob', -1); // still waiting to apply when its session ends
   a.destroy(); // a ends; b is the only one left, and Claude Desktop is closed
   await sleep(300);
@@ -179,5 +222,127 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await opened('null');
   await sleep(1200);
   out.nothingOpen = { dim: dim(), marked: marked() };
+  // A question in a chat of the Claude app: on the keys while that chat is the one on screen.
+  const records = path.join(LOCAL, 'Claude', 'claude-code-sessions', 'account', 'org');
+  fs.mkdirSync(records, { recursive: true });
+  const chat = (id, lastFocusedAt) => { if (lastFocusedAt > 1) log8(`local_${id}`); return record(id, lastFocusedAt); };
+  const record = (id, lastFocusedAt) => fs.writeFileSync(path.join(records, `local_${id}.json`), JSON.stringify({
+    sessionId: `local_${id}`, cliSessionId: id, title: `Chat ${id}`, cwd: `/w/${id}`, createdAt: Date.now(), lastActivityAt: Date.now(), lastFocusedAt,
+  }));
+  const chatState = (id, st) => fs.writeFileSync(path.join(STATE, `local_${id}.json`), JSON.stringify({
+    agent: 'claude', key: `local_${id}`, hostSessionId: `local_${id}`, cliSessionId: id, cwd: `/w/${id}`, entrypoint: 'claude-desktop', state: st, at: Date.now(),
+  }));
+  chat('c', 2); chat('d', 1);
+  chatState('d', 'input');
+  const inApp = [];
+  connect({ type: 'permission', session: 'd', chat: 'local_d', tool: 'AskUserQuestion', summary: 'Which?', questions: [
+    { question: 'Which?', header: 'Which', multiSelect: false, options: [{ label: 'This', description: '' }, { label: 'That', description: '' }] }] }, m => inApp.push(m));
+  await sleep(1800);
+  const typedBefore = typed.length;
+  const chatKey = id => faces.find(f => f && f.includes(`>Chat ${id}<`)) || '';
+  out.app = { elsewhere: !has(8, '>Answer<') && !has(9, '>SKIP<'), says: chatKey('d').includes('>question<') };
+  chat('d', 3);
+  await sleep(1800);
+  const answerLit = ![8, 9].some(n => dim().includes(n));
+  out.app.answer = has(8, '>Answer<') && has(8, '>Chat d<') && has(9, '>SKIP<');
+  await key(8);
+  await wait();
+  await key(3); // That
+  out.app.lit = answerLit && [1, 2, 3, 4, 8, 9].every(n => !dim().includes(n));
+  out.app.page = has(2, '>This<') && has(3, '>That<') && has(8, '>SEND<');
+  chat('c', 4); // you go to another chat in the app, and come back
+  await sleep(1800);
+  out.app.left = !has(8, '>SEND<') && !has(3, '>That<') && !has(8, '>Answer<');
+  chat('d', 5);
+  await sleep(1800);
+  // The pad opens c, and the app is not there yet: d's question is not for the keys any more.
+  await key(faces.findIndex(f => f && f.includes('>Chat c<')) + 1);
+  await wait();
+  out.app.leaving = !has(8, '>Answer<') && !has(9, '>SKIP<');
+  await sleep(3200); // it never came: d is still the chat on screen
+  out.app.stayed = has(8, '>Answer<');
+  typed.length = typedBefore; // the link that opens c
+  await key(8);
+  await wait();
+  // You go to another chat and Send is pressed before the deck has looked again.
+  log8('local_c'); pad.emit('down', 'key', 7); pad.emit('up', 'key', 7);
+  await sleep(600);
+  out.app.switched = inApp.length;
+  chat('d', 6);
+  await sleep(1800);
+  await key(8);
+  await wait();
+  await key(8);
+  await wait();
+  out.app.answered = inApp;
+  out.app.closed = has(8, '>APPROVE<');
+  out.app.typed = typed.length - typedBefore;
+  // Set to keep them off the pad, a chat's question shows on no key.
+  const config = path.join(DECK_DIR, 'config.json');
+  const settings = fs.existsSync(config) ? JSON.parse(fs.readFileSync(config, 'utf8')) : {};
+  const set = desktopQuestions => fs.writeFileSync(config, JSON.stringify({ ...settings, desktopQuestions }));
+  set(false);
+  chatState('d', 'input');
+  let hungUp = false;
+  const again2 = []; // what its question was answered with
+  const again = () => connect({ type: 'permission', session: 'd', chat: 'local_d', tool: 'AskUserQuestion', summary: 'Which?', questions }, m => again2.push(m));
+  again().on('close', () => { hungUp = true; });
+  await sleep(1800);
+  out.app.hungUp = hungUp;
+  out.app.off = !has(8, '>Answer<') && !has(9, '>SKIP<') && !!chatKey('d') && !chatKey('d').includes('>question<');
+  set(true);
+  const asked = again();
+  await sleep(1800);
+  out.app.onAgain = has(8, '>Answer<') && chatKey('d').includes('>question<');
+  // The app's log contradicts itself, so there is no telling which chat is open: the question waits.
+  fs.appendFileSync(logs, '2026-12-31 22:00:00 [info] [CCD] LocalSessions.sendMessage: sessionId=local_zz\n');
+  await sleep(1800);
+  out.app.noTelling = !has(8, '>Answer<') && !has(9, '>SKIP<') && chatKey('d').includes('>question<');
+  log8('local_d');
+  await sleep(1800);
+  out.app.toldAgain = has(8, '>Answer<');
+  // The log goes away with the choices open and one ticked: Send, in the same moment, goes nowhere.
+  await key(8);
+  await wait();
+  await key(3);
+  const given = again2.length;
+  fs.renameSync(logs, `${logs}.away`);
+  pad.emit('down', 'key', 7); pad.emit('up', 'key', 7);
+  await sleep(600);
+  out.app.noLog = again2.length - given;
+  out.app.noLogFace = !has(8, '>SEND<') && !has(8, '>Answer<');
+  fs.renameSync(`${logs}.away`, logs);
+  await sleep(1800);
+  // The log is written anew with another chat named in its middle, which the quick look does not see: Send
+  // goes nowhere, and the keys leave the question.
+  const other = '2026-12-31 22:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=local_c\n';
+  const end = `2026-12-31 22:00:00 [info] ${'the same '.repeat(40)}\n`;
+  const upTo = fs.readFileSync(logs, 'utf8');
+  fs.appendFileSync(logs, `${'x'.repeat(other.length - 1)}\n${end}`);
+  await sleep(700);
+  await key(8); // the choice made before is still ticked
+  await wait();
+  out.app.beforeRewrite = has(8, '>SEND 1<');
+  fs.writeFileSync(logs, upTo + other + end);
+  await key(8);
+  await wait();
+  out.app.rewritten = again2.length - given;
+  await sleep(600);
+  out.app.rewrittenFace = !has(8, '>SEND 1<') && !has(8, '>Answer<');
+  log8('local_d');
+  await sleep(1800);
+  // Answered in the app just before the press: what was Answer is Approve now, and must not type that.
+  chatState('d', 'input');
+  await sleep(1200);
+  asked.destroy();
+  await sleep(100);
+  const lately = typed.length;
+  out.app.turned = has(8, '>APPROVE<');
+  press8();
+  await sleep(600);
+  out.app.late = typed.length - lately;
+  press8();
+  await sleep(600);
+  out.app.later = typed.length > lately;
   process.stdout.write(`RESULT ${JSON.stringify(out)}\n`, () => process.exit(0));
 })();

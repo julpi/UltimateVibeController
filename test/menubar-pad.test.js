@@ -55,6 +55,7 @@ test('what looks at the window for flashes still fits into the helper, and click
   const looks = fs.readFileSync(path.join(__dirname, '../tools/sim/steady.swift'), 'utf8');
   const whole = withLooks(swift, looks);
   assert.ok(whole.endsWith(`${looks}\napp.run()\n`));
+  assert.match(looks, /^delegate\.item\.isVisible = false$/m, 'it runs beside the deck, so it has no icon');
   for (const [, id] of looks.matchAll(/click\("(\w+)"\)/g)) assert.match(page, new RegExp(`id = '${id}'`), id);
 });
 

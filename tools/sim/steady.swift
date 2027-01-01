@@ -75,3 +75,5 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
   if usual > 20 { tell("steady error: no picture of the window"); return }
   step(0, usual)
 }
+// Only one Vibe Controller is in the menu bar at a time (src/only-one.js): this one shows no icon there.
+delegate.item.isVisible = false

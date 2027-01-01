@@ -40,4 +40,4 @@ function openWindow(sim, helper = build(), other = () => {}) {
   return { close, over };
 }
 
-module.exports = { openWindow, SOURCE };
+module.exports = { openWindow, build, SOURCE };
