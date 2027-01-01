@@ -197,6 +197,9 @@ but its keys only flash an alert. Restart `claude rc` to drive it.
 - **Stop**, **Model**, **Effort** and **Ship** work as usual. **Plan** asks in words, because
   these sessions have no `/plan`. Model and effort changes last for that session, and wait for the
   running turn to end. **Voice** is not available, and **New** still opens a desktop session.
+- Requests from claude.ai connectors only show as "needs you": they can need an approval that the
+  deck cannot give, so answer them on the phone. MCP servers you added to Claude Code yourself are
+  not affected.
 
 `tools/trial.sh start` runs the deck from this checkout instead of the installed one, `stop` goes
 back; so does logging out.
