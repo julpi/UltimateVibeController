@@ -887,6 +887,7 @@ function startWithPicks(prov, st, voice) {
 }
 
 function jump(s, i) {
+  if (s && s.key !== targetNow()) dropEffort();
   // An rc session has no window to open: its key turns the action keys to it instead.
   if (s && s.linked) {
     if (!link.connected(s.cliSessionId)) { log(`${s.key} is not connected to the deck`); return showAlert(i); }
@@ -908,6 +909,8 @@ function jump(s, i) {
 
 function applyEffort(i) {
   clearTimeout(effortTimer);
+  followChat(); // you may have gone to another chat since the last look, which drops it
+  if (!effortPick) return;
   const prov = activeProvider();
   if (!aimed() && dictating(prov.id) && !picksHeld(prov) && effortPick) {
     // Typing /effort now would land in the message being dictated: wait until it has been sent.
@@ -1169,6 +1172,17 @@ function modelPress(i, long) {
   applyModel(next, i);
 }
 
+// An effort still being picked is for the chat you turned the knob in, and not for the next one.
+function dropEffort() {
+  if (!effortPick && !effortDelta) return;
+  log('effort change dropped: the keys went to another session first');
+  effortPick = null;
+  effortDelta = 0;
+  effortDeferred = null;
+  clearTimeout(effortTimer);
+  showAlert('knob');
+}
+
 // The knob's effort pick, applied now (reachable only from a binding).
 function effortPress(i) {
   const prov = activeProvider();
@@ -1305,6 +1319,7 @@ function followChat() {
   if (id === lastOpenChat) return;
   lastOpenChat = id;
   log(`chat on screen: ${id === undefined ? 'unknown' : id || 'none'}`);
+  if (!aimed() && activeProviderId() === 'claude' && activeHost() === 'local') dropEffort();
   // Opening a chat in the app hands the keys back to it, like going to the app does.
   if (id && !arrival.mine(id)) aim.clear();
   checkActiveTarget();
@@ -1330,10 +1345,9 @@ function checkActiveTarget() {
     }
     lastApp = appKey();
     updateAssistant();
-    effortPick = null;
-    effortDelta = 0;
-    effortDeferred = null;
+    dropEffort();
     clearTimeout(effortTimer);
+    effortDeferred = null;
     modelPick = null;
     repaintAll();
     refreshAndDraw();
@@ -1378,6 +1392,7 @@ const gesturesOf = () => createGestures({
   loadConfig,
   bindings: bind,
   run: perform,
+  nothing: k => showAlert(k.index),
   log,
   where: targetKey,
   // A tap that stops a dictation does not wait for a second tap, which could start a call; nor

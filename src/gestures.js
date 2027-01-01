@@ -21,12 +21,13 @@ function tapGesture(b, count) {
 //   loadConfig()      the current config.json (tapWindowMs, holdCancelMs)
 //   bindings(id)      the control's binding: { single, double, triple, long, ... } action names
 //   run(name, k)      runs an action for the pressed control k ({ id, index, slot })
+//   nothing(k)        a long press let go on a control that has none
 //   log(msg)
 //   where()           the current target, for the log
 //   instant(k, b)     true when this press cannot wait to see whether another follows: the first tap
 //                     then acts at once, as on a single-only key
 //   timers            { setTimeout, clearTimeout }, for tests
-function createGestures({ loadConfig, bindings, run, log = () => {}, where = () => '', instant = () => false, timers = globalThis }) {
+function createGestures({ loadConfig, bindings, run, nothing = () => {}, log = () => {}, where = () => '', instant = () => false, timers = globalThis }) {
   const { setTimeout, clearTimeout } = timers;
   const tapWindow = () => Number(loadConfig().tapWindowMs ?? 350);
   const holdCancelMs = () => Math.max(HOLD_MS + 500, Number(loadConfig().holdCancelMs) || 5000);
@@ -84,7 +85,7 @@ function createGestures({ loadConfig, bindings, run, log = () => {}, where = () 
         taps.delete(k.id);
       }
       if (b.long) fire(k, 'long', b);
-      else log(`no long press on ${k.id}`);
+      else { log(`no long press on ${k.id}`); nothing(k); }
       return;
     }
     tap(k, b);

@@ -44,6 +44,24 @@ test('turning the knob sets the effort in the app', async () => {
   await sim.until(() => sim.session('login').effort === 'high');
 });
 
+test('an effort still being picked is not set in the chat you go to next, from the pad or in the app', async () => {
+  const red = () => /opacity="0.28"/.test(sim.svg('strip3'));
+  for (const go of [() => sim.tap(sim.keyOf('Tidy the docs')), () => sim.open('docs')]) {
+    await sim.open('login');
+    await sim.until(() => sim.texts('strip3').includes('high'));
+    await new Promise(r => setTimeout(r, 600));
+    const typed = sim.sent.length;
+    await sim.turn(-1);
+    await go();
+    await sim.until(red);
+    await new Promise(r => setTimeout(r, 1200));
+    assert.deepEqual(sim.sent.slice(typed).filter(c => c.op !== 'open'), []);
+    assert.equal(sim.session('login').effort, 'high');
+    assert.equal(sim.session('docs').effort, 'high');
+  }
+  await sim.open('login');
+});
+
 test('holding a key is a long press', async () => {
   await sim.tap('key12');
   await sim.until(() => !sim.texts('key12').includes('ALL'));
