@@ -51,16 +51,21 @@ async function startSim({ sessions = [], open = null, front = 'claude', config =
     else if (m.apps) apps = m.apps;
     else if (m.window) sim.onWindow(m.window);
     else if (m.answer) {
-      const { yes, no } = answers.get(m.answer) || { yes() {}, no() {} }; // it came too late
+      const { yes, no } = answers.get(m.answer) || { yes() {}, no() {} }; // too late: the deck was given up
       answers.delete(m.answer);
       if (m.error) no(new Error(m.error)); else yes(m.value);
     }
     changed();
   });
-  const gone = new Promise(done => child.on('exit', code => {
-    over = `the deck ended (${code})\n${said}${log.slice(-15).join('\n')}`;
+  // Nothing reaches the deck after this; the first reason is the one that stays.
+  const end = why => {
+    over = over || why;
     for (const { no } of answers.values()) no(new Error(over));
+    answers.clear();
     changed();
+  };
+  const gone = new Promise(done => child.on('exit', code => {
+    end(`the deck ended (${code})\n${said}${log.slice(-15).join('\n')}`);
     done();
   }));
   let n = 0;
@@ -68,8 +73,8 @@ async function startSim({ sessions = [], open = null, front = 'claude', config =
   const ask = (what, ...args) => new Promise((yes, no) => {
     if (over) { no(new Error(over)); return; }
     const me = ++n;
-    // A deck that is stuck answers nothing, and must not hold up who uses it.
-    const late = setTimeout(() => { answers.delete(me); no(new Error(`the deck does not answer any more (${what})`)); }, patienceMs);
+    // A deck that is stuck must not hold up who uses it. It is ended, or what it was told would still happen later.
+    const late = setTimeout(() => { child.kill('SIGKILL'); end(`the deck does not answer any more (${what})`); }, patienceMs);
     answers.set(me, { yes: v => { clearTimeout(late); yes(v); }, no: e => { clearTimeout(late); no(e); } });
     child.send({ n, what, args });
   });
@@ -129,7 +134,7 @@ async function startSim({ sessions = [], open = null, front = 'claude', config =
       look();
     }),
     async stop() {
-      if (!over) child.kill('SIGKILL');
+      child.kill('SIGKILL'); // nothing happens if it is gone
       await gone;
       fs.rmSync(home, { recursive: true, force: true });
     },

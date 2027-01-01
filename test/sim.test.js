@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const { startSim } = require('../tools/sim');
+const { faultsOf } = require('../tools/qa/run');
 
 const SESSIONS = [
   { id: 'login', title: 'Fix the login page', project: 'web', state: 'input', model: 'claude-opus-5', effort: 'medium' },
@@ -90,8 +91,17 @@ test('it leaves nothing behind, and never uses the folder of a real deck', async
   assert.equal(fs.existsSync(other.home), false);
 });
 
-test('a deck that is stuck: every request to it ends, and it can still be stopped', { skip: process.platform === 'win32' }, async () => {
+test('a deck that is stuck during a press is ended: the press cannot arrive later, and the fault stays', { skip: process.platform === 'win32' }, async () => {
   const stuck = await startSim({ sessions: SESSIONS, patienceMs: 4000 });
-  process.kill(stuck.pid, 'SIGSTOP');
-  try { await Promise.all(['down', 'faults'].map(what => assert.rejects(stuck[what]('key8'), /does not answer any more/))); } finally { await stuck.stop(); }
+  const before = stuck.sent.length;
+  try {
+    process.kill(stuck.pid, 'SIGSTOP');
+    await assert.rejects(stuck.down('key8'), /does not answer any more \(down\)/);
+    try { process.kill(stuck.pid, 'SIGCONT'); } catch { /* gone already */ }
+    await assert.rejects(stuck.up('key8'), /does not answer any more \(down\)/);
+    await stuck.stop();
+    assert.match((await faultsOf(stuck))[0], /does not answer any more \(down\)/);
+    assert.equal(stuck.sent.length, before);
+    assert.throws(() => process.kill(stuck.pid, 0), { code: 'ESRCH' });
+  } finally { await stuck.stop(); }
 });
