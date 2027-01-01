@@ -121,8 +121,12 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
       });
     });
     server.on('error', e => log(`link: ${e.message}`));
-    const mask = process.umask(0o177);
-    return new Promise(done => server.listen(file, () => done())).finally(() => process.umask(mask));
+    // Only you can use the socket. The mask is the whole deck's, and programs it starts inherit it, so it
+    // is back before anything else runs: listen() has made the socket's file when it returns.
+    return new Promise(done => {
+      const mask = process.umask(0o177);
+      try { server.listen(file, () => done()); } finally { process.umask(mask); }
+    });
   }
 
   function stop() {

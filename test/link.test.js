@@ -51,6 +51,20 @@ function session(link, id) {
   return { sock, got, say };
 }
 
+test('only you can use the socket, and nothing else the deck does meanwhile gets its strict permissions', { skip: process.platform === 'win32' }, async () => {
+  const dir = fs.mkdtempSync('/tmp/deck-link-');
+  dirs.push(dir);
+  const usual = process.umask();
+  const link = createLink({ dir, log: () => {} });
+  links.push(link);
+  const started = link.start();
+  // The deck starts programs now, such as the build of the menu bar helper: they inherit this.
+  const meanwhile = process.umask(usual);
+  await started;
+  assert.equal(meanwhile, usual);
+  assert.equal(fs.statSync(path.join(dir, 'link.sock')).mode & 0o777, 0o600);
+});
+
 test('the socket is only the owner\'s', async () => {
   const { link } = await deck();
   assert.equal(fs.statSync(link.file).mode & 0o777, 0o600);

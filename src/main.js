@@ -43,6 +43,7 @@ const { writeEditorFiles } = require('./editor-files');
 const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
 const { createLink } = require('./link');
+const { readyHelper } = require('./menubar-build');
 const { createAim } = require('./aim');
 const { targetOf } = require('./target');
 const { createArrival } = require('./open-chat');
@@ -1498,7 +1499,7 @@ usePictures();
 // ---------- menu bar (macOS) ----------
 // A small Swift helper shows the deck's icon in the menu bar, with launch at login, the config
 // file, language, region and quit. It is built from src/menubar/DeckMenu.swift on first run (and whenever the
-// source is newer), and lives as long as the deck: it quits when its stdin closes.
+// source changes; see menubar-build.js), and lives as long as the deck: it quits when its stdin closes.
 // The helper reads one line per change: "menu <json>" is all it shows, in the language in force,
 // with the Language and Region menus; "error <why>" turns the icon red, "ok" puts it back. It writes
 // "set <profile|language|region> <value>" for a choice, "system changed" when the Mac's own changes, and
@@ -1524,9 +1525,6 @@ function startMenubar() {
   if (process.platform !== 'darwin' || loadConfig().menubar === false) return;
   const src = path.join(__dirname, 'menubar', 'DeckMenu.swift');
   const bin = path.join(DECK_DIR, 'menubar', 'DeckMenu');
-  const stale = () => {
-    try { return fs.statSync(bin).mtimeMs < fs.statSync(src).mtimeMs; } catch { return true; }
-  };
   // A fresh copy of the sample config next to config.json, for Open Sample Config.
   const example = path.join(DECK_DIR, 'config.example.json');
   try { fs.copyFileSync(path.join(__dirname, '..', 'config.example.json'), example); } catch (e) { log(`sample config: ${e.message}`); }
@@ -1562,13 +1560,7 @@ function startMenubar() {
     tellMenubar();
     log('menubar started');
   };
-  if (!stale()) return launch();
-  fs.mkdirSync(path.dirname(bin), { recursive: true });
-  log('menubar: building');
-  execFile('/usr/bin/swiftc', ['-O', '-o', bin, src], { timeout: 180000 }, err => {
-    if (err) { log(`menubar build failed: ${String(err.message).split('\n')[0]}`); return; }
-    launch();
-  });
+  readyHelper({ src, bin, execFile: (...a) => execFile(...a), log }, there => { if (there && !shuttingDown) launch(); });
 }
 
 // Quit from the menu bar: under launchd, unload the agent so KeepAlive does not bring the deck
