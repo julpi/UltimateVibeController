@@ -35,7 +35,7 @@ function openWindow(sim, helper = build(), other = () => {}) {
     else other(l);
   });
   child.stdin.write('open pad\n');
-  const over = new Promise((done, fail) => { child.on('error', fail); child.on('exit', done); })
+  const over = new Promise((done, fail) => { child.on('error', fail); child.on('close', done); })
     .finally(() => { sim.onWindow = () => {}; fs.rmSync(dir, { recursive: true, force: true }); });
   return { close, over };
 }

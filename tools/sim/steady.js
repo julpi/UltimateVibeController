@@ -17,6 +17,26 @@ function withLooks(source, looks) {
   return source.replace(run, () => `\n${looks}${run}`);
 }
 
+// Whether the window stayed whole, as the helper saw it. Only one that looked and came to its end says so.
+async function steady(sim, helper, say = console.log) {
+  let looked = 0;
+  let bad = 0;
+  let done = false;
+  const window = openWindow(sim, helper, line => {
+    const said = /^steady (.*)$/.exec(line)?.[1];
+    if (!said) return;
+    if (said === 'done') { done = true; window.close(); return; }
+    if (!said.startsWith('{')) { bad++; say(said); window.close(); return; }
+    const s = JSON.parse(said);
+    looked++;
+    if (s.gone) bad++;
+    say(`${s.gone ? 'FAIL' : 'ok  '} ${s.step}: ${s.gone} of ${s.looks} looks without all of the pad (at worst ${s.missing}% missing, alpha ${s.alpha.toFixed(2)})${s.wide ? ', wide' : ''}`);
+  });
+  const code = await window.over;
+  if (!done || code !== 0) say(`FAIL the window ended early (${code})`);
+  return done && code === 0 && looked > 0 && bad === 0;
+}
+
 async function main() {
   if (process.platform !== 'darwin') throw new Error('this needs a Mac');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'steady-'));
@@ -26,18 +46,7 @@ async function main() {
     fs.writeFileSync(main, withLooks(fs.readFileSync(SOURCE, 'utf8'), fs.readFileSync(path.join(__dirname, 'steady.swift'), 'utf8')));
     execFileSync('/usr/bin/swiftc', ['-O', '-o', path.join(dir, 'steady'), main], { stdio: 'inherit' });
     sim = await startSim({ sessions: [{ id: 'login', title: 'Fix the login page', project: 'web', state: 'done' }], open: 'login' });
-    let bad = 0;
-    const window = openWindow(sim, path.join(dir, 'steady'), line => {
-      const said = /^steady (.*)$/.exec(line)?.[1];
-      if (!said) return;
-      if (said === 'done') { window.close(); return; }
-      if (!said.startsWith('{')) { bad++; console.log(said); window.close(); return; }
-      const s = JSON.parse(said);
-      if (s.gone) bad++;
-      console.log(`${s.gone ? 'FAIL' : 'ok  '} ${s.step}: ${s.gone} of ${s.looks} looks without all of the pad (at worst ${s.missing}% missing, alpha ${s.alpha.toFixed(2)})${s.wide ? ', wide' : ''}`);
-    });
-    await window.over;
-    process.exitCode = bad ? 1 : 0;
+    process.exitCode = await steady(sim, path.join(dir, 'steady')) ? 0 : 1;
   } finally {
     if (sim) await sim.stop();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -46,4 +55,4 @@ async function main() {
 
 if (require.main === module) main().catch(e => { console.error(e.message); process.exit(1); });
 
-module.exports = { withLooks };
+module.exports = { withLooks, steady };

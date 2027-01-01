@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { WIDTH, HEIGHT } = require('../src/virtual-pad/drawing');
-const { withLooks } = require('../tools/sim/steady');
+const { withLooks, steady } = require('../tools/sim/steady');
+const os = require('node:os');
 
 const read = f => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8');
 const swift = read('menubar/DeckMenu.swift');
@@ -55,4 +56,23 @@ test('what looks at the window for flashes still fits into the helper, and click
   const whole = withLooks(swift, looks);
   assert.ok(whole.endsWith(`${looks}\napp.run()\n`));
   for (const [, id] of looks.matchAll(/click\("(\w+)"\)/g)) assert.match(page, new RegExp(`id = '${id}'`), id);
+});
+
+test('a look for flashes that ends early, or saw one, is no pass', { skip: process.platform === 'win32' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'steady-'));
+  const helper = path.join(dir, 'helper');
+  const run = (...lines) => {
+    fs.writeFileSync(helper, `#!/bin/sh\n${lines.join('\n')}\n`, { mode: 0o755 });
+    return steady({ window: async () => {} }, helper, () => {});
+  };
+  const step = gone => `echo 'steady ${JSON.stringify({ step: 'x', missing: 0, alpha: 1, looks: 9, gone, wide: false })}'`;
+  try {
+    assert.equal(await run(step(0), 'echo steady done'), true);
+    assert.equal(await run(step(0)), false, 'it ended before it was done');
+    assert.equal(await run(), false);
+    assert.equal(await run(step(0), 'echo steady done', 'kill -9 $$'), false, 'it crashed');
+    assert.equal(await run('echo steady done'), false, 'it looked at nothing');
+    assert.equal(await run(step(1), step(0), 'echo steady done'), false);
+    assert.equal(await run(step(0), 'echo steady error: no window'), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
