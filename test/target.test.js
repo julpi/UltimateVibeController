@@ -47,6 +47,18 @@ test('the request on screen: only one that is surely in the chat on screen', () 
   assert.equal(T.requestOn({ store: { ...store([card(on)]), online: false } }), null);
 });
 
+test('where typed keys go: the chat and the requests open there, and nowhere certain without the sessions', () => {
+  const at = (list, rest) => T.placeOf({ store: store(list), target: 'claude:local', chat: 'a', ...rest });
+  const on = chat('a', { onScreen: true });
+  assert.equal(at([on]), at([{ ...on, state: 'done' }]));
+  assert.notEqual(at([on]), at([on], { chat: 'b' }));
+  assert.notEqual(at([on]), at([on], { target: 'codex:local' }));
+  assert.notEqual(at([on]), at([{ ...on, card: true }]));
+  assert.notEqual(at([{ ...on, card: true }]), at([{ ...on, card: true, since: 9 }]));
+  assert.equal(at([on]), at([on, chat('b', { card: true })])); // in a chat that is not on screen
+  assert.equal(T.placeOf({ store: { ...store([on]), online: false }, target: 'claude:local', chat: 'a' }), null);
+});
+
 test('markTarget draws a white border around the face, which keeps its content', () => {
   const face = R.slotFace(chat('a', { index: 1 }), 0);
   const svg = R.markTarget(face);

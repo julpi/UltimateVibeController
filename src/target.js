@@ -16,4 +16,12 @@ function requestOn({ store, arriving, closed }) {
   return s && s.inApp && s.card ? `${s.key}@${s.since}` : null;
 }
 
-module.exports = { targetOf, requestOn };
+// Where typed keys go: the app, the chat, and the requests that are or may be on screen, because what is
+// typed may end in Enter, which would answer one. null when the sessions could not be read.
+function placeOf({ store, target, chat }) {
+  if (store.online === false) return null;
+  const open = [...store.all.values()].filter(s => s.inApp && s.onScreen !== false && s.card).map(s => `${s.key}@${s.since}`);
+  return [target, chat, ...open].join(' ');
+}
+
+module.exports = { targetOf, requestOn, placeOf };

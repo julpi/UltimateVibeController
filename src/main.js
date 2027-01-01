@@ -44,7 +44,7 @@ const { createGestures } = require('./gestures');
 const { createLink } = require('./link');
 const { readyHelper } = require('./menubar-build');
 const { createAim } = require('./aim');
-const { targetOf, requestOn } = require('./target');
+const { targetOf, requestOn, placeOf } = require('./target');
 const { createArrival } = require('./open-chat');
 const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
 const { createProjectPage, canGroup } = require('./project-page');
@@ -141,15 +141,18 @@ const ANSWERS = ['approve', 'reject'];
 function meantFor(answers) {
   const store = active();
   if (answers) return requestOn({ store, arriving: D.arriving(), closed: appClosed(activeProviderId()) });
-  // What is typed may end in Enter, which would answer a request that has come up since.
-  const requests = [...store.all.values()].filter(s => s.inApp && s.onScreen !== false && s.card).map(s => `${s.key}@${s.since}`);
-  return [targetKey(), activeProviderId() === 'claude' ? openChat() : store.focused && store.focused.id, ...requests].join(' ');
+  return placeOf({ store, target: targetKey(), chat: activeProviderId() === 'claude' ? openChat() : store.focused && store.focused.id });
 }
+// Links the macOS helper is opening. Until it has, no request on screen is surely the one you mean.
+let openings = 0;
 // `anyChat`: it goes out whichever chat is on screen, as one that opens or starts something does.
 // `refused()`: it was not sent.
 let pressing = null; // the press being carried out: { name, index, meant }
 function sendLocal({ anyChat = false, refused = () => {}, ...cmd }) {
-  const write = () => { try { sender().stdin.write(JSON.stringify(cmd) + '\n'); } catch (e) { log(`send failed: ${e.message}`); } };
+  const write = () => {
+    if (cmd.op === 'open' && !cmd.id && process.platform === 'darwin') { openings++; cmd.id = onDone(() => { openings--; }, 5000); }
+    try { sender().stdin.write(JSON.stringify(cmd) + '\n'); } catch (e) { log(`send failed: ${e.message}`); }
+  };
   if (cmd.op === 'fg' || !virtual.holdsKeys()) { write(); return; }
   const press = pressing;
   const free = anyChat || cmd.launch || ['open', 'focus'].includes(cmd.op);
@@ -170,7 +173,7 @@ function sendLocal({ anyChat = false, refused = () => {}, ...cmd }) {
     if (meant === null) { virtual.giveBack(); refuse(unsure); return; }
   }
   virtual.beforeTyping(() => {
-    if (free || meantFor(answers) === meant) write();
+    if (free || (meant !== null && meantFor(answers) === meant)) write();
     else refuse(answers ? unsure : 'another chat or request is on screen');
   }, () => refuse('the virtual pad kept the keyboard'));
 }
@@ -1151,7 +1154,7 @@ const D = {
   aimed: () => aimed(),
   ask: () => aimedAsk(),
   // Read again at the press: you may have left the chat a moment ago.
-  arriving: () => active() === getStore('claude', 'local') && (arrival.pending(active().openChat) || openChat() !== active().openChat),
+  arriving: () => (openings > 0 && activeHost() === 'local') || active() === getStore('claude', 'local') && (arrival.pending(active().openChat) || openChat() !== active().openChat),
   // On the way to a page that is no session's chat: the app then says none is open.
   leaveChat: () => { if (activeHost() === 'local') arrival.go(null); },
   answer: (s, behavior, i) => answerAsk(s, behavior, i),
