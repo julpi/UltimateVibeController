@@ -1,0 +1,21 @@
+/* The "?": the pad on the left, what its buttons do on the right. */
+#help { display: none; }
+.helping #help {
+  display: block; position: absolute; left: calc(624 * var(--u)); right: 0; top: 0; bottom: 0; overflow-y: auto; overflow-x: hidden;
+  padding: calc(40 * var(--u)) calc(40 * var(--u)) calc(40 * var(--u)) calc(28 * var(--u)); color: #e8e9ec; font-size: max(10px, calc(20 * var(--u))); line-height: 1.25;
+}
+#help h1 { margin: 0 0 calc(10 * var(--u)); font-size: 1.3em; font-weight: 700; }
+#help p { margin: 0 0 calc(14 * var(--u)); color: #b9bcc4; }
+#help .row { display: flex; gap: calc(14 * var(--u)); padding: calc(7 * var(--u)) calc(10 * var(--u)); margin: 0 calc(-10 * var(--u)); border-top: 1px solid #ffffff14; }
+#help .row.now { background: #ffffff12; border-radius: calc(10 * var(--u)); }
+#help .keys-of { flex: none; width: calc(104 * var(--u)); display: flex; flex-wrap: wrap; align-content: flex-start; gap: calc(4 * var(--u)); }
+#help .keys-of b { min-width: calc(30 * var(--u)); padding: calc(3 * var(--u)) calc(6 * var(--u)); text-align: center; border-radius: calc(7 * var(--u)); background: #7ab7ff; color: #06121f; }
+#help .does { flex: 1; min-width: 0; }
+#help .line { display: flex; gap: calc(8 * var(--u)); }
+#help .mod { flex: none; width: calc(40 * var(--u)); color: #7ab7ff; }
+#help .dim { color: #9a9da6; }
+#help .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#help small { display: none; font-size: 1em; color: #b9bcc4; }
+#help .now small { display: inline; }
+.helping kbd { display: grid; }
+.helping .turn svg { visibility: hidden; }

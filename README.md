@@ -237,6 +237,15 @@ plugged in. With a pad plugged in, both show the same and either can be pressed.
 | Press, hold, double press | the same with a click | the letter shown on each key |
 | Press the knob | click it | `Y` |
 | Turn the knob | scroll over it, drag around it, or click its arrows | arrow keys |
+| Hold at once | Shift and a click | Shift and the letter |
+| Double tap at once | Option (Alt) and a click | Option and the letter |
+| Triple tap at once | Option, Shift and a click | Option, Shift and the letter |
+
+**?**, on the window or typed while it has the keyboard, shows beside the pad what every button does and
+which key it is, read from the layout in force. A press with a modifier runs when you let the modifier
+go, unless the chat, the request or the button has changed by then. On a button that has nothing for it, it
+does nothing. Dictation that lasts as long as you hold needs
+the real hold: with Shift, Voice starts and the next press sends it.
 
 Clicking it leaves the app you work in in front, so its keys act on the chat you see. It has the
 keyboard only after **Use the keyboard**, and gives it back on `Esc`, when you click elsewhere, or
@@ -476,7 +485,9 @@ The deck picks up a saved change at once; no restart.
   nothing. A tap count with no binding falls back to the nearest bound one below it (a triple on a
   key with only a double is a double), and taps beyond a key's highest count are absorbed. A long
   press never becomes a tap. A key acts as soon as it reaches its highest bound count (single-only
-  keys at once); taps count while they come within `tapWindowMs` (350 ms) of each other.
+  keys at once); taps count while they come within `tapWindowMs` (350 ms) of each other. A control
+  whose tap is `approve` or `reject` has no double or triple press: an answer neither waits for a second
+  tap nor is given by one meant as something else.
 - **`face`**: what the key shows: `slot`, `new`, `approve`, `reject`, `ship`, `plan`, `voice`,
   `stop`, `model`, `effort`, `next`, `page`, `project`, `assistant` or `blank`. Left out, it is the face of the
   key's single action. The hold mark appears when `long` is bound; greying out follows the single
@@ -513,7 +524,7 @@ The deck picks up a saved change at once; no restart.
 - **`image`, `icon`, `label`** (keys only): your own picture, symbol and name. Paths start at the
   folder `config.json` is in; PNG, JPEG or SVG, up to 2 MB. On a key with a fixed face (New,
   Ship, a `blank` key, ...) an `image` fills the key, with the key's name on a dark band; `label`
-  changes the name, and `"label": ""` leaves the picture alone. An `icon` replaces only the symbol
+  changes the name, and `"label": ""` leaves the picture alone (a name of only spaces is ignored). An `icon` replaces only the symbol
   on the standard cap. On a live face (`slot`, `model`, `effort`, `next`, `page`, `project`, `assistant`) an
   `image` sits dimmed behind it, and `icon` and `label` are ignored. A saved change to a picture
   shows at once; one that is missing, too large or unreadable is logged, and the key shows its
@@ -578,9 +589,127 @@ The deck picks up a saved change at once; no restart.
   is not valid JSON, or `layout` is not an object, the default layout is used until it is fixed,
   and on macOS the menu bar icon turns red, with the reason in its menu.
 
+#### Profiles
+
+Several layouts to switch between. The `layout` section is the first one; the others are under
+`profiles`, each written like a `layout` section, and `profile` names the one in use:
+
+```json
+{
+  "layout": { "version": 1, "name": "Everyday" },
+  "profiles": {
+    "Reviews": { "version": 1, "controls": { "key10": { "single": "code-review" } } }
+  },
+  "profile": "Reviews"
+}
+```
+
+On macOS the menu bar has a Profile menu as soon as there are two, and a choice is on the pad at once.
+A profile holds the buttons and what is set on them, the strip widgets, `pages`, `effortColors` and
+`apps`; every other setting is the same in all of them. `"profile": ""` is the first one, whose name in
+the menu is its `name` ("Standard" without one). A `profile` that is not there is named in `deck.log`,
+and the first one is used.
+
+#### A configuration for each pad
+
+Under `pads`, each pad can have `layout`, `profiles` and `profile` of its own, by its id. They mean what
+they do at the top of the file, and come together: a pad with any of the three uses none of the top's,
+and a pad without them uses the top's. It can also have its own `brightness`, `dimUnavailable`,
+`easterEgg` and press timings:
+
+```json
+{
+  "pads": {
+    "n1-0123456789ab": { "name": "Desk", "brightness": 40, "layout": { "version": 1 } },
+    "virtual": { "layout": { "version": 1, "controls": { "key10": { "single": "code-review" } } } }
+  }
+}
+```
+
+The deck drives one pad as yet and uses the top's: this is the format that several will use. A
+configuration copied from one pad onto another replaces the buttons, the profiles and these settings,
+but not the name or what goes with the hardware (`brightness`, `keyPx`, `stripPx`, `slotScheme`). The one
+it replaced is kept under `previous`, so the copy can be undone.
+
+The first menu of edit mode copies from another pad, saves the configuration to a file and loads one,
+and undoes the last of these, also after Save. A file holds the buttons, all profiles, these settings and
+the pictures on the keys, and nothing else of `config.json`. It is checked whole before anything changes:
+one mistake, and it is refused with the reason. While it is read only Cancel works, so Save never keeps
+buttons you have not seen. Its pictures go into `pictures/`, beside `config.json`.
+As the file may be someone else's, only a tap approves in what comes out of it: a double or triple press, a
+hold or a turn set to `approve` is left out, and a button that approves has its usual face, without a name
+or picture of its own. The window says so when that changed something. And no button that says Reject can approve on any press, wherever its layout is from.
+
+#### Edit mode
+
+**Edit**, in the virtual pad's window, changes the layout without the file. Drag a button onto another
+and they swap; one that cannot be there goes back, and says why. The palette on the right has every
+button and widget: drag one onto the pad and it takes the place of what is there, or drag one off the
+pad to take it away. Those marked ∞ never run out, the others are there once. Click a button, the knob
+or a screen to set what each press does, and its name, symbol and picture. Profiles are made, renamed
+and deleted at the top.
+
+Nothing changes until **Save**: then `config.json` is written and every pad follows at once. **Cancel**
+forgets it all. If `config.json` was changed meanwhile, it is not written over. It edits the layout all
+apps share, not the parts under `apps`.
+
+#### Buttons
+
+What can be put on the pad. Each is known by its `face`. "One" is how many of it the palette of an
+editor offers; the deck runs as many as `config.json` has.
+
+<!-- table:buttons -->
+
+| Button | `face` | Goes on | How many | Presses to begin with | Can also have |
+|---|---|---|---|---|---|
+| Session | `slot` | keys | any number | tap: `slot.jump`, hold: `slot.hide` | `image` |
+| New | `new` | keys, round buttons | one | tap: `new` | `label`, `icon`, `image` |
+| Approve | `approve` | keys, round buttons | one | tap: `approve` | `label`, `icon`, `image` |
+| Reject | `reject` | keys, round buttons | one | tap: `reject`, hold: `composer.clear` | `label`, `icon`, `image` |
+| Ship | `ship` | keys, round buttons | one | tap: `ship` | `label`, `icon`, `image` |
+| Plan | `plan` | keys, round buttons | one | tap: `plan`, hold: `code-review` | `label`, `icon`, `image` |
+| Voice | `voice` | keys, round buttons | one | tap: `voice.toggle`, double: `voice.call`, hold: `voice.send-slow` | `label`, `icon`, `image` |
+| Stop | `stop` | keys, round buttons | one | tap: `stop` | `label`, `icon`, `image` |
+| Model | `model` | keys, round buttons | one | tap: `model.next`, hold: `model.default` | `image` |
+| Effort | `effort` | keys, round buttons | one | tap: `effort.apply` | `image` |
+| Needs you | `next` | keys, round buttons | one | tap: `next` | `image` |
+| Page | `page` | keys, round buttons | one | tap: `page.toggle`, hold: `app.cycle` | `image` |
+| Project | `project` | keys, round buttons | one | tap: `project.next`, hold: `project.all` | `image` |
+| Assistant or session | `assistant` | keys | one | tap: `assistant.open`, hold: `slot.hide` | `image` |
+| Empty | `blank` | keys, round buttons | any number | none | `label`, `icon`, `image` |
+
+<!-- /table -->
+
+The widgets of the top strip:
+
+<!-- table:widgets -->
+
+| Widget | `face` | How many |
+|---|---|---|
+| Voice | `voice` | one |
+| Stop | `stop` | one |
+| Effort | `effort` | one |
+| Model | `model` | one |
+| Needs you | `next` | one |
+| Project | `project` | one |
+| Page | `page` | one |
+| All sessions | `sessions` | one |
+| Empty | `blank` | any number |
+
+<!-- /table -->
+
+These tables, the ones below, the checks on `config.json` and the files for editors all come from
+[`src/buttons.js`](src/buttons.js) and [`src/actions.js`](src/actions.js). After a change there, run
+`npm run readme`.
+
 #### Actions
 
 The old names from the `gestures` setting, such as `model` or `page`, still work as their tap.
+
+`fireworks` picks one of its two shows at random; `"easterEgg": "shatter"` or `"fireworks"` in
+`config.json` always gives that one.
+
+<!-- table:actions -->
 
 | Action | What it does | Face |
 |---|---|---|
@@ -610,13 +739,15 @@ The old names from the `gestures` setting, such as `model` or `page`, still work
 | `effort.down` | One reasoning level down; applied once the knob rests. | effort |
 | `effort.up` | One reasoning level up; applied once the knob rests. | effort |
 | `effort.apply` | Apply the level picked with the knob now, without waiting. | effort |
-| `fireworks` | The Easter egg: fireworks across the pad, or its screens shatter and fall, at random. `"easterEgg": "shatter"` or `"fireworks"` in `config.json` always gives that one; `"random"` is the default. | blank |
+| `fireworks` | The Easter egg: fireworks across the pad, or its screens shatter and fall, at random. | blank |
 | `none` | Does nothing. | blank |
+
+<!-- /table -->
 
 For editors, the deck writes two files next to `config.json` at every start, built from the same
 code that reads the layout:
 
-- **`actions.json`**: every action by name, with its label, one-line description, the face it
+- **`actions.json`**: every button, with where it goes and what can be set on it there; every action by name, with its label, one-line description, the face it
   brings, and whether it needs a `slot`; every control, with the gestures, faces and widths it
   takes; and the default layout.
 - **`layout.schema.json`**: a JSON Schema (2020-12) of the `layout` section. Point an editor at
@@ -624,7 +755,7 @@ code that reads the layout:
   control, action or face, a gesture a control does not take); a few cross-field rules, such as a
   `slot` face needing a `slot` number, are only checked by the deck.
 
-An editor should rewrite only the `layout` key of `config.json` and keep every other key as it is.
+An editor should rewrite only the `layout` key of `config.json` (or the profile's, under `profiles`) and keep every other key as it is.
 
 ## Troubleshooting
 
@@ -685,8 +816,14 @@ bad data may brick the device.
 device.js       opens the pad, chunks writes, turns reports into events
 protocol.js     the byte layouts. The only file that knows the wire format.
 controls.js     the physical pad: keys, round buttons, knob, strip screens
+buttons.js      every button: where it goes, how many, what can be set on it
 default-layout.json  which action each control runs, and what each key shows
 layout.js       resolves the layout in force
+profiles.js     several layouts, one in use
+pad-configs.js  a configuration for each pad, and copying one onto another
+pad-files.js    a configuration in a file, with its pictures
+virtual-pad/editor.js, draft-faces.js  edit mode, the deck's side of it
+layout-edit.js  a draft of the layout: swap, place, remove, set, and what to save
 editor-files.js writes actions.json and layout.schema.json for layout editors
 actions.js      everything the deck can do, by name
 gestures.js     single, double, triple and long press

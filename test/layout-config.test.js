@@ -180,11 +180,11 @@ test('another version is read as version 1, reported; unknown top-level keys too
 
 test('old "gestures" fold into the controls the layout does not set', () => {
   const r = resolve({
-    gestures: { plan: { double: 'ship' }, approve: { double: 'stop' } },
+    gestures: { plan: { double: 'ship' }, ship: { double: 'stop' } },
     layout: { controls: { key14: { face: 'plan', single: 'plan' } } },
   });
   assert.equal(r.controls.key14.double, undefined, 'the layout entry is taken as written');
-  assert.equal(r.controls.key8.double, 'stop');
+  assert.equal(r.controls.key10.double, 'stop');
 });
 
 test('old "gestures" follow a face the layout moved', () => {
@@ -298,4 +298,48 @@ test('a picture mistake costs the picture, not the key', () => {
   assert.deepEqual(r.controls.key10, { face: 'ship', single: 'ship', image: 'c.jpg' });
   assert.deepEqual(r.controls.round1, { face: 'ship', single: 'ship' });
   assert.equal(r.problems.length, 5, r.problems.join(' | '));
+});
+
+test('a control that says Reject never approves, whichever press, app or older setting asks for it', () => {
+  const r = resolve({
+    gestures: { reject: { triple: 'approve' } },
+    layout: {
+      version: 1,
+      controls: { key7: { single: 'reject', long: 'approve', double: 'ship' }, key8: { face: 'reject', single: 'approve' }, round1: { single: 'reject', double: 'approve' }, knob: { single: 'reject', left: 'approve', long: 'stop' } },
+      apps: { codex: { controls: { key10: { single: 'reject', triple: 'approve' } } } },
+    },
+  });
+  assert.deepEqual(r.controls.key7, { face: 'reject', single: 'reject' });
+  assert.deepEqual(r.controls.key8, { face: 'reject' });
+  assert.deepEqual(r.controls.round1, { face: 'reject', single: 'reject' });
+  assert.deepEqual(r.controls.knob, { single: 'reject', long: 'stop' });
+  assert.equal(r.controls.key9.triple, undefined);
+  assert.equal(r.apps.codex.controls.key10.triple, undefined);
+  for (const where of ['key7.long', 'key8.single', 'round1.double', 'knob.left', 'key9.triple', 'key10.triple']) assert.ok(r.problems.some(p => p.includes(where) && /Reject/.test(p)), where);
+  // The other way round is no danger.
+  assert.equal(resolve({ layout: { version: 1, controls: { key7: { single: 'approve', long: 'reject' } } } }).controls.key7.long, 'reject');
+});
+
+test('a tap that answers a request has no double or triple press: it could not tell them apart in time', () => {
+  const r = resolve({ gestures: { approve: { double: 'stop' } }, layout: { version: 1, controls: { key7: { single: 'approve', double: 'ship', long: 'stop' }, round1: { single: 'reject', triple: 'ship' }, knob: { single: 'approve', double: 'stop', left: 'ship' } } } });
+  assert.deepEqual(r.controls.key7, { face: 'approve', single: 'approve', long: 'stop' });
+  assert.deepEqual(r.controls.round1, { face: 'reject', single: 'reject' });
+  assert.deepEqual(r.controls.knob, { single: 'approve', left: 'ship' });
+  assert.equal(r.controls.key8.double, undefined);
+  for (const where of ['key7.double', 'round1.triple', 'knob.double', 'key8.double']) assert.ok(r.problems.some(p => p.includes(where)), where);
+});
+
+test('"none" as the double or triple press of an answer is left out too, without a word: it would hold the tap up', () => {
+  const r = resolve({ layout: { version: 1, controls: { key7: { single: 'approve', double: 'none' }, knob: { single: 'reject', double: 'none', triple: 'none', left: 'ship' } } } });
+  assert.deepEqual(r.controls.key7, { face: 'approve', single: 'approve' });
+  assert.deepEqual(r.controls.knob, { single: 'reject', left: 'ship' });
+  assert.deepEqual(r.problems, []);
+});
+
+test('a name that shows nothing is no name: the key keeps its own, and only "" takes it away', () => {
+  const r = resolve({ layout: { version: 1, controls: { key7: { single: 'reject', label: '   ' }, key8: { single: 'ship', label: '\u200b\u00a0' }, key9: { single: 'plan', label: '' }, key10: { single: 'new', label: ' Go ' } } } });
+  assert.ok(!('label' in r.controls.key7) && !('label' in r.controls.key8));
+  assert.equal(r.controls.key9.label, '');
+  assert.equal(r.controls.key10.label, ' Go ');
+  assert.deepEqual(r.problems.map(p => p.split(':')[0]), ['layout.controls.key7.label', 'layout.controls.key8.label']);
 });

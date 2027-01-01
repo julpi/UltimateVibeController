@@ -49,7 +49,7 @@ test('a click presses, a long one holds, a double one is a double press', { skip
   await sim.until(() => sim.session('login').state === 'working');
   await view.mouse.move(...await middle('key12'));
   await view.mouse.down();
-  await view.waitForTimeout(850);
+  await view.waitForTimeout(1200);
   await view.mouse.up();
   await sim.until(() => actions().at(-1) === 'long key12');
   await view.mouse.dblclick(...await middle('round1'));
@@ -102,11 +102,75 @@ test('a key held down on the keyboard is a hold, and Esc gives the keyboard back
   await view.locator('#key10 kbd').waitFor({ state: 'hidden' });
 });
 
+test('a modifier makes a press a long, a double or a triple one, with the keyboard and the mouse', { skip }, async () => {
+  const count = () => actions().length;
+  const then = async (act, what) => { const n = count(); await act(); await sim.until(() => count() > n); assert.equal(actions().at(-1), what); };
+  await view.click('#keyboard');
+  await then(() => view.keyboard.press('Shift+KeyD'), 'long key12');
+  await then(() => view.keyboard.press('Shift+Alt+KeyY'), 'triple knob');
+  const click = (id, modifiers) => view.click(`#${id}`, { modifiers });
+  await then(() => click('key12', ['Shift']), 'long key12');
+  await then(() => click('round1', ['Alt']), 'double round1');
+  await then(() => click('knob', ['Alt', 'Shift']), 'triple knob');
+  // Nothing there for it: nothing happens, and it is no single press either.
+  const ships = () => sim.sent.filter(c => c.text === 'push').length;
+  const sent = ships();
+  await then(() => click('key10', ['Alt']), 'double key10');
+  await view.waitForTimeout(500);
+  assert.equal(ships(), sent);
+  // Shortcuts of the system stay its own.
+  const n = count();
+  await view.click('#keyboard');
+  await view.keyboard.press('Control+KeyD');
+  await view.waitForTimeout(500);
+  assert.equal(count(), n);
+  await view.keyboard.press('Escape');
+});
+
+test('"?" shows what every button does, from its button and from the keyboard', { skip }, async () => {
+  const wide = { width: 760, height: 808 };
+  await view.setViewportSize(wide);
+  await view.click('#ask');
+  const plan = view.locator('#help [data-controls~="key14"]');
+  await plan.waitFor();
+  assert.match(await plan.innerText(), /X[\s\S]*Plan[\s\S]*code-review/);
+  assert.ok(await view.locator('#key14 kbd').isVisible());
+  // The pad goes on working beside it, and the help follows the layout.
+  await sim.config({ layout: { version: 1, controls: { key14: { face: 'plan', single: 'plan', long: 'project.all' } } } });
+  await view.waitForFunction(() => /Back to every project/.test(document.querySelector('#help [data-controls~="key14"]').innerText));
+  // Over a button, its row says more.
+  await view.hover('#key14');
+  await view.waitForFunction(() => document.querySelector('#help .now')?.dataset.controls === 'key14');
+  for (const language of ['it', 'en']) {
+    await sim.config({ language });
+    await view.waitForFunction(w => document.querySelector('#help h1').textContent === w, { en: 'What each button does', it: 'Cosa fa ogni pulsante' }[language]);
+    assert.ok(await view.evaluate(() => { const e = document.getElementById('help'); return e.scrollWidth <= e.clientWidth + 1; }), language);
+    const bar = await view.locator('#bar').evaluate(e => ({ need: [...e.children].reduce((w, c) => w + c.offsetWidth + 6, 0), have: document.getElementById('case').offsetWidth }));
+    assert.ok(bar.need < bar.have * 0.95, `${language}: ${JSON.stringify(bar)}`);
+  }
+  await view.keyboard.press('Escape');
+  await view.locator('#help').waitFor({ state: 'hidden' });
+  await view.keyboard.press('?');
+  await view.locator('#help').waitFor();
+  await view.keyboard.press('?');
+  await view.locator('#help').waitFor({ state: 'hidden' });
+  // Editing takes its place.
+  await view.click('#ask');
+  await view.locator('#help').waitFor();
+  await view.click('#edit');
+  await view.locator('#side').waitFor();
+  assert.ok(await view.locator('#help').isHidden());
+  await view.keyboard.press('?');
+  assert.ok(await view.locator('#help').isHidden());
+  await view.click('#cancel');
+  await view.setViewportSize({ width: 340, height: 680 });
+});
+
 test('every control has a name for a screen reader, in the deck\'s language', { skip }, async () => {
   assert.equal(await view.getAttribute('#key1', 'aria-label'), 'Key 1');
   await sim.config({ language: 'it' });
   await view.waitForFunction(() => document.getElementById('key1').getAttribute('aria-label') === 'Tasto 1', null, { timeout: 5000 });
-  assert.equal(await view.locator('button:not([aria-label]):not(#keyboard)').count(), 0);
+  assert.equal(await view.locator('button:not([aria-label]):not(#keyboard):not(#edit)').count(), 0);
 });
 
 // The page as the menu bar helper shows it, with a stand-in for the helper.

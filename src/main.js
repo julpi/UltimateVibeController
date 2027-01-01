@@ -36,7 +36,8 @@ const Layout = require('./layout');
 const { Deck, isPresent } = require('./device');
 const { Store, loadConfig, configError, configStamp, DECK_DIR, STATE_DIR, CONFIG_FILE, readJson } = require('./store');
 const { createLayoutWatch } = require('./layout-watch');
-const { saveSetting } = require('./config-edit');
+const { saveSettings } = require('./config-edit');
+const Profiles = require('./profiles');
 const { createPictures } = require('./pictures');
 const { writeEditorFiles } = require('./editor-files');
 const { getProvider, listProviders, matchProvider } = require('./providers');
@@ -50,6 +51,9 @@ const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assist
 const { createProjectPage, canGroup } = require('./project-page');
 const { createPushToTalk } = require('./push-to-talk');
 const { createVirtualPad, page: virtualPadPage } = require('./virtual-pad');
+const { createEditor } = require('./virtual-pad/editor');
+const { helpOf } = require('./virtual-pad/help');
+const { draftFaces } = require('./virtual-pad/draft-faces');
 
 let protocol = null;
 try { protocol = require('./protocol'); } catch (e) { protocol = null; }
@@ -371,6 +375,29 @@ const virtual = createVirtualPad({
   fresh: async () => { followChat(); await active().refresh(); },
   log,
 });
+// Its edit mode. Until it is saved, only that window shows the draft.
+const editor = createEditor({
+  file: CONFIG_FILE, log,
+  send: m => { if ('on' in m) virtual.setEditing(m.on); virtual.send(m); if (m.on === false) draw(); },
+  faces: draft => {
+    pictures.use([...usedPictures(), ...Object.values(draft.controls)]);
+    return draftFaces(draft, { face: faceFor, session: i => active().slot(i), widgets: stripData() });
+  },
+  // The draft's pictures stay until the layout that has them is in force.
+  saved: () => { layoutWatch.check('edited on the virtual pad'); usePictures(); },
+});
+virtual.on('edit', m => editor.receive(m));
+virtual.on('closed', () => { editor.closed(); help = null; });
+// What its "?" shows, while it is open: told again when a button does something else.
+let help = null; // what it was told last, as JSON
+virtual.on('help', on => { help = on ? '' : null; tellHelp(); });
+function tellHelp() {
+  if (help === null) return;
+  const now = helpOf(bind);
+  if (JSON.stringify(now) === help) return;
+  help = JSON.stringify(now);
+  virtual.send({ op: 'help', ...now });
+}
 const drawing = () => !!deck || virtual.isOpen();
 let page = 0;
 let tick = 0;
@@ -464,22 +491,25 @@ function sourceInfo() {
 const layoutWatch = createLayoutWatch({
   file: CONFIG_FILE, loadConfig, configError, resolve: Layout.resolve, stamp: configStamp, log,
   repaint: () => {
+    dropTaps(undefined, true); // they were for what the controls did in the layout that is gone
     if (page >= layout().pages) page = 0;
     usePictures();
     updateAssistant();
     updateProject();
-    repaintAll();
+    draw(); // what changed: drawing every key again takes longer than a press may wait
   },
   onConfig: cfg => {
     const { changed, problems } = L.apply(cfg);
     for (const p of problems) log(p);
     if (changed) localeChanged();
+    if (JSON.stringify(Profiles.menu(cfg)) !== profileMenu) tellMenubar();
   },
   onError: (e, unreadable) => { layoutError = e && { text: e, unreadable }; tellMenubar(); },
 });
 let menubar = null;     // the menu bar helper's process (startMenubar)
+let profileMenu = 'null'; // the Profile menu the helper has, as JSON
 let layoutError = null; // { text, unreadable }: why the default layout stands in for the one in config.json
-const pictures = createPictures({ dir: DECK_DIR, log, changed: () => repaintAll() });
+const pictures = createPictures({ dir: DECK_DIR, log, changed: () => draw() });
 const layout = () => Layout.forApp(layoutWatch.current(), activeProviderId());
 // The assistant of an app on a PC, if it has one (assistant-page.js). It has a key on the first page
 // (layout.js), which is an ordinary session key everywhere else.
@@ -487,9 +517,12 @@ const assistantOf = (pid, host) => (host === 'local' ? offered(getProvider(pid).
 const assistantHere = () => assistantOf(activeProviderId(), activeHost());
 const controls = () => Layout.controlsOn(layout(), page, !!assistantHere());
 // The pictures of every app's layout, so switching apps never waits for a file.
-function usePictures() {
+function usePictures(how) {
+  pictures.use(usedPictures(), how);
+}
+function usedPictures() {
   const all = layoutWatch.current();
-  pictures.use([all, ...Object.values(all.apps)].flatMap(l => Object.values(l.controls)));
+  return [all, ...Object.values(all.apps)].flatMap(l => Object.values(l.controls));
 }
 // The page of the assistant's subthreads lies over the session keys while it is open (assistant-page.js).
 const assistantPage = createAssistantPage({ changed: () => dropTaps(id => !assistantPage.changes(id, controls()[id] || {})) });
@@ -764,6 +797,8 @@ function draw() {
     try { image = protocol.encodeImage(svg); } catch (e) { log(`render key ${k.index}: ${e.message}`); continue; }
     deck.setKeyImage(k.index, image);
   }
+  editor.refresh();
+  tellHelp();
 }
 
 function repaintAll() {
@@ -1399,11 +1434,12 @@ const talkOf = G => createPushToTalk({
   log,
 });
 // Taps still being counted belong to what the controls did until now: they must not act in the app
-// or on the page that has just come up. `same(id)`: a control that still does what it did.
-function dropTaps(same) {
+// or on the page that has just come up. `same(id)`: a control that still does what it did. `acted`: those
+// that have acted go too, and the next tap is the first of a new run.
+function dropTaps(same, acted) {
   for (const { G, talk } of Object.values(inputs)) {
     talk.reset(same);
-    G.reset(same);
+    G.reset(same, acted);
   }
 }
 const inputs = Object.fromEntries(INPUTS.map(name => { const G = gesturesOf(); return [name, { G, talk: talkOf(G) }]; }));
@@ -1415,6 +1451,16 @@ const { hasHold, holdCancelMs } = inputs.pad.G;
 function pressed(c, b = bind(c.id), stride = slotsPerPage()) {
   const index = c.kind === 'round' ? -1 - c.index : c.kind === 'knob' ? 'knob' : c.index;
   return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride, thread: b.thread };
+}
+
+// What a press is for, beside its binding: the chat on screen or the request it answers, and the session
+// on its key. null: an answer, with no telling which request it is for.
+function aimOf(k, name) {
+  const answers = ANSWERS.includes(name);
+  const meant = answers && aimed() ? aimedAsk() : meantFor(answers);
+  if (answers && !meant) return null;
+  const on = k.slot === null ? null : active().slot(k.slot + page * k.stride);
+  return JSON.stringify([targetKey(), page, meant, on && on.key]);
 }
 
 // `knobReleases`: this pad is known to report when its knob is let go.
@@ -1453,6 +1499,24 @@ function wire(d, name, { knobReleases = false } = {}) {
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${c.row + 1}c${c.col + 1})`;
     log(`press ${where} -> ${b.single || b.face || 'nothing'}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > C.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
     G.release(k, held, { binding: b });
+  });
+  // A whole press at once: with a modifier on the virtual pad. It does what is set for that press, and
+  // nothing when nothing is. `wait`: its modifier is still held, and it runs when gestureEnd comes, if it
+  // is still for the same thing then.
+  const waits = new Map();
+  d.on('gesture', (c, gesture, wait) => {
+    const { b, k } = snapshot(c);
+    G.forget(c.id);
+    if (wait === undefined) G.fire(k, gesture, b);
+    else waits.set(wait, { c, gesture, b, k, aim: aimOf(k, b[gesture]) });
+  });
+  d.on('gestureEnd', (wait, on) => {
+    const { c, gesture, b, k, aim: was } = waits.get(wait);
+    waits.delete(wait);
+    if (on) followChat();
+    if (on && was !== null && !outdated(c.id, b) && aimOf(k, b[gesture]) === was) { G.fire(k, gesture, b); return; }
+    log(`press on ${c.id} dropped: ${on ? 'what it was for changed while its modifier was held' : 'cancelled'}`);
+    if (on) showAlert(k.index);
   });
   // A knob detent runs the knob's left or right binding, once per detent.
   d.on('knob', delta => {
@@ -1581,20 +1645,22 @@ function localeChanged() {
   log(`language ${L.language()}, region ${L.region()}`);
   draw();
   virtual.showTexts();
+  editor.retell();
   tellMenubar();
   refreshAndDraw();
 }
 // A choice in the menu goes into config.json, and is in force and drawn before the next press.
-function setLocale(key, value) {
-  if (!L.offers(key, value)) { log(`menubar: ${key} ${value} is not on the menu`); return; }
-  try { saveSetting(CONFIG_FILE, key, value); } catch (e) { log(`${key} not changed: config.json: ${e.message}`); return; }
+function setFromMenu(key, value) {
+  const profile = key === 'profile' ? Profiles.fromMenu(loadConfig(), value) : undefined;
+  if (profile === undefined && !L.offers(key, value)) { log(`menubar: ${key} ${value} is not on the menu`); return; }
+  try { saveSettings(CONFIG_FILE, profile === undefined ? { [key]: value } : Profiles.choose(loadConfig(), profile)); } catch (e) { log(`${key} not changed: config.json: ${e.message}`); return; }
   layoutWatch.check(`${key} chosen in the menu`);
 }
 L.readSystem();
 
 // ---------- layout reload ----------
 layoutWatch.start();
-usePictures();
+usePictures({ wait: true }); // nothing is on the pad yet
 
 // ---------- menu bar (macOS) ----------
 // A small Swift helper shows the deck's icon in the menu bar, with launch at login, the config
@@ -1602,7 +1668,7 @@ usePictures();
 // source changes; see menubar-build.js), and lives as long as the deck: it quits when its stdin closes.
 // The helper reads one line per change: "menu <json>" is all it shows, in the language in force,
 // with the Language and Region menus; "error <why>" turns the icon red, "ok" puts it back. It writes
-// "set <language|region> <value>" for a choice, "system changed" when the Mac's own changes, and
+// "set <profile|language|region> <value>" for a choice, "system changed" when the Mac's own changes, and
 // "quit". Lines that begin with "pad" go between the deck and the virtual pad's window, both ways
 // (virtual-pad/index.js). An older helper skips the lines it does not know.
 function tellMenubar() {
@@ -1610,7 +1676,9 @@ function tellMenubar() {
   const why = layoutError && (layoutError.unreadable
     ? t('error.unreadable', { why: layoutError.unreadable })
     : t('error.notObject', { where: layoutError.text.split(':')[0] })).replace(/\s+/g, ' ');
-  const menu = { texts: L.menuTexts(), menus: L.menus(), error: why ? t('menu.layoutError', { why }) : '' };
+  const profiles = Profiles.menu(loadConfig());
+  profileMenu = JSON.stringify(profiles);
+  const menu = { texts: L.menuTexts(), menus: [...(profiles ? [profiles] : []), ...L.menus()], error: why ? t('menu.layoutError', { why }) : '' };
   try { menubar.stdin.write(`menu ${JSON.stringify(menu)}\n${why ? `error ${why}` : 'ok'}\n`); } catch (e) { log(`menubar: ${e.message}`); }
 }
 // A message from the virtual pad's window, which the helper passes on as "pad <json>".
@@ -1643,10 +1711,10 @@ function startMenubar() {
       const lines = (buf + d).split('\n');
       buf = lines.pop();
       for (const line of lines.map(l => l.trim())) {
-        const [, key, value] = /^set (\w+) ([\w-]+)$/.exec(line) || [];
+        const [, key, value] = /^set (\w+) ([\w%.!~*'()-]+)$/.exec(line) || [];
         if (line === 'quit') quitAll();
         else if (line.startsWith('pad ')) fromVirtualPad(line.slice(4));
-        else if (key) setLocale(key, value);
+        else if (key) setFromMenu(key, value);
         else if (line === 'system changed') L.rereadSystem(changed => { if (changed) localeChanged(); });
       }
     });
