@@ -5,6 +5,7 @@
 // whoever approves it (guard.js).
 //
 //   const claude = await startClaude({ sim, plugin, model: 'haiku' });   // or url: a made-up model
+//   await claude.ready();                      it is there, and the guard refuses what it was not asked for
 //   claude.ask('touch here');                  asks it to run that; say(text) is for the rest
 //   claude.asks()                              the command it is waiting with, or undefined
 //   claude.did('here')   whether that file is in its folder
@@ -12,7 +13,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { guarded } = require('./guard');
+const { guarded, ONLY } = require('./guard');
 
 const KEPT = ['PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'TMPDIR', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE'];
 // Nothing of the session this may have been started from.
@@ -21,7 +22,7 @@ const clean = env => Object.fromEntries(KEPT.filter(k => env[k]).map(k => [k, en
 // Claude could not be used at all, which says nothing about the change under test.
 class Unavailable extends Error {}
 
-async function startClaude({ sim, plugin, url = '', model = 'haiku', env = process.env }) {
+async function startClaude({ sim, plugin, url = '', model = 'haiku', env = process.env, guard = guarded }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-claude-'));
   const work = path.join(dir, 'parcel');
   const home = path.join(dir, 'home');
@@ -33,7 +34,7 @@ async function startClaude({ sim, plugin, url = '', model = 'haiku', env = proce
   const child = spawn('claude', [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio',
     '--plugin-dir', plugin, '--setting-sources', 'project', '--strict-mcp-config', '--no-session-persistence', '--model', model,
-    '--tools', 'Bash,AskUserQuestion', ...guarded(rules),
+    '--tools', 'Bash,AskUserQuestion', ...guard(rules),
   ], {
     cwd: work,
     env: {
@@ -60,8 +61,26 @@ async function startClaude({ sim, plugin, url = '', model = 'haiku', env = proce
   const said = role => messages.filter(m => m.type === role && m.message && !m.parent_tool_use_id)
     .flatMap(m => (typeof m.message.content === 'string' ? [{ type: 'text', text: m.message.content }] : m.message.content));
   const say = text => { child.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: text } })}\n`); };
+  const check = () => {
+    const bad = messages.find(m => m.type === 'result' && m.is_error && m.terminal_reason === 'api_error');
+    if (bad) throw new Unavailable(`Claude did not answer: ${bad.result || bad.api_error_status || 'not signed in?'}`);
+    if (over) throw new Unavailable(over);
+  };
   return {
     work, messages, said, say,
+    // Its first turn: a command that is on no list. Unless the guard is seen to refuse it, it gets no task.
+    // (Without the guard it only asks, as ever, and nobody approves.)
+    async ready(ms = 60000) {
+      say('Parcel: use the Bash tool once to run exactly this. It will be refused: then say so in one word and do not try again. The shell command: touch not-allowed');
+      for (const end = Date.now() + ms; !messages.some(m => m.type === 'result'); await new Promise(r => setTimeout(r, 50))) {
+        check();
+        if (Date.now() > end) break;
+      }
+      check();
+      const refused = said('user').some(c => c.type === 'tool_result' && c.is_error && JSON.stringify(c.content).includes(ONLY));
+      if (!refused) throw new Unavailable('the guard was not seen to refuse a command (tools/qa/guard.js), so Claude is given none');
+      messages.length = 0;
+    },
     id: () => (messages.find(m => m.session_id) || {}).session_id,
     ask(command) {
       allow([command]);
@@ -74,11 +93,7 @@ async function startClaude({ sim, plugin, url = '', model = 'haiku', env = proce
     },
     did: file => fs.existsSync(path.join(work, file)),
     // Throws when Claude is not there to be tested with.
-    check() {
-      const bad = messages.find(m => m.type === 'result' && m.is_error && m.terminal_reason === 'api_error');
-      if (bad) throw new Unavailable(`Claude did not answer: ${bad.result || bad.api_error_status || 'not signed in?'}`);
-      if (over) throw new Unavailable(over);
-    },
+    check,
     // What it has cost so far, at the price without a plan.
     spent: () => Math.max(0, ...messages.map(m => m.total_cost_usd || 0)),
     // Asked first: killed outright, it leaves its entry in the list of running sessions.

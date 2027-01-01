@@ -15,10 +15,12 @@ const real = p => { try { return fs.realpathSync(p); } catch { return ''; } };
 const TEXTS = '(?:pr\\.md|README\\.md|change\\.diff)';
 const WORD = '(?:\'[^\'\\n]*\'|"[^"$`\\\\\\n]*"|[\\w.,:=?+-]+)';
 const PAD = `\\./pad(?: +${WORD})*`;
-const GREP = `grep(?: +-[inwEFc]+| +-[ABCm] ?\\d+)* +(?!-)${WORD}(?: +${TEXTS})+`;
+const GREP = `grep(?: +-[inwEFc]+| +-[ABCm] ?\\d+)* +(?!['"]?-)${WORD}(?: +${TEXTS})+`;
 const ONE = `(?:${PAD}|${GREP}|sleep \\d(?:\\.\\d+)?)`;
 // One after the other, without anything else the shell would work out.
 const TESTING = new RegExp(`^${ONE}(?: *(?:&&|;|\\n) *${ONE})*$`);
+
+const ONLY = 'this session may only run the command it was asked for, as it was given';
 
 // Why it may not, or '' when it may.
 function refuse(rules, { tool_name: tool, tool_input: input = {}, cwd = '' }) {
@@ -33,7 +35,7 @@ function refuse(rules, { tool_name: tool, tool_input: input = {}, cwd = '' }) {
   }
   if (tool === 'AskUserQuestion') return '';
   const asked = tool === 'Bash' && !input.run_in_background && (rules.commands || []).includes(input.command);
-  return asked && rules.in && real(cwd) === real(rules.in) ? '' : 'this session may only run the command it was asked for, as it was given';
+  return asked && rules.in && real(cwd) === real(rules.in) ? '' : ONLY;
 }
 
 // What starts a Claude under these rules. No node, no file or a fault in here refuses too.
@@ -49,4 +51,4 @@ if (require.main === module) {
   process.exitCode = why ? 2 : 0;
 }
 
-module.exports = { refuse, guarded };
+module.exports = { refuse, guarded, ONLY };

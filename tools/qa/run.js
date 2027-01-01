@@ -83,8 +83,7 @@ async function one(check, kind, { tree, sessions, model, realModel, answerMs, pa
   try {
     const hand = hands(sim, slow, answerMs, !mock);
     if (!mock) claude = await startClaude({ sim, plugin: path.join(tree, 'plugin'), ...(kind === 'scripted' ? { url: model.url } : { model: realModel }) });
-    // The plugin has its line to the deck.
-    const ready = async () => { claude.say('Parcel: say hello in one word, without a tool.'); await hand.until(() => { claude.check(); return claude.messages.some(m => m.type === 'result'); }, 'Claude starting', 60000); claude.messages.length = 0; };
+    const ready = () => claude.ready();
     await check.run({ sim, claude, ready, ...hand });
     const faults = [...await sim.faults(), ...sim.log.filter(l => WRONG.test(l)), ...slow];
     if (faults.length) throw new Error(faults.slice(0, 5).join('\n'));

@@ -44,7 +44,7 @@ const HELP = `./pad look                     a picture of the whole pad (read th
 ./pad sent                     what the deck typed or opened since you last asked
 ./pad log N                    the last N lines of the deck's log
 ./pad restart                  a new deck with the sessions of the beginning
-./pad claude hello             start a real Claude session, which also shows on the pad, and say hello to it
+./pad claude hello             start a real Claude session, which also shows on the pad (Parcel), and say hello to it
 ./pad claude run NAME          ask it to run a command that makes an empty file called NAME. It has to ask first
 ./pad claude slow              ask it for a command that takes 45 seconds: it makes the file started, then finished
 ./pad claude question          have it ask you a question with two choices
@@ -184,7 +184,7 @@ function desk({ tree, folder, realModel, pad, most = Infinity }) {
     async restart() { await close(); await open(); return screens(); },
     async claude(...words) {
       const { ask, say } = errand(words);
-      if (!claude) { claude = await startClaude({ sim, plugin: path.join(tree, 'plugin'), model: realModel }); heard = 0; }
+      if (!claude) { claude = await startClaude({ sim, plugin: path.join(tree, 'plugin'), model: realModel }); heard = 0; await claude.ready(); }
       if (ask) claude.ask(ask); else claude.say(say);
       await wait(6000);
       claude.check();

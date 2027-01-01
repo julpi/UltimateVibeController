@@ -8,6 +8,9 @@ const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { refuse, guarded } = require('../tools/qa/guard');
 const { runChecks } = require('../tools/qa/run');
+const { startClaude } = require('../tools/qa/claude');
+const { startModel } = require('../tools/qa/model');
+const hasClaude = spawnSync('claude', ['--version']).status === 0;
 
 let dir;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-')); for (const f of ['pr.md', 'look-1.png']) fs.writeFileSync(path.join(dir, f), ''); });
@@ -31,13 +34,23 @@ test('the tester: ./pad and its own files', () => {
   for (const c of ['./pad look', './pad press key8 && ./pad press key9; ./pad sent', './pad press key8\n./pad log 20', "./pad config '{\"dimLevel\": 0}'",
     './pad set login state=input "title=Fix; it && go"', 'grep -n -i "the window" pr.md README.md', 'grep -A 5 window README.md', './pad press key8 && sleep 1 && ./pad look']) assert.ok(may(bash(c)), c);
   for (const c of ['ls', 'cat pr.md', './pad look > /tmp/x', './pad look | sh', './pad look & id', './pad $(id)', './pad "$(id)"', './pad "`id`"', './pad look; id', './pad look\nid', './padx',
-    'grep -f /etc/passwd pr.md', 'grep -r x /etc pr.md', 'grep x /etc/passwd', 'grep x ../pr.md', 'sleep 1 x', './pad press key1 || id', "./pad 'a' 'b'id\\;x", '', undefined]) assert.ok(!may(bash(c)), String(c));
+    'grep "-f/etc/passwd" pr.md', "grep '--file=/etc/passwd' pr.md", "grep -n '-r' pr.md", 'grep -f /etc/passwd pr.md', 'grep -r x /etc pr.md', 'grep x /etc/passwd', 'grep x ../pr.md', 'sleep 1 x', './pad press key1 || id', "./pad 'a' 'b'id\\;x", '', undefined]) assert.ok(!may(bash(c)), String(c));
   const read = f => may({ tool_name: 'Read', tool_input: { file_path: f }, cwd: dir });
   assert.ok(read(path.join(dir, 'look-1.png')) && read('pr.md'));
   fs.symlinkSync('/etc/passwd', path.join(dir, 'link'));
   for (const f of ['/etc/passwd', path.join(dir, '..', 'x'), path.join(dir, 'link'), path.join(dir, 'none')]) assert.ok(!read(f), f);
   assert.ok(!may({ tool_name: 'Write', tool_input: { file_path: path.join(dir, 'pad') }, cwd: dir }));
   assert.ok(may({ tool_name: 'StructuredOutput', tool_input: {}, cwd: dir }));
+});
+
+test('a Claude Code that does not ask the guard is given nothing to do', { skip: !hasClaude && 'Claude Code is not installed' }, async () => {
+  const model = await startModel();
+  // As where an organisation has switched such hooks off.
+  const claude = await startClaude({ sim: { home: dir }, plugin: path.join(__dirname, '..', 'plugin'), url: model.url, guard: () => [] });
+  try {
+    await assert.rejects(claude.ready(3000), /guard/);
+    assert.equal(claude.did('not-allowed'), false);
+  } finally { await claude.stop(); model.stop(); }
 });
 
 test('as Claude Code calls it, and when it cannot tell', () => {
@@ -51,7 +64,6 @@ test('as Claude Code calls it, and when it cannot tell', () => {
   assert.equal(ask('not json'), 2);
 });
 
-const hasClaude = spawnSync('claude', ['--version']).status === 0;
 test('a command Claude was not asked for never comes to the pad, and does not run', { skip: !hasClaude && 'Claude Code is not installed' }, async () => {
   const other = path.join(dir, 'made');
   let said = [];
