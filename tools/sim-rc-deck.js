@@ -322,6 +322,18 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   Deck.prototype.setStripImage = stripsOn;
   await sleep(1500);
   out.round.seen = await press1();
+  // Approve on a turn of the knob answers only the request its strip stands for.
+  fs.writeFileSync(cfg8, JSON.stringify({ ...JSON.parse(had8), layout: { version: 1, controls: { knob: { right: 'approve' } } } }));
+  await sleep(1800);
+  const turn = async () => { const m = typed.length; pad.emit('knob', 1); await sleep(300); return typed.length > m; };
+  Deck.prototype.setStripImage = async () => false;
+  asksC();
+  await sleep(1800);
+  out.turn = { unseen: await turn() };
+  Deck.prototype.setStripImage = stripsOn;
+  await sleep(1500);
+  out.turn.seen = await turn();
+  asksC();
   fs.writeFileSync(cfg8, had8);
   await sleep(1800);
   const press8 = () => { const m = typed.length; pad.emit('down', 'key', 7); pad.emit('up', 'key', 7); return typed.length - m; };

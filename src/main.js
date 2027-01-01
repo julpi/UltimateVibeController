@@ -604,7 +604,7 @@ function askNumber() {
   return a ? askNumbers.get(a) : 0;
 }
 // What a press on a key with this binding is for: the binding, the session it lists and the request it answers.
-const askOn = b => (C.GESTURES.some(g => ANSWERS.includes(b[g])) ? askNumber() : 0);
+const askOn = b => ([...C.GESTURES, ...C.TURNS].some(g => ANSWERS.includes(b[g])) ? askNumber() : 0);
 const purpose = b => JSON.stringify([b, (slotFor(b) || {}).key, askOn(b)]);
 
 // The session the keys act on, whose key gets the white border. Worked out once per redraw.
