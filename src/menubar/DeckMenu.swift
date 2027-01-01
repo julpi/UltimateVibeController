@@ -127,7 +127,8 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
 
   // Edit mode needs room beside the pad (page/edit.js): the window grows to the right, or to the left
   // where the screen ends, and is as it was afterwards. That size is not the one to remember.
-  var narrow: (height: CGFloat, shift: CGFloat)?
+  // `size`: what it was, to the pixel, or it would creep along with every change.
+  var narrow: (size: NSSize, shift: CGFloat)?
   func reshape(_ shape: NSSize) {
     guard let panel else { return }
     let wide = shape.width > Self.shape.width
@@ -138,18 +139,21 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
     if wide {
       let screen = (panel.screen ?? NSScreen.main)?.visibleFrame ?? now
       if size.width > screen.width { size = NSSize(width: screen.width, height: screen.width * shape.height / shape.width) }
+      size.width.round()
       x = max(screen.minX, min(x, screen.maxX - size.width))
-      narrow = (now.height, now.minX - x)
+      narrow = (now.size, now.minX - x)
       panel.setFrameAutosaveName("")
     } else if let was = narrow {
-      size = NSSize(width: was.height * shape.width / shape.height, height: was.height)
+      size = was.size
       x += was.shift
       narrow = nil
-      panel.setFrameAutosaveName("VirtualPad")
     }
+    // The limits come after the new size. While they are changed first, the page is drawn at the
+    // smallest one for a moment.
+    panel.setFrame(NSRect(x: x, y: now.maxY - size.height, width: size.width, height: size.height), display: true)
     panel.contentAspectRatio = shape
     panel.contentMinSize = NSSize(width: 200 * shape.width / Self.shape.width, height: 200 * Self.shape.height / Self.shape.width)
-    panel.setFrame(NSRect(x: x, y: now.maxY - size.height, width: size.width, height: size.height), display: true)
+    if !wide { panel.setFrameAutosaveName("VirtualPad") }
     panel.invalidateShadow()
   }
 
@@ -228,6 +232,7 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
     let panel = PadPanel(contentRect: frame, styleMask: [.borderless, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
     panel.isReleasedWhenClosed = false
     panel.hidesOnDeactivate = false
+    panel.animationBehavior = .none  // see keyboard()
     panel.level = .floating
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     panel.isOpaque = false
@@ -268,7 +273,7 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
   }
 
   // The keyboard goes back to the app in front when the panel leaves the screen, and only then: it is
-  // put back at once, without the keyboard.
+  // put back at once, without the keyboard. An animation would show that as a fade.
   func keyboard(_ on: Bool) {
     guard let panel, let page, panel.takesKeyboard != on else { return }
     panel.takesKeyboard = on

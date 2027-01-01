@@ -4,6 +4,7 @@
 (() => {
   const root = document.getElementById('pad');
   const app = window.webkit && webkit.messageHandlers && webkit.messageHandlers.pad;
+  document.documentElement.classList.toggle('app', !!app);
   let keyboard = false;
   let giving = false; // the keyboard is on its way back to the app
   let edit = null; // edit mode (edit.js)
