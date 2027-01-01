@@ -15,6 +15,7 @@ const { startClaude, Unavailable, clean } = require('./claude');
 const { guarded } = require('./guard');
 const { SESSIONS, QUESTION } = require('./checks');
 const { simOf, flashOf } = require('./run');
+const { KEYS, STRIPS } = require('../../src/controls');
 
 // How thorough: one feature is a few minutes, everything is for a release. `dollars`: where it is stopped, at
 // the price without a plan. Fewer steps than `least` is no test,
@@ -114,6 +115,20 @@ const SCHEMA = {
   },
 };
 
+// What flashed since the last look, on the strip and the keys. `svg(id)`: what is on a screen.
+function flashes() {
+  const faces = new Map();
+  const SAYS = { ok: 'flashed green', refused: 'flashed red: refused', changed: 'flashed another colour: it now shows another request' };
+  const screens = [...STRIPS.map(s => [s.id, `${s.id}, above ${s.below},`]), ...KEYS.map(k => [k.id, k.id])];
+  return svg => screens.flatMap(([id, name]) => {
+    const face = svg(id);
+    if (face === faces.get(id)) return [];
+    faces.set(id, face);
+    const flash = flashOf(face);
+    return flash ? [`${name} ${SAYS[flash]}`] : [];
+  });
+}
+
 // The deck behind ./pad. Every command gives back the text to print.
 function desk({ tree, folder, realModel, pad, most = Infinity, start = startClaude }) {
   const startSim = simOf(tree, pad);
@@ -134,16 +149,10 @@ function desk({ tree, folder, realModel, pad, most = Infinity, start = startClau
   let help = null;
   const note = what => { if (passed.at(-1) !== what) passed.push(what); };
   function watch() {
-    const faces = new Map();
+    const look = flashes();
     let typed = sim.sent.length;
     return sim.watch(() => {
-      for (let i = 1; i <= 15; i++) {
-        const svg = sim.svg(`key${i}`);
-        if (svg === faces.get(i)) continue;
-        faces.set(i, svg);
-        const flash = flashOf(svg);
-        if (flash) note(`key${i} flashed ${flash === 'refused' ? 'red: refused' : 'green'}`);
-      }
+      look(sim.svg).forEach(note);
       for (; typed < sim.sent.length; typed++) note(`the deck sent ${sim.sent[typed].op} to the app`);
     });
   }
@@ -393,4 +402,4 @@ function judge(report, steps, least = SIZES.full.least) {
   return { ...report, steps, waiting, passed: !why.length && !waiting.length, why: why.join('; ') };
 }
 
-module.exports = { startTester, desk, errand, judge, HELP };
+module.exports = { startTester, desk, flashes, errand, judge, HELP };
