@@ -5,6 +5,7 @@
 //   node tools/develop.js --dry      build and test it, push nothing
 //   node tools/develop.js --stop     stop at the first conflict or failing test, for you to settle
 //   node tools/develop.js --fix X    put commit X on top, now and on every develop after this one
+//   node tools/develop.js --drop X   and stop doing so
 //
 // A pull request that conflicts, or makes a test fail, is left out and named, with those based on it.
 // What is in develop and what is not is in its develop.json.
@@ -42,9 +43,9 @@ function ordered(prs) {
 }
 
 // check(folder): null, or what is wrong with the build in it.
-// `add`: commits that go on top from now on.
+// `add`: commits that go on top from now on; `drop`: those that no longer do.
 // `stop`: at a conflict nobody settled yet, or when the tests fail, return { stopped: folder } with it there.
-function build({ repo, prs, check, add = [], log = () => {}, push = true, stop = false, env = process.env }) {
+function build({ repo, prs, check, add = [], drop = [], log = () => {}, push = true, stop = false, env = process.env }) {
   const run = (cwd, args) => spawnSync('git', ['-c', 'rerere.enabled=true', '-c', 'rerere.autoupdate=true', ...args], { cwd, env, encoding: 'utf8', maxBuffer: 1 << 28 });
   const git = (cwd, ...args) => {
     const r = run(cwd, args);
@@ -65,10 +66,11 @@ function build({ repo, prs, check, add = [], log = () => {}, push = true, stop =
   const known = new Set([...last.fixes, ...last.waiting].map(f => f.commit));
   const added = [...(had ? lines(git(repo, 'rev-list', '--reverse', '--no-merges', `${made}..${before}`)) : []), ...add.map(c => git(repo, 'rev-parse', `${c}^{commit}`))]
     .filter(c => !known.has(c));
-  const fixes = [...last.fixes, ...last.waiting, ...added.map(commit => ({ commit, title: git(repo, 'log', '-1', '--format=%s', commit) }))];
+  const fixes = [...last.fixes, ...last.waiting, ...added.map(commit => ({ commit, title: git(repo, 'log', '-1', '--format=%s', commit) }))]
+    .filter(f => !drop.some(c => f.commit === git(repo, 'rev-parse', `${c}^{commit}`)));
 
   const heads = list => list.map(p => `${p.number} ${p.head}`).sort().join();
-  if (had && !added.length && last.main === main && heads([...last.prs, ...last.leftOut]) === heads(all) && !(stop && last.leftOut.length)) {
+  if (had && !added.length && !drop.length && last.main === main && heads([...last.prs, ...last.leftOut]) === heads(all) && !(stop && last.leftOut.length)) {
     log('develop has all of this already');
     return { ...last, fixes: last.fixes.map(f => f.title), waiting: last.waiting.map(f => f.title), head: before, same: true };
   }
@@ -200,8 +202,8 @@ if (require.main === module) {
   const url = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: repo, encoding: 'utf8' }).trim();
   const [, name] = /[/:]([^/:]+\/[^/]+?)(?:\.git)?$/.exec(url);
   const pulls = JSON.parse(execFileSync('gh', ['api', `repos/${name}/pulls?state=open&per_page=100`], { encoding: 'utf8', maxBuffer: 1 << 28 }));
-  const add = process.argv.flatMap((a, i, all) => (a === '--fix' ? [all[i + 1]] : []));
-  const out = build({ repo, add, prs: fromHere(pulls), check: tester(repo, path.join(os.tmpdir(), 'develop-tests.txt')), log: m => console.log(m), push: !has('--dry'), stop: has('--stop') });
+  const named = flag => process.argv.flatMap((a, i, all) => (a === flag ? [all[i + 1]] : []));
+  const out = build({ repo, add: named('--fix'), drop: named('--drop'), prs: fromHere(pulls), check: tester(repo, path.join(os.tmpdir(), 'develop-tests.txt')), log: m => console.log(m), push: !has('--dry'), stop: has('--stop') });
   if (out.stopped) {
     if (out.files) console.log(`#${out.number} conflicts in ${out.files.join(', ')}.\nSettle it in ${out.stopped}, commit there, then build again.`);
     else console.log(`With everything in, ${out.why}.\nIf the fix belongs to no pull request, commit it in ${out.stopped} and build again with --fix and that commit.`);

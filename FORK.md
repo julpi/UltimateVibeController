@@ -22,27 +22,6 @@ This file exists only on this fork's `main`; it is never part of a pull request 
 
 Do not use GitHub's "Sync fork" button: it would merge the original into the fork's `main` behind your back.
 
-## Make a change
-
-Work in a worktree so the running deck is not touched until the change is done:
-
-```bash
-git worktree add -b feature/<name> .claude/worktrees/<name> upstream-main   # or main
-ln -s "$PWD/node_modules" .claude/worktrees/<name>/node_modules   # share the main checkout's dependencies
-cd .claude/worktrees/<name>
-# edit, test with `node tools/faces.js --demo` or by stopping the deck and running `npm start`
-git push -u origin feature/<name>
-```
-
-Then, back in the main checkout:
-
-```bash
-git merge --no-ff feature/<name> && git push
-launchctl kickstart -k gui/$(id -u)/com.vibecontroller.deck   # reload the deck
-```
-
-Worktrees live in `.claude/worktrees/` inside the main checkout (ignored by git), as in the AgileOps repos. Tear one down with `trash .claude/worktrees/<name> && git worktree prune` (Trash, never `rm`).
-
 ## The integration build
 
 `node tools/develop.js` merges every open pull request of this fork onto `main`, runs all the tests, and pushes the result as `develop`.
@@ -67,6 +46,27 @@ If that worktree's version has no `tools/switch.js`, run it from another checkou
 It restarts the deck. Code, login item, status hook, `deck-link` plugin and `config.json` go together, and the choice stays after a login.
 If the new build does not start, everything is put back.
 It says so when `claude rc` has to be restarted too.
+
+## Make a change
+
+Work in a worktree so the running deck is not touched until the change is done:
+
+```bash
+git worktree add -b feature/<name> .claude/worktrees/<name> upstream-main   # or main
+ln -s "$PWD/node_modules" .claude/worktrees/<name>/node_modules   # share the main checkout's dependencies
+cd .claude/worktrees/<name>
+# edit, test with `node tools/faces.js --demo` or by stopping the deck and running `npm start`
+git push -u origin feature/<name>
+```
+
+Then, back in the main checkout:
+
+```bash
+git merge --no-ff feature/<name> && git push
+launchctl kickstart -k gui/$(id -u)/com.vibecontroller.deck   # reload the deck
+```
+
+Worktrees live in `.claude/worktrees/` inside the main checkout (ignored by git), as in the AgileOps repos. Tear one down with `trash .claude/worktrees/<name> && git worktree prune` (Trash, never `rm`).
 
 ## Take the original's new work
 

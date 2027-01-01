@@ -157,6 +157,8 @@ test('a build whose tests fail can be stopped at, and what is committed there go
   assert.equal(r.build({ check, add: [commit] }).same, true);
   r.pr(3, { e: 'e\n' });
   assert.deepEqual(r.build({ check }).fixes, ['Make it fit']);
+  const without = r.build({ drop: [commit] });
+  assert.deepEqual([without.fixes, without.waiting, r.show('b')], [[], [], 'b']);
 });
 
 test('one stacked on another comes after it, and is left out with it', () => {
