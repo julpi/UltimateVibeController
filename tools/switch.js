@@ -10,7 +10,8 @@
 // build when the version in it does not have this file yet. That folder is moved to the
 // build, and the login item is pointed at it, so a login or a restart of the Mac keeps your choice.
 // The status hook goes along, and the deck-link plugin does because it runs from the same folder.
-// Each build keeps its own config.json. If the new build does not start, everything is put back.
+// Each build keeps its own config.json. New packages are fetched while the old build still runs. The
+// pad has to be plugged in: if the new build does not get it, everything is put back.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -25,13 +26,15 @@ const HOOK = 'claude-deck-hook.mjs';
 const places = home => {
   const dir = path.join(home, 'Library/Application Support/ClaudeDeck');
   return {
-    dir, config: path.join(dir, 'config.json'), state: path.join(dir, 'build.json'),
+    dir, config: path.join(dir, 'config.json'), log: path.join(dir, 'deck.log'), state: path.join(dir, 'build.json'),
     agent: path.join(home, 'Library/LaunchAgents', `${LABEL}.plist`), hook: path.join(home, '.claude/hooks', HOOK),
   };
 };
 const read = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
 const put = (f, text) => { if (text === null) fs.rmSync(f, { force: true }); else fs.writeFileSync(f, text); };
-const buildOf = at => { try { return JSON.parse(read(at.state)).build; } catch { return null; } };
+// { build, kept }: the one that runs, and for each one left, whether it had a config.json.
+const stateOf = at => { try { return JSON.parse(read(at.state)) || {}; } catch { return {}; } };
+const READY_MS = 30000;
 
 const plist = (node, root, dir) => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -61,17 +64,27 @@ function tools({ run, wait }) {
   };
   const start = agent => {
     run('launchctl', ['bootstrap', DOMAIN, agent]);
-    wait(3000);
+    wait(1000);
     if (!/state = running/.test(loaded(LABEL) || '')) throw new Error('the deck does not start; its log is launchd.err.log');
   };
-  return { git, tries, loaded, stop, start };
+  // It can run and still not have the pad: it says so in its log once it does.
+  const ready = (log, seen) => {
+    for (let t = 0; t < READY_MS; t += 500) {
+      const now = read(log) || '';
+      // A long log is set aside, and a new one begun.
+      if ((now.startsWith(seen) ? now.slice(seen.length) : now).includes('] deck ready: ')) return;
+      wait(500);
+    }
+    throw new Error('the deck runs but did not get the pad within 30 seconds: is it plugged in?');
+  };
+  return { git, tries, loaded, stop, start, ready };
 }
 
 // run(cmd, args) returns what it prints, and throws if it fails. wait(ms) blocks.
 function switchTo(build, { root, home, run, wait, log }) {
   if (!BUILDS.includes(build)) throw new Error('say develop or main');
   const at = places(home);
-  const { git, tries, loaded, stop, start } = tools({ run, wait });
+  const { git, tries, loaded, stop, start, ready } = tools({ run, wait });
   const on = git('rev-parse', '--abbrev-ref', 'HEAD');
   if (on !== 'HEAD') throw new Error(`${root} is on branch ${on}: run this in the folder kept for the deck, not in one you work in`);
   if (git('status', '--porcelain', '--untracked-files=no')) throw new Error(`${root} has changes that are not committed`);
@@ -81,43 +94,67 @@ function switchTo(build, { root, home, run, wait, log }) {
   git('fetch', '-q', 'origin', ...BUILDS.map(b => `+refs/heads/${b}:refs/remotes/origin/${b}`));
   const before = git('rev-parse', 'HEAD');
   const target = git('rev-parse', `origin/${build}`);
-  const from = buildOf(at) || 'main';
+  const state = stateOf(at);
+  const from = state.build || 'main';
   const agent = plist(node, root, at.dir);
-  if (before === target && buildOf(at) === build && read(at.agent) === agent && loaded(LABEL) !== null) { log(`already on the newest ${build}, ${target.slice(0, 7)}`); return; }
+  if (before === target && state.build === build && read(at.agent) === agent && loaded(LABEL) !== null) { log(`already on the newest ${build}, ${target.slice(0, 7)}`); return; }
 
   const differs = (...files) => git('diff', '--name-only', before, target, '--', ...files) !== '';
-  const packages = differs('package-lock.json') || !fs.existsSync(path.join(root, 'node_modules'));
+  const mine = path.join(root, 'node_modules');
+  // Beside the worktree's own git files: the same disk, and out of sight.
+  const aside = path.resolve(root, git('rev-parse', '--git-dir'), 'switch');
+  const fetched = path.join(aside, 'node_modules');
+  const old = path.join(aside, 'before');
+  const packages = differs('package-lock.json') || !fs.existsSync(mine);
+  fs.rmSync(aside, { recursive: true, force: true }); // from a switch that was cut short
+  if (packages) {
+    fs.mkdirSync(aside);
+    for (const f of ['package.json', 'package-lock.json']) fs.writeFileSync(path.join(aside, f), run('git', ['show', `${target}:${f}`]));
+    run('npm', ['ci', '--no-audit', '--no-fund', '--prefix', aside]);
+  }
   const was = Object.fromEntries(['config', 'state', 'agent', 'hook'].map(k => [k, read(at[k])]));
   const normal = loaded(LABEL) !== null;
   const trial = loaded(TRIAL) !== null;
   const own = b => path.join(at.dir, `config.${b}.json`);
-  stop(TRIAL);
-  stop(LABEL);
+  const seen = read(at.log) || '';
   try {
+    stop(TRIAL);
+    stop(LABEL);
     git('checkout', '-q', '--detach', target);
-    if (packages) run('npm', ['ci', '--no-audit', '--no-fund']);
+    if (packages) {
+      if (fs.existsSync(mine)) fs.renameSync(mine, old);
+      fs.renameSync(fetched, mine);
+    }
     const hook = b => tries('git', ['show', `${b}:hooks/${HOOK}`]);
     if (was.hook !== null && was.hook !== hook(target)) {
       if (was.hook === hook(before)) put(at.hook, hook(target));
       else log(`${at.hook} is not the one of the build that ran until now, so it stays as it is`);
     }
+    const kept = { ...state.kept };
     if (from !== build) {
       put(own(from), was.config);
-      if (read(own(build)) !== null) put(at.config, read(own(build)));
+      kept[from] = was.config !== null;
+      // One never used starts with the settings in use; one that had none has none again.
+      if (build in kept) put(at.config, kept[build] ? read(own(build)) : null);
     }
-    put(at.state, `${JSON.stringify({ build })}\n`);
+    put(at.state, `${JSON.stringify({ build, kept })}\n`);
     put(at.agent, agent);
     start(at.agent);
+    ready(at.log, seen);
   } catch (e) {
-    log(`${build} does not start, so the one from before comes back`);
-    stop(LABEL);
+    log(`${build} does not work, so the one from before comes back`);
+    try { stop(LABEL); } catch (x) { log(x.message); }
     git('checkout', '-q', '--detach', before);
-    if (packages) run('npm', ['ci', '--no-audit', '--no-fund']);
+    if (packages && !fs.existsSync(fetched)) {
+      fs.rmSync(mine, { recursive: true, force: true });
+      if (fs.existsSync(old)) fs.renameSync(old, mine);
+    } else if (fs.existsSync(old)) fs.renameSync(old, mine);
     for (const k of Object.keys(was)) put(at[k], was[k]);
-    if (trial) run('launchctl', ['bootstrap', DOMAIN, path.join(at.dir, 'trial.plist')]);
+    if (trial && loaded(TRIAL) === null) run('launchctl', ['bootstrap', DOMAIN, path.join(at.dir, 'trial.plist')]);
     else if (normal) start(at.agent);
     throw e;
   }
+  fs.rmSync(aside, { recursive: true, force: true });
   log(`the deck runs ${build}, ${target.slice(0, 7)}`);
   if (differs('plugin')) {
     // It already runs from this folder; this sets the version Claude Code shows.
@@ -129,7 +166,7 @@ function switchTo(build, { root, home, run, wait, log }) {
 function status({ root, home, run, wait }) {
   const at = places(home);
   const { git, loaded } = tools({ run, wait });
-  const build = buildOf(at);
+  const { build = null } = stateOf(at);
   git('fetch', '-q', 'origin', ...BUILDS.map(b => `+refs/heads/${b}:refs/remotes/origin/${b}`));
   const commit = git('rev-parse', 'HEAD');
   const { prs = [], leftOut = [] } = build === 'develop' ? JSON.parse(read(path.join(root, 'develop.json')) || '{}') : {};

@@ -29,32 +29,41 @@ function rig() {
     git(at('work'), 'commit', '-qm', branch);
     git(at('work'), 'push', '-qf', 'origin', branch);
   };
-  commit('main', { 'src/main.js': '// main', 'package-lock.json': '1', 'hooks/claude-deck-hook.mjs': 'hook 1', 'plugin/x': '1', '.gitignore': 'node_modules\n' });
+  commit('main', { 'src/main.js': '// main', 'package.json': '{}', 'package-lock.json': '1', 'hooks/claude-deck-hook.mjs': 'hook 1', 'plugin/x': '1', '.gitignore': 'node_modules\n' });
   commit('develop', { 'src/main.js': '// develop', 'package-lock.json': '2', 'hooks/claude-deck-hook.mjs': 'hook 2', 'plugin/x': '2', 'develop.json': JSON.stringify({ prs: [{ number: 7, title: 'Seven' }], leftOut: [{ number: 8, title: 'Eight', why: 'conflicts in a' }] }) });
   git(dir, 'clone', '-q', 'origin.git', 'deck');
   git(at('deck'), 'checkout', '-q', '--detach', 'origin/main');
-  fs.mkdirSync(at('deck/node_modules'));
+  put(at('deck/node_modules/made-from'), '1');
   const home = at('home');
   const support = path.join(home, 'Library/Application Support/ClaudeDeck');
   const files = { config: path.join(support, 'config.json'), hook: path.join(home, '.claude/hooks/claude-deck-hook.mjs'), agent: path.join(home, 'Library/LaunchAgents/com.vibecontroller.deck.plist') };
   put(files.config, '{"a":"main"}');
   put(files.hook, 'hook 1');
   put(files.agent, PLIST('/the deck/node', '/old'));
-  const r = { dir, home, files, put, read, commit, calls: [], loaded: new Set(['com.vibecontroller.deck-trial']), log: [], broken: null, git: (...a) => git(at('deck'), ...a), deck: at('deck') };
+  const r = { dir, home, files, put, read, commit, calls: [], loaded: new Set(['com.vibecontroller.deck-trial']), log: [], broken: null, mute: null, noNetwork: false, online: [], git: (...a) => git(at('deck'), ...a), deck: at('deck') };
   const label = a => a.at(-1).split('/').pop().replace('.plist', '');
+  const logFile = path.join(support, 'deck.log');
+  put(logFile, '[old] deck ready: before\n');
   const run = (cmd, args) => {
     if (cmd === 'git') return execFileSync('git', args, { cwd: at('deck'), env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     r.calls.push([cmd, ...args].join(' ').replaceAll(dir, ''));
+    if (cmd === 'npm') {
+      r.online.push(r.loaded.size); // whether a deck runs meanwhile
+      if (r.noNetwork) throw new Error('no network');
+      const to = args[args.indexOf('--prefix') + 1];
+      put(path.join(to, 'node_modules/made-from'), read(path.join(to, 'package-lock.json')));
+    }
     if (cmd === 'launchctl') {
       if (args[0] === 'print') { if (!r.loaded.has(label(args))) throw new Error('not loaded'); return 'state = running'; }
       if (args[0] === 'bootout') r.loaded.delete(label(args));
-      if (args[0] === 'bootstrap') { if (r.broken && read(at('deck/src/main.js')) === r.broken) throw new Error('it does not start'); r.loaded.add(label(args)); }
+      if (args[0] === 'bootstrap') { if (r.broken && read(at('deck/src/main.js')) === r.broken) throw new Error('it does not start'); r.loaded.add(label(args)); if (read(at('deck/src/main.js')) !== r.mute) fs.appendFileSync(logFile, '[now] deck ready: n1\n'); }
     }
     return '';
   };
   const opts = { root: at('deck'), home, run, log: m => r.log.push(m), wait: () => {} };
   r.to = build => switchTo(build, opts);
   r.status = () => status(opts);
+  r.packages = () => read(at('deck/node_modules/made-from'));
   r.code = () => read(at('deck/src/main.js'));
   return r;
 }
@@ -133,4 +142,41 @@ test('status says which build runs, what is in it, and whether there is a newer 
   r.commit('develop', { 'src/main.js': '// newer' });
   s = r.status();
   assert.equal(s.newer, true);
+});
+
+test('the packages are fetched while the deck still runs, and going back needs no network', () => {
+  const r = rig();
+  r.to('main');
+  r.calls.length = 0;
+  r.noNetwork = true;
+  assert.throws(() => r.to('develop'), /no network/);
+  assert.deepEqual([r.code(), r.packages(), r.calls.filter(c => c.includes('bootout'))], ['// main', '1', []]);
+  r.noNetwork = false;
+  r.online.length = 0;
+  r.broken = '// develop';
+  assert.throws(() => r.to('develop'), /does not start/);
+  assert.deepEqual([r.packages(), r.online], ['1', [1]]); // one fetch, with the deck running, and none to go back
+  r.broken = null;
+  r.to('develop');
+  assert.equal(r.packages(), '2');
+});
+
+test('a build that runs but never gets the pad is not taken', () => {
+  const r = rig();
+  r.to('main');
+  r.mute = '// develop';
+  assert.throws(() => r.to('develop'), /pad/);
+  assert.deepEqual([r.code(), [...r.loaded]], ['// main', ['com.vibecontroller.deck']]);
+});
+
+test('a build that had no settings of its own gets none of the other one\'s', () => {
+  const r = rig();
+  fs.rmSync(r.files.config);
+  r.to('develop');
+  assert.equal(fs.existsSync(r.files.config), false);
+  r.put(r.files.config, '{"layout":{"key1":{"single":"approve"}}}');
+  r.to('main');
+  assert.equal(fs.existsSync(r.files.config), false);
+  r.to('develop');
+  assert.match(r.read(r.files.config), /approve/);
 });

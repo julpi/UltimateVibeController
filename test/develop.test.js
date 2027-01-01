@@ -204,7 +204,7 @@ test('a test that fails only because the computer is busy is not held against an
   const tree = name => { const at = path.join(dir, name); fs.mkdirSync(path.join(at, 'test'), { recursive: true }); fs.mkdirSync(path.join(at, 'node_modules')); return at; };
   const write = (at, name, body) => fs.writeFileSync(path.join(at, 'test', `${name}.test.js`), `require('node:fs').appendFileSync(${JSON.stringify(path.join(at, 'ran'))}, '${name} ');\nrequire('node:test').test('${name} works', () => { ${body} });\n`);
   const ran = at => fs.readFileSync(path.join(at, 'ran'), 'utf8').trim().split(' ').sort().join(' ');
-  const check = tester(dir, path.join(dir, 'out.txt'));
+  const check = tester(dir, path.join(dir, 'out.txt'), () => {});
   const busy = tree('busy');
   write(busy, 'good', '');
   write(busy, 'slow', `const f = ${JSON.stringify(path.join(busy, 'once'))}, fs = require('node:fs'); if (!fs.existsSync(f)) { fs.writeFileSync(f, ''); throw new Error('late'); }`);
@@ -225,4 +225,19 @@ test('a test that fails only because the computer is busy is not held against an
   write(fine, 'broken', '');
   assert.equal(check(fine), null);
   assert.equal(ran(fine), 'broken broken good');
+});
+
+test('each combination is tested with its own packages', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'packages-'));
+  const put = (f, text) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); };
+  put('repo/package-lock.json', 'mine');
+  put('repo/node_modules/from', 'mine');
+  put('tree/test/a.test.js', '');
+  const installed = [];
+  const install = tree => { const lock = fs.readFileSync(path.join(tree, 'package-lock.json'), 'utf8'); installed.push(lock); fs.mkdirSync(path.join(tree, 'node_modules')); fs.writeFileSync(path.join(tree, 'node_modules/from'), lock); };
+  const check = tester(path.join(dir, 'repo'), path.join(dir, 'out.txt'), install);
+  const from = lock => { put('tree/package-lock.json', lock); assert.equal(check(path.join(dir, 'tree')), null); return fs.readFileSync(path.join(dir, 'tree/node_modules/from'), 'utf8'); };
+  assert.deepEqual(['other', 'mine', 'third', 'third'].map(from), ['other', 'mine', 'third', 'third']);
+  assert.deepEqual(installed, ['other', 'third']);
+  assert.equal(fs.readFileSync(path.join(dir, 'repo/node_modules/from'), 'utf8'), 'mine'); // this checkout's are not touched
 });

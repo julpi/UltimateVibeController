@@ -163,7 +163,8 @@ function build({ repo, prs, check, add = [], drop = [], log = () => {}, push = t
 // Returns check(tree): `npm test` in a build, with what it printed in the file `out`. What fails runs
 // once more by itself, since a test that waits on a browser can be late on a busy computer. After a
 // failure the next build runs what failed first, so finding the one to leave out is quick.
-function tester(repo, out) {
+function tester(repo, out, install = npmCi) {
+  const packages = packer(repo, install);
   let suspect = [];
   const run = (tree, files) => {
     const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...files], { cwd: tree, encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, NODE_TEST_CONTEXT: undefined } });
@@ -175,7 +176,7 @@ function tester(repo, out) {
     return { files: [...new Set(from)], said: `tests fail: ${names.join('; ') || `see ${out}`}` };
   };
   return tree => {
-    packages(repo, tree);
+    packages(tree);
     const first = suspect.filter(f => fs.existsSync(path.join(tree, f)));
     if (first.length) { const r = run(tree, first); if (r) return r.said; }
     const all = run(tree, []);
@@ -187,14 +188,26 @@ function tester(repo, out) {
   };
 }
 
-// The packages are this checkout's, unless the build wants others.
-function packages(repo, tree) {
-  const mine = path.join(tree, 'node_modules');
-  if (fs.existsSync(mine)) return;
-  const lock = at => fs.readFileSync(path.join(at, 'package-lock.json'), 'utf8');
-  if (fs.existsSync(path.join(repo, 'node_modules')) && lock(repo) === lock(tree)) fs.symlinkSync(fs.realpathSync(path.join(repo, 'node_modules')), mine);
-  else execFileSync('npm', ['ci', '--no-audit', '--no-fund'], { cwd: tree, stdio: 'inherit' });
+// The packages a build's package-lock.json names: this checkout's if that is the same, else its own.
+// Returns packages(tree), which does nothing while the tree has the right ones.
+function packer(repo, install) {
+  const lock = at => { try { return fs.readFileSync(path.join(at, 'package-lock.json'), 'utf8'); } catch { return null; } };
+  const has = new Map(); // tree -> the lock its packages are for
+  return tree => {
+    const wanted = lock(tree);
+    if (has.has(tree) && has.get(tree) === wanted) return;
+    const mine = path.join(tree, 'node_modules');
+    if (has.has(tree)) fs.rmSync(mine, { recursive: true, force: true }); // a link goes, not what it leads to
+    has.delete(tree);
+    if (!fs.existsSync(mine)) {
+      const ours = path.join(repo, 'node_modules');
+      if (fs.existsSync(ours) && lock(repo) === wanted) fs.symlinkSync(fs.realpathSync(ours), mine);
+      else install(tree);
+    }
+    has.set(tree, wanted);
+  };
 }
+const npmCi = tree => execFileSync('npm', ['ci', '--no-audit', '--no-fund'], { cwd: tree, stdio: 'inherit' });
 
 if (require.main === module) {
   const has = flag => process.argv.includes(flag);
