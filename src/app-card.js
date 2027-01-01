@@ -7,7 +7,7 @@
 //
 // This file also runs inside osascript (app-card-mac.jxa), which has no require.
 // `ax`: { root(), role(el), names(el), children(el), enabled(el), press(el), focus(el), wait(ms),
-//         moved(): another chat may be on screen than the one this is for, late(): it waited too long }
+//         moved(): the chat or the request this is for may have changed, late(): it waited too long }
 const GROUP = /^Permission request: /;
 const MORE = ['More allow options', 'Altre opzioni di autorizzazione'];
 const DENY = ['Deny', 'Nega'];
@@ -99,13 +99,14 @@ function read(ax) {
   for (const id of LASTING) look(id, button(ax, card.el, CHOICES[id]));
   const canNote = !!button(ax, card.el, NOTE);
   withMenu(ax, card, () => { for (const id of LASTING) look(id, menuItem(ax, CHOICES[id])); });
+  if (ax.moved()) return { error: 'the chat or the request changed' };
   return { label: card.label, summary: card.label.replace(GROUP, ''), note: canNote, choices: LASTING.filter(id => found[id]).map(id => found[id]) };
 }
 
 // Why nothing may be pressed now, or null. `label`: the card that was read.
 function stop(ax, label) {
   if (ax.late()) return 'err it waited too long';
-  if (ax.moved()) return 'err another chat may be on screen';
+  if (ax.moved()) return 'err the chat or the request changed';
   const card = cardIn(ax);
   if (!card) return 'err no card on screen';
   return card.label === label ? null : 'err another request is open now';
@@ -139,7 +140,7 @@ function pick(ax, { label, choice, name }) {
 // Opens the card's own field for a note, with the cursor in it. It denies only once you send it.
 function note(ax, { label }) {
   const field = () => find(ax, ax.root(), el => /^AXText(Area|Field)$/.test(ax.role(el)) && nameOf(ax, el, FIELD));
-  const no = ax.late() ? 'err it waited too long' : ax.moved() ? 'err another chat may be on screen' : null;
+  const no = ax.late() ? 'err it waited too long' : ax.moved() ? 'err the chat or the request changed' : null;
   if (no) return no;
   let hit = field();
   if (!hit) {
@@ -162,4 +163,10 @@ function leftChat(log, chat) {
   return [...log.matchAll(/LocalSessions\.setFocusedSession: sessionId=(\S+)/g)].some(m => m[1] !== chat);
 }
 
-if (typeof module !== 'undefined') module.exports = { cardIn, read, pick, note, leftChat };
+// Whether the request is still the one the deck showed: `asks` is the list of open requests the hook
+// keeps in the chat's state file, each with when it came, and `text` that file now.
+function sameRequest(text, asks) {
+  try { return !!asks && JSON.stringify(JSON.parse(text).asks) === asks; } catch { return false; }
+}
+
+if (typeof module !== 'undefined') module.exports = { cardIn, read, pick, note, leftChat, sameRequest };

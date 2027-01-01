@@ -270,7 +270,7 @@ const mark = (path, color) => `<g transform="translate(12 10) scale(1.35)" fill=
 function allowFace(b, v) {
   const amber = COLORS.input;
   switch (b.face) {
-    case 'allow.once': return tapBadge(commandFace('approve', t('key.approve')), 'once');
+    case 'allow.once': return tapBadge(commandFace('approve', t('key.approve'), { inactive: !!(v && v.off) }), 'once');
     case 'allow.reject': return commandFace('reject', t('key.reject'));
     case 'allow.card': return questionFace({ face: 'question.card' }, v);
     case 'allow.choice': {
@@ -280,7 +280,8 @@ function allowFace(b, v) {
       const name = wrap(v.label, 11, 2);
       name.forEach((l, i) => { inner += textAt(14, 64 + i * 21, l, 19, '#fff', 700); });
       if (v.detail) inner += textAt(14, 106, cut(v.detail, 16), 13, '#9ea2ad');
-      return frame(inner + chipAt(v.chip, color, v.id === 'once' ? '#fff' : '#1c1d21'));
+      inner += chipAt(v.chip, color, v.id === 'once' ? '#fff' : '#1c1d21');
+      return frame(v.off ? `${inner}<rect ${CAP} fill="#000" opacity="0.6"/>` : inner);
     }
     default: return null;
   }

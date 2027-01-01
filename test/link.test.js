@@ -383,6 +383,11 @@ test('a suggestion too long to show whole is not offered', async () => {
   assert.deepEqual([r.choices.map(c => c.id), r.why], [['auto'], 'that choice is not offered']);
 });
 
+test('a suggestion saved in several places is not offered: the key names only one', async () => {
+  const r = await choose({ permission_suggestions: [SUGGEST.dir, { ...SUGGEST.rule, destination: 'projectSettings' }] }, 'always');
+  assert.deepEqual([r.choices.map(c => c.id), r.why], [['auto'], 'that choice is not offered']);
+});
+
 test('Always allow that switches the mode stays in the session: no rule is saved unsaid', async () => {
   const r = await choose({ permission_suggestions: [SUGGEST.rule, SUGGEST.dir, SUGGEST.edits] }, 'always');
   assert.deepEqual(r.choices[0], { id: 'always', scope: 'acceptEdits', detail: '/w/other' });

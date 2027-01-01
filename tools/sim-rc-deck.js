@@ -32,7 +32,7 @@ cp.spawn = (cmd, args) => {
   p.stdin.on('data', d => String(d).split('\n').filter(Boolean).map(l => JSON.parse(l)).forEach(c => {
     if (c.op === 'card') { // the app's own permission card (app-card.js), made up
       cards.push([c.do, c.choice, c.name, c.label].filter(Boolean).join(' '));
-      if (c.chat !== 'local_d' || !(c.until > Date.now()) || fs.statSync(c.log.file).size !== c.log.pos) cards.push('not told which chat, or until when');
+      if (c.chat !== 'local_d' || !(c.until > Date.now()) || fs.statSync(c.log.file).size !== c.log.pos || fs.statSync(c.log.file).ino !== c.log.ino || !fs.readFileSync(c.request.file, 'utf8').includes(c.request.asks)) cards.push('not told which chat, or until when');
       if (c.do === 'read' && cardMs) { setTimeout(() => p.stdout.write(`card ${c.id} ${JSON.stringify(CARD)}\ndone ${c.id} ok\n`), cardMs); return; }
       if (c.do === 'read') p.stdout.write(`card ${c.id} ${JSON.stringify(CARD)}\n`);
       p.stdout.write(`done ${c.id} ok\n`);
@@ -120,7 +120,8 @@ async function appCard() {
   chat('d', 3);
   await sleep(1800);
   const out = { plain: !faces[7].includes('r="16"') };
-  chatState('d', 'input', { detail: 'Allow Bash?' });
+  const asks = [{ tool: 'Bash', agent: '', call: 'c1', detail: 'Allow Bash?', at: 1 }]; // as the hook keeps them
+  chatState('d', 'input', { detail: 'Allow Bash?', asks });
   await sleep(1800);
   out.badge = has(8, '>APPROVE<') && has(8, 'r="16"') && !dim().includes(8);
   const before = typed.length;
@@ -128,20 +129,24 @@ async function appCard() {
   await sleep(600);
   await timed(8, 720, () => has(3, 'FROM NOW ON'));
   out.page = has(1, 'rm old.txt') && has(2, '>Allow once<') && has(3, 'FROM NOW ON') && has(4, 'WHOLE SESSION');
-  chatState('d', 'input', { detail: 'Claude needs your permission' }); // the reminder about the same card
+  chatState('d', 'input', { detail: 'Claude needs your permission', asks }); // the reminder about the same card
   await sleep(1800);
   out.stays = has(3, 'FROM NOW ON');
   await key(4);
   out.closed = !has(3, 'FROM NOW ON');
-  // Another request: Allow once, pressed while the card is still being read, waits for that.
-  chatState('d', 'input', { detail: 'Allow Write?' });
+  // The same command asked again is another request. Nothing is allowed while the card is being read.
+  await timed(8, 720, () => has(3, 'FROM NOW ON'));
+  chatState('d', 'input', { detail: 'Allow Bash?', asks: [{ ...asks[0], at: 2 }] });
   await sleep(1800);
+  out.another = !has(3, 'FROM NOW ON');
   cardMs = 1500;
   await timed(8, 720, () => has(2, '>Allow once<'));
   await sleep(600);
   await key(2);
   out.waits = cards.at(-1) === 'read';
-  await sleep(1500);
+  await sleep(1800);
+  out.still = cards.at(-1) === 'read' && has(3, 'FROM NOW ON');
+  await key(2);
   out.sent = cards;
   out.typed = typed.length - before;
   return out;

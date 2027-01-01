@@ -284,9 +284,11 @@ The Mac app does not answer to the Windows shortcuts. The deck sends these inste
 | Reject (hold) | `Cmd+A`, `Backspace` | |
 
 **Hold Approve** while a chat on screen has a permission card open to get the card's other choices on
-the session keys, as for a [`claude rc`](#remote-control-sessions-claude-rc-macos) request. The page opens at once with
-Allow once; Always allow and Allow, then Auto follow if the card offers them. The card's menu opens
-for a moment on the Mac, because that is the only way to see what is in it. **FROM NOW ON** marks a
+the session keys, as for a [`claude rc`](#remote-control-sessions-claude-rc-macos) request. The page opens at once,
+and its keys light up when the card has been read, with Always allow and Allow, then Auto if the card
+offers them. The card's menu opens for a moment on the Mac, because that is the only way to see what
+is in it. If the card cannot be read, the page allows nothing; go back and tap Approve as usual. It
+needs the current [`hooks/claude-deck-hook.mjs`](hooks/claude-deck-hook.mjs), which tells one request from the next. **FROM NOW ON** marks a
 choice that lasts, without saying more than the card does. **Hold Reject** opens the card's own note
 field with the cursor in it, and nothing is denied until you send it. The deck presses the card's
 buttons by their names, in English or Italian, through Accessibility

@@ -198,8 +198,8 @@ async function handle(cmd) {
       if (cmd.until && Date.now() > cmd.until) return 'err it waited too long';
       const focused = await osascript(focusLines(cmd.target));
       if (focused.startsWith('err')) return focused;
-      const { do: what, choice, name, label, chat, log, until } = cmd;
-      const arg = JSON.stringify({ do: what, choice, name, label, chat, log, until, lib: path.join(__dirname, 'app-card.js') });
+      const { do: what, choice, name, label, chat, log, request, until } = cmd;
+      const arg = JSON.stringify({ do: what, choice, name, label, chat, log, request, until, lib: path.join(__dirname, 'app-card.js') });
       const out = await new Promise(resolve => {
         execFile('osascript', ['-l', 'JavaScript', path.join(__dirname, 'app-card-mac.jxa'), arg], { timeout: 15000 },
           (err, stdout, stderr) => resolve(err ? `err ${(stderr || err.message).trim().split('\n')[0]}` : stdout.trim()));

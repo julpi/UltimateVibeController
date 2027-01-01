@@ -85,7 +85,7 @@ export function questionsOf(ev) {
 //   auto    allow, and switch the session to Auto
 // `scope` and `detail` say on the key how far it reaches. A suggestion of any other kind could loosen
 // more than the key says, so then Always allow is not offered.
-const SCOPES = ['userSettings', 'projectSettings', 'localSettings', 'session']; // widest first
+const SCOPES = ['userSettings', 'projectSettings', 'localSettings', 'session'];
 const ruleText = r => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : String(r.toolName));
 function understood(s) {
   if (!s || !SCOPES.includes(s.destination)) return false;
@@ -100,8 +100,9 @@ export function choicesOf(ev) {
     const edits = all.some(s => s.type === 'setMode');
     const updates = edits ? all.filter(s => s.type !== 'addRules' && s.destination === 'session') : all;
     const detail = updates.flatMap(s => (s.rules || []).map(ruleText).concat(s.directories || [])).join(', ');
-    // All of it is shown, on the key or by the knob, or it is not offered.
-    if (detail.length <= 300) out.push({ id: 'always', scope: edits ? 'acceptEdits' : SCOPES.find(d => updates.some(s => s.destination === d)), detail, updates });
+    // All of it is shown, on the key or by the knob, and where it is saved, or it is not offered.
+    const places = new Set(updates.map(s => s.destination));
+    if (detail.length <= 300 && places.size === 1) out.push({ id: 'always', scope: edits ? 'acceptEdits' : [...places][0], detail, updates });
   }
   if (!['auto', 'plan', 'bypassPermissions'].includes(ev.permission_mode)) {
     out.push({ id: 'auto', scope: 'session', detail: '', updates: [{ type: 'setMode', mode: 'auto', destination: 'session' }] });

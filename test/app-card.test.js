@@ -2,7 +2,7 @@
 // names (src/app-card.js). The app here is a made-up tree that reacts to presses like the real card.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { cardIn, read, pick, note, leftChat } = require('../src/app-card');
+const { cardIn, read, pick, note, leftChat, sameRequest } = require('../src/app-card');
 
 const EN = { group: 'Permission request: Run rm made.txt', note: 'Add note', deny: 'Deny', more: 'More allow options', field: 'Note for Claude', always: 'Always allow', once: 'Allow once', auto: 'Allow and switch to Auto' };
 const IT = { group: 'Richiesta: rm made.txt', note: 'Aggiungi nota', deny: 'Nega', more: 'Altre opzioni di autorizzazione', field: 'Nota per Claude', always: 'Consenti sempre', once: 'Consenti una volta', auto: 'Consenti e passa alla modalità automatica' };
@@ -161,4 +161,21 @@ test('the app log tells whether the chat on screen changed since', () => {
   assert.equal(leftChat(`other\n${focus('local_a')}`, 'local_a'), false);
   for (const log of [focus('local_b'), focus('null'), focus('local_b') + focus('local_a'), '[startup-perf] main window created\n']) assert.equal(leftChat(log, 'local_a'), true, log);
   assert.equal(leftChat(null, 'local_a'), true, 'a log that cannot be read');
+});
+
+test('a request is known by the record the hook keeps of it, not by its words alone', () => {
+  const ask = { tool: 'Bash', agent: '', call: 'abc', detail: 'Allow Bash?', at: 1 };
+  const key = JSON.stringify([ask]);
+  assert.equal(sameRequest(JSON.stringify({ at: 1, detail: 'Allow Bash?', asks: [ask] }), key), true);
+  assert.equal(sameRequest(JSON.stringify({ at: 9, detail: 'a reminder', asks: [ask] }), key), true);
+  for (const asks of [[{ ...ask, at: 2 }], [], undefined, [ask, { ...ask, call: 'x' }]]) assert.equal(sameRequest(JSON.stringify({ asks }), key), false);
+  for (const text of ['', null, '{']) assert.equal(sameRequest(text, key), false);
+  assert.equal(sameRequest('{}', undefined), false);
+});
+
+test('a card that changes chat or request while it is read gives nothing', () => {
+  const a = app();
+  const press = a.ax.press;
+  a.ax.press = e => { a.moved = true; return press(e); };
+  assert.match(read(a.ax).error, /changed/);
 });

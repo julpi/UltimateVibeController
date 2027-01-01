@@ -258,14 +258,18 @@ const inApp = r => {
   return a;
 };
 
-test('a card of the app: the page opens at once with Allow once, and the rest comes when it is read', () => {
+test('a card of the app: the page opens at once, and nothing allows before the card was read and shown', () => {
   const r = rig();
   const a = inApp(r);
   r.press(r.approve, 'long');
   assert.deepEqual([r.opened, r.faces().slice(0, 3)], [[a], ['card', 'choice', 'blank']]);
   assert.match(r.show(r.slots[0]).lines.join(' '), /Reading the card/);
+  assert.deepEqual([r.show(r.key('once')).off, r.show(r.approve).off], [true, true]);
+  for (const id of [r.key('once'), r.approve]) r.press(id);
+  assert.deepEqual([r.sent, r.alerts], [[], 2], 'it is not known yet what that would allow');
   r.page.fill(a, { label: 'x', summary: 'Run rm made.txt', choices: [{ id: 'always', scope: 'lasting' }, AUTO], note: true });
   assert.deepEqual(r.faces().slice(0, 4), ['card', 'choice', 'choice', 'choice']);
+  assert.equal(r.show(r.key('once')).off, undefined);
   assert.match(r.show(r.slots[0]).lines.join(' '), /Run rm made.txt/);
   assert.equal(r.show(r.key('always')).chip, 'FROM NOW ON');
   r.run(r.key('always'));
@@ -274,14 +278,15 @@ test('a card of the app: the page opens at once with Allow once, and the rest co
   assert.deepEqual(r.sent, [['allow', { choice: 'always' }]]);
 });
 
-test('a card of the app that cannot be read says so, and Allow once still works', () => {
+test('a card of the app that cannot be read says so, and allows nothing from the page', () => {
   const r = rig();
   const a = inApp(r);
   r.press(r.approve, 'long');
   r.page.fill(a, { error: 'no card' });
   assert.match(r.show(r.slots[0]).lines.join(' '), /Could not read/);
-  r.press(r.key('once'));
-  assert.deepEqual(r.sent, [['allow', {}]]);
+  for (const id of [r.key('once'), r.approve]) r.press(id);
+  assert.deepEqual([r.sent, r.alerts, r.page.isOpen()], [[], 2, true]);
+  assert.ok(R.allowFace(r.bind(r.key('once')), r.show(r.key('once'))).includes('opacity="0.6"'));
 });
 
 test('what was read of an earlier card is dropped, and each opening reads again', () => {
@@ -310,7 +315,7 @@ test('a choice on a card of the app closes the page at once', () => {
   const a = inApp(r);
   r.d.answerRequest = (ask, behavior, more) => { r.sent.push([behavior, more]); return null; };
   r.press(r.approve, 'long');
-  r.page.fill(a, { summary: 'x', choices: [AUTO] });
+  r.page.fill(a, { label: 'x', summary: 'x', choices: [AUTO] });
   r.press(r.key('auto'));
   assert.deepEqual([r.sent, r.page.isOpen()], [[['allow', { choice: 'auto' }]], false]);
 });

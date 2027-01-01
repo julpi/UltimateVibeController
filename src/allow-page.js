@@ -6,8 +6,8 @@
 // choice acts at once: the hold was the second thought. Approve still allows once, Reject rejects.
 //
 // A `claude rc` request says itself what it offers. For a card of the Claude app (`ask.app`) the deck has
-// to look at the card, which takes a moment: the page opens at once with Allow once, and fill() adds
-// the rest. There a held Reject opens the card's own field for the note.
+// to look at the card, which takes a moment: the page opens at once with Allow once dimmed, and fill() adds
+// what the card offers. There a held Reject opens the card's own field for the note.
 //
 // Built like the page of a question's choices (question-page.js): it replaces whole bindings, and a
 // binding names the request it is for, so a press that began on one never answers the next.
@@ -43,6 +43,8 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
   let window = null; // the open window for the note
   let seq = 0;
 
+  // A card of the app allows nothing before it was read: until then there is no telling what it asks.
+  const unread = () => !!ask.app && !ask.label;
   const choices = () => [ONCE, ...ask.choices.filter(known)];
 
   function change(fn) {
@@ -130,6 +132,7 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
     const yes = () => { d.ok(k.index); return true; }; // which draws what changed, and only that
     if (!ask || k.on !== st.id || (action !== 'allow.note' && open === (action === 'allow.open'))) return no('the keys changed under this press');
     const send = (behavior, more) => {
+      if (behavior === 'allow' && unread()) return no('the card was not read');
       if (now() - st.at < SETTLE_MS) return no('the choices only just came up');
       const why = d.answerRequest(ask, behavior, more, k.index);
       if (why) return no(why);
@@ -192,8 +195,9 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
       }
       case 'allow.choice': {
         const c = choices().find(x => x.id === b.option);
-        return { id: c.id, label: NAMES[c.id](), chip: CHIPS[c.scope](), detail: clean(c.detail), reading: readAt().option === c.id };
+        return { id: c.id, label: NAMES[c.id](), chip: CHIPS[c.scope](), detail: clean(c.detail), reading: readAt().option === c.id, ...(unread() ? { off: true } : {}) };
       }
+      case 'allow.once': return unread() ? { off: true } : null;
       default: return null;
     }
   }
