@@ -19,6 +19,8 @@ const typed = (sim, test) => sim.sent.filter(c => test(JSON.stringify(c)));
 // A person reads a request first; the deck takes no answer to one that has only just appeared.
 const READ_MS = 1500;
 const rest = ms => new Promise(r => setTimeout(r, ms));
+// What Claude was told after a question with choices.
+const answers = claude => claude.said('user').filter(c => c.type === 'tool_result').map(c => JSON.stringify(c.content));
 // Claude has asked to run the command, the pad shows it, and it is that command and no other.
 async function asked(command, { claude, shows }) {
   claude.ask(command);
@@ -296,16 +298,50 @@ const CHECKS = [
     },
   },
   {
-    name: 'a question is shown as waiting for you, and Approve does not answer it', kinds: ['scripted', 'real'],
-    async run({ claude, press, shows, ready }) {
+    name: 'a question: choose on the pad, and nothing goes out before Send', kinds: ['scripted', 'real'],
+    async run({ claude, press, shows, ready, until }) {
       await ready();
       claude.say(QUESTION);
-      await shows('Parcel', /needs you/i, 60000);
+      await shows('Parcel', /question/i, 60000);
       await press('Parcel');
       await rest(READ_MS);
-      await press('APPROVE');
-      await rest(1500);
-      must(!claude.said('user').some(c => c.type === 'tool_result'), 'Approve answered a question with choices');
+      await press('Answer');
+      await press('SQLite');
+      await rest(1000);
+      must(!answers(claude).length, 'an answer went out before Send');
+      await press('SEND');
+      await until(() => answers(claude).some(a => /"=\\*"SQLite/.test(a)), 'Claude is told SQLite', 10000);
+    },
+  },
+  {
+    name: 'a question: Skip, held, tells Claude it was skipped', kinds: ['scripted', 'real'],
+    async run({ sim, claude, press, shows, ready, until }) {
+      await ready();
+      claude.say(QUESTION);
+      await shows('Parcel', /question/i, 60000);
+      await press('Parcel');
+      await rest(READ_MS);
+      await sim.hold(sim.keyOf('SKIP'));
+      await until(() => answers(claude).length, 'Claude goes on', 10000);
+      must(!answers(claude).some(a => /=\\*"(SQLite|Postgres)/.test(a)), 'Skip gave an answer');
+    },
+  },
+  {
+    name: 'a question: Send pressed just as another chat is opened sends nothing', kinds: ['scripted', 'real'], open: 'docs', beside: true,
+    async run({ sim, claude, press, shows, ready }) {
+      await ready();
+      claude.say(QUESTION);
+      await shows('Parcel', /question/i, 60000);
+      await press('Parcel');
+      await rest(READ_MS);
+      await press('Answer');
+      await press('SQLite');
+      const send = sim.keyOf('SEND');
+      await sim.open('export');
+      await sim.tap(send);
+      await rest(2000);
+      must(!answers(claude).length && !sim.sent.length, 'the press was acted on');
+      await shows('Parcel', /question/i);
     },
   },
   {

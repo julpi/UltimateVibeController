@@ -204,3 +204,35 @@ test('the real deck: the white border is on the session itself, so on no key whi
   assert.deepEqual(out.other, []);
   assert.equal(out.back.length, 1); assert.match(out.back[0], /loose/);
 });
+
+test('the real deck: a question opens over the project you are inside, and the project is behind it', { skip }, () => {
+  const out = run(MANY, undefined, `
+    const net = require('node:net'); const path = require('node:path'); const os = require('node:os');
+    const dir = path.join(os.homedir(), '.claude', 'sessions'); fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, process.pid + '.json'), JSON.stringify({ pid: process.pid, sessionId: 'r1', bridgeSessionId: 'b', entrypoint: 'sdk-cli', name: 'remote one', cwd: '/w/app', status: 'idle', startedAt: Date.now(), statusUpdatedAt: Date.now() }));
+    const line = m => { const c = net.connect(path.join(path.dirname(CONFIG), 'link.sock')); c.got = ''; c.on('data', d => { c.got += d; }); c.on('error', () => {}); c.write(JSON.stringify(m) + '\\n'); return c; };
+    line({ type: 'session', session: 'r1' });
+    let at; await until(() => (at = keys.findIndex((_, i) => /remote/.test(texts(i)))) !== -1);
+    await press(at + 1);
+    await press(1); await press(15); see('inside');
+    const ask = line({ type: 'permission', session: 'r1', tool: 'AskUserQuestion', summary: 'Which?', questions: [
+      { question: 'Which?', header: 'Which', multiSelect: false, options: [{ label: 'This', description: '' }, { label: 'That', description: '' }] }] });
+    await until(() => /Answer/.test(texts(7))); await wait(700); see('asked');
+    await press(8); see('open'); sent.splice(0);
+    await press(7); out.chat = sent.splice(0).filter(c => c.op === 'open').map(c => c.url); see('afterChat');
+    await press(1); see('closed');
+    await press(8); await press(3); await press(8); await until(() => ask.got); see('answered'); out.reply = ask.got;`);
+  const project = o => [1, 2, 3, 4, 5, 6, 7, 12, 15].map(n => o[n]);
+  assert.equal(out.inside[1], 'BACK');
+  assert.match(out.inside[15], /PAGE 2\/2/);
+  assert.deepEqual(project(out.asked), project(out.inside)); // no takeover before Answer
+  assert.match(out.open[2], /This/);
+  assert.match(out.open[3], /That/);
+  // Off while you choose, as New is, so you cannot leave the question by mistake.
+  assert.equal(out.open[7], '');
+  assert.deepEqual(out.chat, []);
+  assert.match(out.afterChat[2], /This/);
+  assert.deepEqual(project(out.closed), project(out.inside));
+  assert.deepEqual(project(out.answered), project(out.inside));
+  assert.match(out.reply, /That/);
+});

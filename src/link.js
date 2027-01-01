@@ -9,10 +9,12 @@ const path = require('node:path');
 // than this long ago is not acted on.
 const SETTLE_MS = 500;
 
-function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
+// chats(): whether questions of the Claude app's own chats are wanted. If not, their hooks are hung up
+// on, so that none waits for an answer that cannot come.
+function createLink({ dir, log, onChange = () => {}, now = Date.now, chats = () => true }) {
   const file = path.join(dir, 'link.sock');
   const sessions = new Map(); // session id -> its command connection
-  const asks = [];            // waiting requests, oldest first: { session, tool, summary, at, sock }
+  const asks = [];            // waiting requests, oldest first: { session, chat, tool, summary, questions, at, sock }
   const phone = [];           // requests only the phone can answer: { session, tool, sock }
   const waiting = new Map();  // command id -> callback(ok, message)
   const models = new Map();   // session id -> the model it last said it uses
@@ -60,9 +62,16 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
       say(sock, { op: 'hello' });
       log(`link: session ${m.session} connected`);
     } else if (m.type === 'permission' && m.session) {
-      sock.ask = { session: m.session, tool: String(m.tool || 'tool'), summary: String(m.summary || ''), at: now(), sock };
+      const questions = Array.isArray(m.questions) && m.questions.length ? m.questions : null; // a question with choices
+      // `chat`: from a session of the Claude app, its id there ('' when the hook was not told it); else null.
+      const chat = typeof m.chat === 'string' ? m.chat : null;
+      if (chat !== null && !chats()) { sock.destroy(); return; }
+      sock.ask = { session: m.session, chat, tool: String(m.tool || 'tool'), summary: String(m.summary || ''), questions, at: now(), sock };
       asks.push(sock.ask);
       log(`link: ${m.session} asks to use ${sock.ask.tool}`);
+    } else if (m.type === 'settled' && m.session) {
+      for (const a of asksOf(m.session)) if (a.chat !== null) a.sock.destroy();
+      return;
     } else if (m.type === 'elsewhere' && m.session) {
       sock.phone = { session: m.session, tool: String(m.tool || 'tool'), sock };
       phone.push(sock.phone);
@@ -96,13 +105,26 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
       log(`link: session ${sock.session} disconnected`);
       onChange();
     }
-    for (const [list, a] of [[asks, sock.ask], [phone, sock.phone]]) {
-      const i = list.indexOf(a);
-      if (i === -1) continue;
-      list.splice(i, 1);
-      settle(a.session);
+    const i = phone.indexOf(sock.phone);
+    if (i !== -1) {
+      phone.splice(i, 1);
+      settle(sock.phone.session);
       onChange();
     }
+    if (drop(sock.ask)) onChange();
+  }
+
+  // Takes a request off the keys, however it ended. The one behind it shows from now on, so it needs
+  // its own moment there: a press already on its way was meant for this one.
+  function drop(a) {
+    const i = asks.indexOf(a);
+    if (i === -1) return false;
+    const shown = asksOf(a.session)[0] === a;
+    asks.splice(i, 1);
+    const next = asksOf(a.session)[0];
+    if (shown && next) next.shownAt = now();
+    settle(a.session);
+    return true;
   }
 
   function start() {
@@ -154,6 +176,11 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
   }
 
   const asksOf = session => asks.filter(a => a.session === session);
+  // Hangs up on the chats' questions that came before they were no longer wanted.
+  const check = () => { if (!chats()) for (const a of [...asks]) if (a.chat !== null) a.sock.destroy(); };
+  // The question that waits in a chat of the Claude app, if any.
+  const questionIn = ({ id, cliSessionId }) => asks.find(a => a.chat !== null && a.questions
+    && ((id && a.chat === id) || (cliSessionId && a.session === cliSessionId))) || null;
 
   const elsewhere = session => phone.find(a => a.session === session) || null;
 
@@ -168,22 +195,22 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
   }
 
   // Answers the request the keys show for this session (its oldest). `shownSince`: when the keys
-  // turned to this session.
-  function answer(session, behavior, shownSince = 0) {
+  // turned to this session. `answers`: for a question, its text -> the chosen label, a list of
+  // them, or your own words.
+  function answer(session, behavior, shownSince = 0, answers = null) {
     const a = asksOf(session)[0];
     if (!a) return 'nothing to answer';
-    if (now() - Math.max(a.at, a.shownAt || 0, shownSince) < SETTLE_MS) return 'the request only just appeared';
-    asks.splice(asks.indexOf(a), 1);
-    say(a.sock, { behavior });
-    const next = asksOf(session)[0];
-    if (next) next.shownAt = now();
-    settle(session);
+    if (a.questions && behavior === 'allow' && !answers) return 'a question needs an answer';
+    // Answers were chosen for this very question after it came up, so they need no such moment.
+    if (!answers && now() - Math.max(a.at, a.shownAt || 0, shownSince) < SETTLE_MS) return 'the request only just appeared';
+    say(a.sock, { behavior, ...(answers && { answers }) });
+    drop(a);
     onChange();
     return null;
   }
 
   return {
-    start, stop, send, answer, asksOf, elsewhere, withWaiting, file,
+    start, stop, send, answer, asksOf, questionIn, check, elsewhere, withWaiting, file,
     status: session => (states.get(session) || {}).status || '',
     connected: session => sessions.has(session),
     ids: () => [...sessions.keys()],

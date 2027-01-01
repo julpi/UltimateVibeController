@@ -173,14 +173,16 @@ The deck keeps its config and log in `~/Library/Application Support/ClaudeDeck/`
 
 Sessions that `claude rc` starts have no window to type into, so the deck reaches them through a
 Claude Code plugin in this repo, [`plugin/`](plugin): commands go straight to one session, with
-Claude Desktop open or closed. Install it for one project folder:
+Claude Desktop open or closed. Install it for every folder:
 
 ```bash
-claude plugin marketplace add /path/to/UltimateVibeController --scope local
-claude plugin install deck-link@vibe-controller --scope local
+claude plugin marketplace add /path/to/UltimateVibeController --scope user
+claude plugin install deck-link@vibe-controller --scope user
 ```
 
-or leave out `--scope local` to have it in every folder. It does nothing in other kinds of session.
+or with `--scope local` for the one project folder you are in. In the Claude app's own sessions it
+passes on their questions with choices and nothing else (see below); in other kinds of session it
+does nothing.
 
 Every running `claude rc` session is on the deck, with or without the plugin, for as long as it
 runs. The plugin loads when a session starts, so one that was already running, or that runs in a
@@ -192,8 +194,22 @@ but its keys only flash an alert. Restart `claude rc` to drive it.
   go back. With Claude Desktop closed, a single rc session is picked for you; with several, tap one.
 - **Approve** and **Reject** show the tool, what it wants to do, and the session. They answer
   that one request, and you can still answer it on the phone instead: the first answer counts. Long
-  commands are cut on the key; the phone shows them whole. Questions and plans only show as
-  "needs you": answer those on the phone.
+  commands are cut on the key; the phone shows them whole. Plans only show as "needs you":
+  answer those on the phone.
+- A **question with choices** turns those two keys into **Answer** and **Skip** (hold it), and changes
+  nothing else. **Answer** puts the choices on the session keys. A press chooses, or ticks on a
+  pick-many question, and nothing goes out until **Send**. Several questions come one after the
+  other: **Next** goes on, and **Send all** on the last one sends them. Answer and Next are purple;
+  only the Send that sends is green. A chip on the first key says where it
+  leads: **Previous**, the question before, or **Sessions**, out of the questions, keeping your
+  choices. **Other**, or Voice, opens a small window on the Mac to type or dictate your own answer
+  in. The knob reads the question and each choice in full. This needs version 0.2.1 of the plugin:
+  `claude plugin update deck-link@vibe-controller --scope user` (the scope you installed it with),
+  then restart `claude rc`.
+- **Questions in the Claude app** work the same way, in every folder that has the plugin: **Answer**
+  and **Skip** come up while the chat that asks is the one open in the app. In another chat, its key
+  says "question" and nothing else changes. Nothing is typed into the app. `desktopQuestions` in
+  `config.json` turns this off.
 - **Stop**, **Model**, **Effort** and **Ship** work as usual. **Plan** asks in words, because
   these sessions have no `/plan`. Model and effort changes last for that session, and wait for the
   running turn to end. **Voice** is not available, and **New** still opens a desktop session.
@@ -431,6 +447,8 @@ changing a setting.
   effort it saw in each app (`state/deck-picks.json`). New or Voice on a closed app opens it on a
   new session, applies them (Claude, as `/model` and `/effort`), and for Voice starts dictation
   last; the Voice strip shows OPENING until then.
+- **`desktopQuestions`**: `false` keeps questions from the Claude app's own chats off the pad, so you
+  answer them in the app. Those of `claude rc` sessions still come. `true` by default.
 - **`codexShortcuts`**: override the keys sent to the Codex app, as SendKeys strings (`^` Ctrl,
   `+` Shift, `%` Alt/Option, `#` Cmd on macOS): `focus` (put the cursor in the message box; none
   on macOS), `clear`, `dictate`, `recentModels`, `effortUp`, `effortDown`. `""` turns a step off.
