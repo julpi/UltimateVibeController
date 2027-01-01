@@ -24,6 +24,7 @@ button:focus-visible::after { content: ""; position: absolute; inset: calc(-5 * 
 .key::before, .round::before, .knob::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: #000; opacity: 0; transition: opacity .06s; }
 .key:hover::before, .round:hover::before { background: #fff; opacity: .05; }
 .key.down::before, .round.down::before, .knob.down::before { background: #000; opacity: .38; }
+.refused { box-shadow: 0 0 0 calc(4 * var(--u)) #ff5a52 inset; z-index: 1; }
 .key.down { box-shadow: 0 0 0 calc(3 * var(--u)) #7ab7ff inset; z-index: 1; }
 
 .knob { cursor: grab; }

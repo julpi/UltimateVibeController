@@ -58,6 +58,7 @@ test('what looks at the window for flashes still fits into the helper, and click
   assert.match(looks, /^delegate\.item\.isVisible = false$/m, 'it runs beside the deck, so it has no icon');
   for (const [, id] of looks.matchAll(/click\("(\w+)"\)/g)) assert.match(page, new RegExp(`id = '${id}'`), id);
   for (const [, id] of looks.matchAll(/mouse: "(\w+)"/g)) assert.ok(id === 'ask' || PLACES[id], id);
+  assert.match(swift, /typed > 0 && typed == lent\?\.typed/, 'not while you write in the app');
   for (const [line] of looks.matchAll(/^func .*postMessage.*$/gm)) assert.match(line, /; null" }$/, 'what postMessage returns is an error to Swift');
 });
 

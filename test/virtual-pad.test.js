@@ -164,6 +164,7 @@ test('once it is typed, the window gets the keyboard back', () => {
   const typed = app => () => pad.typed(app);
   pad.receive({ op: 'open' });
   pad.receive({ op: 'keyboard', on: true });
+  pad.receive({ op: 'down', control: 'key10' });
   pad.beforeTyping(typed('Claude'));
   pad.receive({ op: 'keyboard', on: false });
   run(500);
@@ -185,6 +186,28 @@ test('once it is typed, the window gets the keyboard back', () => {
   pad.receive({ op: 'keyboard', on: false });
   run(500);
   assert.deepEqual(got, ['typed']);
+});
+
+test('a press on another pad gives the keyboard to the app for good, so that the next one need not wait', () => {
+  const { pad, out, run } = setup();
+  const got = [];
+  const type = () => pad.beforeTyping(() => { got.push('typed'); pad.typed('Claude'); });
+  const loan = () => { pad.receive({ op: 'keyboard', on: true }); type(); pad.receive({ op: 'keyboard', on: false }); run(500); run(120); };
+  const back = () => out.filter(m => m.op === 'takeBack').length;
+  pad.receive({ op: 'open' });
+  pad.receive({ op: 'down', control: 'key10' });
+  pad.elsewhere();
+  loan();
+  assert.equal(back(), 0);
+  type();
+  assert.deepEqual(got, ['typed', 'typed'], 'at once');
+  pad.receive({ op: 'down', control: 'key11' });
+  loan();
+  assert.equal(back(), 1, 'a press in the window');
+  pad.elsewhere();
+  pad.receive({ op: 'turn', by: 1 });
+  loan();
+  assert.equal(back(), 2);
 });
 
 test('a keyboard you gave away yourself stays away', () => {

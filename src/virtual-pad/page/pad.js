@@ -15,6 +15,8 @@
   // The menu bar helper keeps some messages for itself: keyboard, drag and watch. In a browser the
   // page answers those on its own.
   const post = m => (app ? app.postMessage(m) : browser(m));
+  let taking = false; // it asked for the keyboard again after that
+  let sure = 0; // since then, when keys count as meant for the pad
   let line = Promise.resolve(); // one after the other, or an end could overtake its beginning
   function browser(m) {
     if (['drag', 'watch', 'shape', 'choose'].includes(m.op)) return;
@@ -173,6 +175,7 @@
     addEventListener('blur', () => { lent = 0; if (keyboard) post({ op: 'keyboard', on: false }); });
   }
 
+  const PAUSE_MS = 500;
   const ARROWS = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
   const focused = () => Object.keys(buttons).find(id => buttons[id] === document.activeElement && !buttons[id].classList.contains('turn'));
   addEventListener('keydown', e => {
@@ -181,6 +184,15 @@
     if (e.key === '?') { e.preventDefault(); help.show(!help.on()); return; }
     if (help.on() && e.code === 'Escape') { e.preventDefault(); help.show(false); return; }
     if (!keyboard || giving) return;
+    // You may just be writing in the app, and the window took the keyboard in the middle of a word. No
+    // letter of it is to approve anything: after a loan the pad's keys work again once none came for a moment.
+    if (Date.now() < sure && e.code !== 'Escape') {
+      e.preventDefault();
+      sure = Date.now() + PAUSE_MS;
+      const id = (DATA.keyboard[e.code] || [])[0];
+      if (id && !e.repeat) { buttons[id].classList.add('refused'); setTimeout(() => buttons[id].classList.remove('refused'), 300); }
+      return;
+    }
     if (e.code === 'Escape') { e.preventDefault(); post({ op: 'keyboard', on: false }); return; }
     if (ARROWS[e.code]) { e.preventDefault(); turn(ARROWS[e.code]); return; }
     const id = (DATA.keyboard[e.code] || [])[0] || (['Space', 'Enter'].includes(e.code) && focused());
@@ -239,6 +251,7 @@
       lent = Date.now();
       post({ op: 'keyboard', on: false, lent: true });
     } else if (m.op === 'takeBack') {
+      taking = true;
       // Not if you have gone elsewhere since.
       if (app || lent) post({ op: 'keyboard', on: true, back: true, app: m.app });
       else post({ op: 'keyboard', on: false });
@@ -247,6 +260,8 @@
       keyboard = m.on;
       giving = false;
       if (m.on) lent = 0;
+      if (m.on && taking) sure = Date.now() + PAUSE_MS;
+      taking = false;
       root.classList.toggle('focused', keyboard);
     }
   }

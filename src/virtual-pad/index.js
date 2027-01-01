@@ -114,6 +114,10 @@ function createVirtualPad({ send, texts, fresh = null, finished = then => then()
   }
   let lent = null; // { app } while the app has the keyboard only for what the deck types
   let back = null; // the timer of its end
+  let here = false; // whether the last press was in the window
+  // A press on another pad. You are not at the window then, so what that press types leaves the keyboard
+  // with the app, and what the next one types goes there without a wait.
+  pad.elsewhere = () => { here = false; };
   function endLoan() {
     const mine = lent;
     timers.clearTimeout(back);
@@ -125,6 +129,7 @@ function createVirtualPad({ send, texts, fresh = null, finished = then => then()
         if (lent !== mine || waiting.length) return;
         if (keep()) { back = timers.setTimeout(endLoan, LATER_MS); return; }
         lent = null;
+        if (!here) return;
         keyboard = true; // from here on keys would go to the window; it says so if they do not
         send({ op: 'takeBack', app: mine.app });
       }, QUIET_MS);
@@ -203,11 +208,13 @@ function createVirtualPad({ send, texts, fresh = null, finished = then => then()
     else if (editing) return;
     else if (op === 'pressed') pressed(m.wait, m.on === true);
     else if (op === 'turn') {
+      here = true;
       const by = Math.max(-MOST_DETENTS, Math.min(MOST_DETENTS, Math.trunc(Number(m.by)) || 0));
       for (let i = 0; i < Math.abs(by); i++) pad.emit('knob', Math.sign(by));
     } else {
       const c = pressable(m && m.control);
       if (!c) return;
+      here = true;
       if (op === 'press') {
         if (!AS.includes(m.as)) return;
         if (!Number.isInteger(m.wait)) pad.emit('gesture', c, m.as);

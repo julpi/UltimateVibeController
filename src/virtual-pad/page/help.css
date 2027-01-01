@@ -6,15 +6,22 @@
 }
 #help h1 { margin: 0 0 calc(10 * var(--u)); font-size: 1.3em; font-weight: 700; }
 #help p { margin: 0 0 calc(14 * var(--u)); color: #b9bcc4; }
-#help .row { display: flex; gap: calc(14 * var(--u)); padding: calc(7 * var(--u)) calc(10 * var(--u)); margin: 0 calc(-10 * var(--u)); border-top: 1px solid #ffffff14; }
+#help .row { padding: calc(8 * var(--u)) calc(10 * var(--u)); margin: 0 calc(-10 * var(--u)); border-top: 1px solid #ffffff14; }
 #help .row.now { background: #ffffff12; border-radius: calc(10 * var(--u)); }
-#help .keys-of { flex: none; width: calc(104 * var(--u)); display: flex; flex-wrap: wrap; align-content: flex-start; gap: calc(4 * var(--u)); }
-#help .keys-of b { min-width: calc(30 * var(--u)); padding: calc(3 * var(--u)) calc(6 * var(--u)); text-align: center; border-radius: calc(7 * var(--u)); background: #7ab7ff; color: #06121f; }
-#help .does { flex: 1; min-width: 0; }
-#help .line { display: flex; gap: calc(8 * var(--u)); }
-#help .mod { flex: none; width: calc(40 * var(--u)); color: #7ab7ff; }
+#help .line { display: flex; gap: calc(14 * var(--u)); }
+#help .line + .line { margin-top: calc(7 * var(--u)); }
+#help .press { flex: none; width: calc(166 * var(--u)); display: flex; align-items: flex-start; gap: calc(5 * var(--u)); }
+#help p .press { display: inline-flex; width: auto; vertical-align: middle; gap: calc(3 * var(--u)); }
+#help .press i { font-style: normal; font-weight: 600; color: #9a9da6; line-height: calc(30 * var(--u)); }
+#help .keys-of { display: flex; flex-wrap: wrap; gap: calc(4 * var(--u)); }
+#help b {
+  box-sizing: border-box; min-width: calc(30 * var(--u)); height: calc(30 * var(--u)); padding: 0 calc(6 * var(--u)); display: grid; place-items: center;
+  border-radius: calc(7 * var(--u)); background: #7ab7ff; color: #06121f; line-height: calc(31 * var(--u));
+}
+#help b svg { width: calc(20 * var(--u)); display: block; }
 #help .dim { color: #9a9da6; }
 #help .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#help strong { display: block; }
 #help small { display: none; font-size: 1em; color: #b9bcc4; }
 #help .now small { display: inline; }
 .helping kbd { display: grid; }

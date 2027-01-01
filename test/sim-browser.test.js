@@ -76,20 +76,22 @@ test('the knob turns with the wheel, by dragging around it and with its arrows, 
 });
 
 const focused = (on = true) => view.waitForFunction(x => document.getElementById('pad').classList.contains('focused') === x, on, { timeout: 5000 });
+// The keys are not the pad's for half a second after the window got the keyboard again.
+const ready = async () => { await focused(); await view.waitForTimeout(600); };
 test('with the focus the keys are the pad\'s, also after one that typed something in the app', { skip }, async () => {
   const from = sim.sent.length;
-  await focused();
+  await ready();
   await view.keyboard.press('KeyC'); // the next page types nothing
   await sim.until(() => actions().at(-1) === 'single key15');
   for (const n of [1, 2]) {
-    await focused();
+    await ready();
     await view.keyboard.press('KeyA');
     await focused(false); // lent to the app
     await sim.until(() => sim.sent.length === from + n);
     assert.equal(sim.sent.at(-1).text, 'push');
   }
   // You go elsewhere while it is lent: it does not come back by itself.
-  await focused();
+  await ready();
   await view.keyboard.press('KeyA');
   await focused(false);
   await view.evaluate(() => dispatchEvent(new Event('blur')));
@@ -100,7 +102,27 @@ test('with the focus the keys are the pad\'s, also after one that typed somethin
   await focused();
 });
 
+test('letters you go on writing when the window takes the keyboard again press nothing', { skip }, async () => {
+  const from = sim.sent.length;
+  await ready();
+  await view.keyboard.press('KeyA');
+  await focused(false);
+  await sim.until(() => sim.sent.length === from + 1);
+  await focused();
+  const n = actions().length;
+  for (const c of 'wwawwcww') {
+    await view.keyboard.press(`Key${c.toUpperCase()}`);
+    if (c === 'w') assert.equal(await view.locator('#key8.refused').count(), 1);
+    await view.waitForTimeout(150);
+  }
+  assert.deepEqual(actions().slice(n), []);
+  await view.waitForTimeout(600);
+  await view.keyboard.press('KeyC');
+  await sim.until(() => actions().length === n + 1);
+});
+
 test('a key held down on the keyboard is a hold, Esc gives the keyboard back, and a click takes it again', { skip }, async () => {
+  await ready();
   await view.keyboard.down('KeyD');
   await held('key12');
   await view.keyboard.up('KeyD');
@@ -150,6 +172,11 @@ test('"?" shows what every button does, from its button and from the keyboard', 
   // The pad goes on working beside it, and the help follows the layout.
   await sim.config({ layout: { version: 1, controls: { key14: { face: 'plan', single: 'plan', long: 'project.all' } } } });
   await view.waitForFunction(() => /Back to every project/.test(document.querySelector('#help [data-controls~="key14"]').innerText));
+  // Every press is drawn as the keys that make it, for all the buttons it is the same on.
+  const chips = id => view.evaluate(x => [...document.querySelectorAll(`#help [data-controls~="${x}"] .line`)].map(l => [...l.querySelectorAll('b')].map(b => b.getAttribute('aria-label') || b.textContent).join(' ')), id);
+  assert.deepEqual(await chips('key14'), ['X', 'Shift X']);
+  assert.deepEqual((await chips('key3'))[1], 'Shift 2 3 4 5 6');
+  assert.deepEqual(await chips('knob'), ['Alt Shift Y', '←', '→']);
   // Over a button, its row says more.
   await view.hover('#key14');
   await view.waitForFunction(() => document.querySelector('#help .now')?.dataset.controls === 'key14');

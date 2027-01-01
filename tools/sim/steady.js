@@ -52,8 +52,8 @@ async function main() {
     sim = await startSim({ sessions: [{ id: 'login', title: 'Fix the login page', project: 'web', state: 'done' }], open: 'login' });
     const fine = await steady(sim, path.join(dir, 'steady'));
     const typed = sim.sent.filter(c => c.text === 'push').length;
-    if (typed !== 4) console.log(`FAIL Ship was typed ${typed} times, not 4`);
-    process.exitCode = fine && typed === 4 ? 0 : 1;
+    if (typed !== 5) console.log(`FAIL Ship was typed ${typed} times, not 5`);
+    process.exitCode = fine && typed === 5 ? 0 : 1;
   } finally {
     if (sim) await sim.stop();
     fs.rmSync(dir, { recursive: true, force: true });

@@ -1499,6 +1499,7 @@ function wire(d, name, { knobReleases = false } = {}) {
   const snapshot = c => { const b = bind(c.id); return { b, k: pressed(c, b) }; };
   // A press held across a layout change does nothing: the face no longer shows what it would do.
   const outdated = (id, b) => JSON.stringify(b) !== JSON.stringify(bind(id));
+  if (d !== virtual) for (const e of ['down', 'knob', 'knobPress']) d.on(e, () => virtual.elsewhere());
   d.on('down', (kind, index) => {
     const c = C.control(kind, index);
     downAt.set(`${kind}:${index}`, Date.now());

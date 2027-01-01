@@ -306,23 +306,28 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
     tell("pad \(message)")
   }
 
-  // The keyboard is with the app in front for what the deck types. Meanwhile you may click elsewhere or
-  // change to another app, and then it is yours: the panel does not take it again.
-  var lent: (app: pid_t?, clicks: Any?, clicked: Bool)? {
+  // The keyboard is with the app in front for what the deck types. Meanwhile you may click elsewhere,
+  // change to another app or write in this one, and then it is yours: the panel does not take it again,
+  // or the rest of what you write would press the pad's keys.
+  var lent: (app: pid_t?, clicks: Any?, clicked: Bool, typed: UInt32)? {
     didSet { if lent == nil, let clicks = oldValue?.clicks { NSEvent.removeMonitor(clicks) } }
   }
+  // How many keys went down on a real keyboard, which ones nobody learns. What programs type, as the
+  // deck does, is not in it. 0: the Mac does not say, and then the panel does not take the keyboard.
+  var typedByHand = { CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown) }
   func lend() {
     guard panel?.takesKeyboard == true else { sayKeyboard(); return }
     lent = nil
     let clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in self?.lent?.clicked = true }
-    lent = (NSWorkspace.shared.frontmostApplication?.processIdentifier, clicks, false)
+    lent = (NSWorkspace.shared.frontmostApplication?.processIdentifier, clicks, false, typedByHand())
     keyboard(false)
   }
   // `app`: the one the deck typed in, which that may have brought to the front.
   func takeBack(_ app: String?) {
     let front = NSWorkspace.shared.frontmostApplication
     let same = front?.processIdentifier == lent?.app || (app != nil && (front?.bundleIdentifier == app || front?.localizedName == app))
-    let mine = lent != nil && lent?.clicked == false && same
+    let typed = typedByHand()
+    let mine = lent != nil && lent?.clicked == false && same && typed > 0 && typed == lent?.typed
     lent = nil
     if mine { keyboard(true) } else { sayKeyboard() }
   }

@@ -30,7 +30,7 @@ func focus(_ on: Bool) -> String { "webkit.messageHandlers.pad.postMessage({ op:
 // it has the keyboard, and whether it was without it for a while. `mouse`: the button that the mouse
 // clicks, where a click from the page's own script would not do: the focus comes with the press. `menu`:
 // what is chosen in the menu, after which the window is over the others or not.
-struct Step { let name: String; var js = ""; var mouse = ""; var menu: (() -> Void)?; var onTop = true; var width = 624.0; var keys = false; var away = false }
+struct Step { let name: String; var js = ""; var mouse = ""; var menu: (() -> Void)?; var onTop = true; var width = 624.0; var keys = false; var away = false; var seconds = 1.0 }
 func press(_ id: String, _ panel: NSPanel, _ page: WKWebView) {
   page.evaluateJavaScript("(r => [r.x + r.width / 2, r.y + r.height / 2])(document.getElementById('\(id)').getBoundingClientRect())") { at, _ in
     guard let at = at as? [Double], at.count == 2 else { tell("steady error: no \(id) to click"); return }
@@ -56,12 +56,22 @@ let beside = [help, fold, unfold, helpOff, edit, cancel]
 let steps = [
   Step(name: "focus off", js: focus(false), away: true), focused,
   // Ship: the keyboard goes to the app in front for what the deck types, and comes back.
-  Step(name: "a key that types", js: key("KeyA"), keys: true, away: true), Step(name: "and another", js: key("KeyA"), keys: true, away: true),
+  Step(name: "a key that types", js: key("KeyA"), keys: true, away: true, seconds: 1.8), Step(name: "and another", js: key("KeyA"), keys: true, away: true),
   Step(name: "Escape", js: key("Escape"), away: true),
   // The mouse: a button of the pad leaves the focus where it is, anything else takes it.
   Step(name: "Ship with the mouse", mouse: "key10"),
   Step(name: "? on with the mouse", mouse: "ask", width: 1184, keys: true), Step(name: "? off with the mouse", mouse: "ask", keys: true),
   Step(name: "Ship with the mouse, focused", mouse: "key10", keys: true, away: true),
+  // Somebody writes in the app meanwhile, and keeps the keyboard.
+  Step(name: "Ship while you write", menu: {
+    guard let pad = delegate.pad, let panel = pad.panel, let page = pad.page else { return }
+    let real = pad.typedByHand
+    var more: UInt32 = 1
+    pad.typedByHand = { more += 1; return more }
+    press("key10", panel, page)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { pad.typedByHand = real }
+  }, away: true, seconds: 1.5),
+  focused,
   Step(name: "not on top", menu: { delegate.toggleOnTop() }, onTop: false, keys: true), Step(name: "on top", menu: { delegate.toggleOnTop() }, keys: true),
   Step(name: "Escape again", js: key("Escape"), away: true),
 ] + beside + beside + beside + [help, fold, helpOff, Step(name: "? on, folded", js: click("ask"), width: 680), unfold, helpOff, focused,
@@ -84,7 +94,7 @@ func step(_ i: Int, _ usual: Double) {
         page.evaluateJavaScript(steps[i].js) { _, e in if let e { tell("steady error \(steps[i].name): \(e)") } }
       }
     }
-    while Date().timeIntervalSince(start) < 1 {
+    while Date().timeIntervalSince(start) < steps[i].seconds {
       let now = look(id)
       looks += 1
       most = max(most, now.missing - usual)
