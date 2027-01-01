@@ -41,6 +41,7 @@ test('keys drive the chosen rc session', { skip: process.platform === 'win32' },
   assert.equal(out.justLeft, false);
   assert.deepEqual(out.afterLeavingB, { b: 0, app: 0 });
   assert.equal(out.unknownChat, 'b');
+  assert.deepEqual(out.unreached, { no: true, typed: [], b: 1 });
   assert.deepEqual(out.inApp, {
     sent: ['claude://code/session_01B'], onTheWay: 'b', there: 'b', back: 'b', left: 'app', byHand: 'b', gone: 'app', second: 'b', chatLast: 'app', instead: 'b', closed: [],
   });

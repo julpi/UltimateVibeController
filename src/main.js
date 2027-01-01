@@ -800,7 +800,9 @@ function jump(s, i) {
     const url = activeHost() === 'local' && runningApps && runningApps.has('claude') ? activeProvider().jumpUrl(s) : null;
     const reached = link.connected(s.cliSessionId);
     log(reached ? `keys drive ${s.key}` : `${s.key} is not connected to the deck`);
-    if (!reached && !url) return showAlert(i);
+    // Without a line to it the keys would act on what the app shows, so the app has to say what that is:
+    // if it did not go there, they would reach the chat that was open before.
+    if (!reached && (!url || openChat() === undefined)) return showAlert(i);
     if (reached) aim.set(s.cliSessionId); else aim.clear();
     if (url) { arrival.go(s.remoteId); openUrl(url); } else arrival.drop();
     checkActiveTarget();

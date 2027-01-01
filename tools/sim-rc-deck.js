@@ -127,11 +127,12 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   // b runs under a claude.ai session id, so the app can show it. The app has not said yet what it
   // shows: b, just chosen, keeps the keys when the app comes to the front for it.
   const live = path.join(CLAUDE_HOME, 'sessions');
-  const showsInApp = on => {
+  const showsInApp = (on, id = 'b') => {
+    const file = path.join(live, `${id === 'b' ? 1 : 2}.json`);
     fs.mkdirSync(live, { recursive: true });
-    if (on) fs.writeFileSync(path.join(live, '1.json'), JSON.stringify({
-      pid: process.pid, sessionId: 'b', bridgeSessionId: 'session_01B', entrypoint: 'sdk-cli', name: 'Task b', cwd: '/w/b', startedAt: 1, status: 'idle',
-    })); else fs.rmSync(path.join(live, '1.json'));
+    if (on) fs.writeFileSync(file, JSON.stringify({
+      pid: process.pid, sessionId: id, bridgeSessionId: `session_01${id.toUpperCase()}`, entrypoint: 'sdk-cli', name: `Task ${id}`, cwd: `/w/${id}`, startedAt: 1, status: 'idle',
+    })); else fs.rmSync(file);
   };
   const front = async name => { watcher.write(`fg ${JSON.stringify({ proc: name, path: `/Applications/${name}.app` })}\n`); await sleep(100); };
   showsInApp(true);
@@ -143,6 +144,22 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   const sentTo = got.b.length;
   await key(10);
   out.unknownChat = got.b.length > sentTo ? 'b' : 'app';
+  // a is not connected, so its key could only ask the app to show it. The app does not say what it
+  // shows, so there would be no telling whether the keys act on a or on the chat that was there.
+  showsInApp(true, 'a');
+  write('a', 'idle');
+  await sleep(1800);
+  typed.length = 0;
+  const bBefore = got.b.length;
+  pad.emit('down', 'key', slotKey('a') - 1); await sleep(30); pad.emit('up', 'key', slotKey('a') - 1);
+  await sleep(100);
+  out.unreached = { no: faces[slotKey('a') - 1].includes('opacity="0.28"') };
+  await sleep(400);
+  await key(8);
+  await key(10);
+  out.unreached.typed = typed.map(c => c.url || c.op);
+  out.unreached.b = got.b.length - bBefore; // Ship: b still has the keys
+  showsInApp(false, 'a');
   showsInApp(false);
   await sleep(1800);
   // Aimed at b with Claude Desktop in front: a chat opened there takes the keys back; the log line of
