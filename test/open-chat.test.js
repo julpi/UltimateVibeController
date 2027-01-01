@@ -78,6 +78,8 @@ test('a log with a gap is not sure until it names a chat again', () => {
   const gaps = {
     'replaced, the old one gone': l => swap(l, OTHER),
     'cut short in place': l => fs.writeFileSync(l.file, 'x\n'),
+    'rewritten in place, to the same size': l => fs.writeFileSync(l.file, `${'x'.repeat(fs.statSync(l.file).size - 1)}\n`),
+    'rewritten in place, longer': l => fs.writeFileSync(l.file, OTHER.repeat(40)),
     'full, and the old one not to be read': l => {
       fs.renameSync(l.file, path.join(l.dir, 'main1.log'));
       fs.writeFileSync(l.file, OTHER);
@@ -105,6 +107,15 @@ test('a log with a gap is not sure until it names a chat again', () => {
   fs.renameSync(l.file, path.join(l.dir, 'main1.log'));
   fs.writeFileSync(l.file, OTHER);
   assert.equal(l.read(), 'local_a');
+  assert.equal(l.sure(), true);
+});
+
+test('a log rewritten in place, and longer than before by the next look, is read from its start', () => {
+  const OTHER = '2026-12-31 20:00:00 [info] Something else\n';
+  const l = log(FOCUS('local_a') + OTHER);
+  assert.equal(l.read(), 'local_a');
+  fs.writeFileSync(l.file, FOCUS('local_b') + OTHER.repeat(40));
+  assert.equal(l.read(), 'local_b');
   assert.equal(l.sure(), true);
 });
 

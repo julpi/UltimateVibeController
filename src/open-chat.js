@@ -13,12 +13,14 @@ const path = require('node:path');
 const LINE = /LocalSessions\.setFocusedSession: sessionId=(\S+)/;
 const STARTED = /\[startup-perf\] main window created/;
 const SENT = /LocalSessions\.sendMessage: sessionId=(local_[\w-]+)/;
+const MARK = 256; // enough to hold a line with its time, which no other log has
+const START = { pos: 0, mark: Buffer.alloc(0) };
 
 function createOpenChat(dirs) {
   let chat;          // the answer so far
   let ok = false;    // whether the log could be read, the last time
   let gap = false;   // whether lines may be missing since the last one that named a chat
-  let at = null;     // where reading stopped: { file, ino, pos }
+  let at = null;     // where reading stopped: { file, ino, pos, mark }; mark: the bytes just before pos
 
   function take(text) {
     for (const l of text.split('\n')) {
@@ -32,17 +34,27 @@ function createOpenChat(dirs) {
       }
     }
   }
-  // Takes the whole lines from pos on; returns where the next read starts.
-  function readFrom(file, pos) {
+  // Takes the whole lines from where reading stopped; returns where the next read starts. Other bytes
+  // before that place: the file was written anew, whatever its size, so all of it is new.
+  function readFrom(file, from = START) {
     let fd;
     try {
       fd = fs.openSync(file, 'r');
-      const buf = Buffer.alloc(Math.max(0, fs.fstatSync(fd).size - pos));
-      const got = buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, pos));
-      const end = got.lastIndexOf(10) + 1;
-      take(got.toString('utf8', 0, end));
-      return pos + end;
-    } catch { ok = false; return pos; } finally { if (fd !== undefined) fs.closeSync(fd); }
+      const all = pos => {
+        const buf = Buffer.alloc(Math.max(0, fs.fstatSync(fd).size - pos));
+        return buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, pos));
+      };
+      let { pos, mark } = from;
+      let got = all(pos - mark.length);
+      if (!got.subarray(0, mark.length).equals(mark)) {
+        gap = true;
+        [pos, mark] = [0, START.mark];
+        got = all(0);
+      }
+      const end = Math.max(mark.length, got.lastIndexOf(10) + 1);
+      take(got.toString('utf8', mark.length, end));
+      return { pos: pos - mark.length + end, mark: Buffer.from(got.subarray(Math.max(0, end - MARK), end)) };
+    } catch { ok = false; return from; } finally { if (fd !== undefined) fs.closeSync(fd); }
   }
   const stat = file => { try { return fs.statSync(file); } catch { return null; } };
   const older = file => path.join(path.dirname(file), 'main1.log'); // main.log once it is full
@@ -59,17 +71,17 @@ function createOpenChat(dirs) {
     if (!st) return chat;
     if (!at || at.file !== file) {
       chat = undefined;
-      at = { file, ino: st.ino, pos: readFrom(file, 0) };
-      if (chat === undefined && stat(older(file))) { readFrom(older(file), 0); readFrom(file, 0); }
+      at = { file, ino: st.ino, ...readFrom(file) };
+      if (chat === undefined && stat(older(file))) { readFrom(older(file)); readFrom(file); }
     } else if (st.ino !== at.ino || st.size < at.pos) {
       const o = stat(older(file));
       // The log was full and a new one began: first the rest of the old one, if it is still there.
-      if (o && o.ino === at.ino) readFrom(older(file), at.pos);
+      if (o && o.ino === at.ino) readFrom(older(file), at);
       else gap = true;
       if (!ok) gap = true;
-      at = { file, ino: st.ino, pos: readFrom(file, 0) };
+      at = { file, ino: st.ino, ...readFrom(file) };
     } else { // also when nothing was added: it must still open
-      at.pos = readFrom(file, at.pos);
+      Object.assign(at, readFrom(file, at));
     }
     return chat;
   }
