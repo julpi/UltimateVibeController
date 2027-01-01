@@ -17,13 +17,14 @@ const SENT = /LocalSessions\.sendMessage: sessionId=(local_[\w-]+)/;
 function createOpenChat(dirs) {
   let chat;          // the answer so far
   let ok = false;    // whether the log could be read, the last time
+  let gap = false;   // whether lines may be missing since the last one that named a chat
   let at = null;     // where reading stopped: { file, ino, pos }
 
   function take(text) {
     for (const l of text.split('\n')) {
       const m = LINE.exec(l);
-      if (m) chat = m[1] === 'null' ? null : m[1];
-      else if (STARTED.test(l)) chat = null;
+      if (m) { chat = m[1] === 'null' ? null : m[1]; gap = false; }
+      else if (STARTED.test(l)) { chat = null; gap = false; }
       else if (chat !== undefined) {
         // You can only write in the chat on screen, so this line and the ones above disagree.
         const s = SENT.exec(l);
@@ -62,14 +63,17 @@ function createOpenChat(dirs) {
       if (chat === undefined && stat(older(file))) { readFrom(older(file), 0); readFrom(file, 0); }
     } else if (st.ino !== at.ino || st.size < at.pos) {
       const o = stat(older(file));
+      // The log was full and a new one began: first the rest of the old one, if it is still there.
       if (o && o.ino === at.ino) readFrom(older(file), at.pos);
+      else gap = true;
+      if (!ok) gap = true;
       at = { file, ino: st.ino, pos: readFrom(file, 0) };
     } else { // also when nothing was added: it must still open
       at.pos = readFrom(file, at.pos);
     }
     return chat;
   }
-  return { read, sure: () => ok };
+  return { read, sure: () => ok && !gap };
 }
 
 // A chat the pad asked the app to open. Until the app says it is there, the old one may still be on

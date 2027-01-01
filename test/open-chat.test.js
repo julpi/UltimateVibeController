@@ -72,6 +72,42 @@ test('a log that can no longer be opened is not sure either, though it looks the
   assert.equal(l.sure(), true);
 });
 
+test('a log with a gap is not sure until it names a chat again', () => {
+  const OTHER = `${T}something else\n`;
+  const swap = (l, text) => { fs.writeFileSync(`${l.file}.new`, text); fs.renameSync(`${l.file}.new`, l.file); };
+  const gaps = {
+    'replaced, the old one gone': l => swap(l, OTHER),
+    'cut short in place': l => fs.writeFileSync(l.file, 'x\n'),
+    'full, and the old one not to be read': l => {
+      fs.renameSync(l.file, path.join(l.dir, 'main1.log'));
+      fs.writeFileSync(l.file, OTHER);
+      const { openSync } = fs;
+      fs.openSync = (f, ...a) => { if (String(f).endsWith('main1.log')) throw new Error('EACCES'); return openSync(f, ...a); };
+      try { l.read(); } finally { fs.openSync = openSync; }
+    },
+  };
+  for (const [name, gap] of Object.entries(gaps)) {
+    const l = log(FOCUS('local_a'));
+    l.read();
+    gap(l);
+    l.read(); l.read();
+    assert.equal(l.sure(), false, name);
+    l.add(OTHER);
+    l.read();
+    assert.equal(l.sure(), false, name);
+    l.add(FOCUS('local_b'));
+    assert.equal(l.read(), 'local_b', name);
+    assert.equal(l.sure(), true, name);
+  }
+  // Full, and read to its end: nothing is missing.
+  const l = log(FOCUS('local_a'));
+  l.read();
+  fs.renameSync(l.file, path.join(l.dir, 'main1.log'));
+  fs.writeFileSync(l.file, OTHER);
+  assert.equal(l.read(), 'local_a');
+  assert.equal(l.sure(), true);
+});
+
 test('a line written in two parts counts once it is whole', () => {
   const l = log(FOCUS('local_a'));
   l.read();
