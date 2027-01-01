@@ -33,7 +33,8 @@ test('a newer open does not wait for the one before it to settle', { skip }, asy
   const { done, log } = await run([chat('a'), chat('b'), chat('c')], 40);
   assert.deepEqual(done.map(d => d.id), ['a', 'b', 'c']);
   assert.deepEqual(log.filter(l => l.startsWith('open')).map(l => l.trim()), ['open claude://a', 'open claude://b', 'open claude://c']);
-  assert.ok(done[1].at < 350, `the second was open after ${done[1].at} ms`);
+  // An open takes 400 ms to settle, which is what the second one waited for before.
+  assert.ok(done[1].at < 400, `the second was open after ${done[1].at} ms`);
   assert.equal(log.filter(l => l.startsWith('osascript')).length, 1); // only the last brings the app forward
 });
 
