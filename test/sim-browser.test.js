@@ -49,7 +49,7 @@ test('a click presses, a long one holds, a double one is a double press', { skip
   await sim.until(() => sim.session('login').state === 'working');
   await view.mouse.move(...await middle('key12'));
   await view.mouse.down();
-  await view.waitForTimeout(850);
+  await view.waitForTimeout(1200);
   await view.mouse.up();
   await sim.until(() => actions().at(-1) === 'long key12');
   await view.mouse.dblclick(...await middle('round1'));

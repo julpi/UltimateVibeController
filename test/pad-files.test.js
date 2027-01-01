@@ -74,6 +74,8 @@ test('a file with anything wrong is refused, in words, and writes nothing', t =>
     'a setting that is no time': [{ ...good, tapWindowMs: 'soon' }, /tapWindowMs/],
     'a dimming over 1': [{ ...good, dimUnavailable: 4 }, /dimUnavailable/],
     'more than a pad can use': [{ ...good, profiles: Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`P${i}`, key('key7', { single: 'ship', label: 'x'.repeat(1000) })])) }, /too big/],
+    'a Reject that approves when held': [{ ...good, layout: key('key7', { single: 'reject', long: 'approve' }) }, /key7\.long.*Reject/],
+    'the same in a profile, for one app': [{ ...good, profiles: { A: { version: 1, apps: { codex: { controls: { key7: { face: 'reject', double: 'approve' } } } } } } }, /key7\.double.*Reject/],
     'a bad name': [{ ...good, profiles: { ['x'.repeat(50)]: { version: 1 } } }, /profiles/],
     'a profile in use that is not there': [{ ...good, profile: 'B' }, /profile/],
     'a layout that is none': [{ ...good, layout: 3 }, /layout/],
@@ -88,4 +90,21 @@ test('a file with anything wrong is refused, in words, and writes nothing', t =>
 
 test('a layout with a mistake is not saved to a file nobody could load', t => {
   assert.throws(() => F.write({ layout: key('key7', { single: 'launch' }) }, undefined, folder(t)), e => e.code === 'FILE' && /key7/.test(e.message));
+});
+
+test('a key that approves comes out of a file looking like what its tap does', t => {
+  const dir = folder(t);
+  fs.writeFileSync(path.join(dir, 'no.svg'), svg('red'));
+  const controls = { key7: { face: 'ship', single: 'approve', label: 'Deny', image: 'no.svg' }, key8: { single: 'ship', long: 'approve', label: 'Deny' }, key10: { single: 'ship', label: 'Push', image: 'no.svg' } };
+  const { text } = F.write({ layout: { version: 1, controls }, profiles: { A: { version: 1, apps: { codex: { controls } } } } }, undefined, dir);
+  const { config, plain, added } = F.read(text, dir);
+  assert.equal(plain, true);
+  assert.equal(added.length, 1);
+  const r = resolve(config);
+  for (const c of [r.controls, resolve({ ...config, profile: 'A' , layout: config.profiles.A }).apps.codex.controls]) {
+    assert.deepEqual(c.key7, { face: 'approve', single: 'approve' });
+    assert.deepEqual(c.key8, { face: 'ship', single: 'ship', long: 'approve' });
+    assert.equal(c.key10.label, 'Push');
+  }
+  assert.equal(F.read(F.write({}, undefined, dir).text, dir).plain, false);
 });

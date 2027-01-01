@@ -71,6 +71,18 @@ function foldGestures(controls, gestures, skip, problems) {
   }
 }
 
+// What says Reject never approves, whatever the layout asks for: you would allow what you meant to refuse.
+function neverApprove(controls, setBy, problems) {
+  for (const [id, b] of Object.entries(controls)) {
+    if (!B.refuses(b)) continue;
+    for (const g of C.fieldsFor(id)) {
+      if (b[g] !== 'approve') continue;
+      problems.push(`${setBy.get(id)?.where || `layout.controls.${id}`}.${g}: a control that says Reject cannot approve; ignored`);
+      delete b[g];
+    }
+  }
+}
+
 // One control's entry from the layout section, checked. An entry that cannot be mapped turns the
 // whole control off: half a control would do something other than what was written.
 function control(id, entry, problems, where) {
@@ -237,6 +249,7 @@ function assemble(sections, gestures) {
   const { controls, own, setBy, maxPages } = into;
   placeAssistant(controls, setBy, problems);
   foldGestures(controls, gestures, own, problems);
+  neverApprove(controls, setBy, problems);
   dropDuplicates(controls, problems);
   placeStrips(controls, own, problems);
   const slotsPerPage = numberSlots(controls);

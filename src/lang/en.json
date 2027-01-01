@@ -50,6 +50,7 @@
   "file.saved": "Saved to {file}.",
   "file.without": "Saved to {file}, without pictures that cannot be read: {names}",
   "file.loaded": "{file} is loaded. Save to keep it.",
+  "file.plain": "{file} is loaded. Buttons that approve show their usual face. Save to keep it.",
   "file.notLoaded": "{file} was not loaded: {why}",
   "file.other": "it is not a configuration of a pad.",
   "file.big": "it is too big for a pad.",

@@ -15,6 +15,8 @@ const { Worker, isMainThread, parentPort, workerData } = require('node:worker_th
 const { createHash } = require('node:crypto');
 const Pads = require('./pad-configs');
 const P = require('./profiles');
+const C = require('./controls');
+const { ACTIONS, actionName } = require('./actions');
 const { resolve } = require('./layout');
 const { readPicture, mimeOf, MAX_BYTES } = require('./pictures');
 const L = require('./locale');
@@ -27,6 +29,7 @@ const MAX_FILE = 64 * 1024 * 1024;
 const MAX_CONFIG = 256 * 1024; // without the pictures: some hundred profiles
 const MAX_MS = 30000;
 const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/svg+xml': 'svg' };
+const PRESSES = [...C.GESTURES, ...C.TURNS];
 const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const between = (low, high) => v => typeof v === 'number' && v >= low && v <= high;
 // What each setting in Pads.SETTINGS may be: a time in ms, unless it is here.
@@ -37,13 +40,14 @@ const fail = message => { throw Object.assign(new Error(message), { code: 'FILE'
 const nameOf = (data, mime) => `pictures/${createHash('sha256').update(data).digest('hex').slice(0, 16)}.${EXT[mime]}`;
 
 // A configuration with change(path) for each picture on its keys; undefined takes the picture off.
-function withPictures(config, change) {
-  const controls = all => Object.fromEntries(Object.entries(all).map(([id, b]) => {
-    if (!isObject(b)) return [id, b];
-    const out = { ...b };
-    for (const f of ['image', 'icon']) if (typeof b[f] === 'string' && b[f]) { const to = change(b[f]); if (to === undefined) delete out[f]; else out[f] = to; }
-    return [id, out];
-  }));
+const withPictures = (config, change) => withControls(config, b => {
+  const out = { ...b };
+  for (const f of ['image', 'icon']) if (typeof b[f] === 'string' && b[f]) { const to = change(b[f]); if (to === undefined) delete out[f]; else out[f] = to; }
+  return out;
+});
+// The same with change(entry) for each control, in every profile and every app's part.
+function withControls(config, change) {
+  const controls = all => Object.fromEntries(Object.entries(all).map(([id, b]) => [id, isObject(b) ? change(b) : b]));
   const section = s => (!isObject(s) ? s : {
     ...s,
     ...(isObject(s.controls) ? { controls: controls(s.controls) } : {}),
@@ -54,6 +58,19 @@ function withPictures(config, change) {
     ...(config.layout ? { layout: section(config.layout) } : {}),
     ...(isObject(config.profiles) ? { profiles: Object.fromEntries(Object.entries(config.profiles).map(([n, s]) => [n, section(s)])) } : {}),
   };
+}
+
+// A file can come from someone else, so what approves must look like what its tap does: without a face,
+// a name or a picture of its own. `plain`: whether any had one.
+function unmasked(config) {
+  let plain = false;
+  const out = withControls(config, b => {
+    if (!PRESSES.some(g => actionName(b[g]) === 'approve')) return b;
+    const { face, label, icon, image, ...rest } = b;
+    plain ||= [label, icon, image].some(v => v !== undefined && v !== null) || (!!face && face !== (ACTIONS[actionName(b.single)]?.face || 'blank'));
+    return rest;
+  });
+  return { config: out, plain };
 }
 
 // Fails on the first mistake in a configuration, saying where it is.
@@ -99,15 +116,16 @@ function write(cfg, id, dir) {
 }
 
 // The configuration in such a file, once all of it is right. Its pictures go into dir; `added`: those
-// that were not there. Throws with the code FILE and a sentence for the user.
+// that were not there; `plain`: see unmasked(). Throws with the code FILE and a sentence for the user.
 function read(text, dir) {
   let all;
   try { all = JSON.parse(text); } catch { fail(t('file.other')); }
   if (!isObject(all) || all.format !== FORMAT || !Number.isInteger(all.version)) fail(t('file.other'));
   if (all.version > VERSION) fail(t('file.newer'));
-  const { format, version, pictures = {}, ...config } = all;
+  const { format, version, pictures = {}, ...theirs } = all;
   if (!isObject(pictures)) fail(t('error.notObject', { where: 'pictures' }));
-  check(config);
+  check(theirs);
+  const { config, plain } = unmasked(theirs);
   const used = new Map();
   withPictures(config, name => {
     if (used.has(name)) return name;
@@ -120,7 +138,7 @@ function read(text, dir) {
   const added = [...used].filter(([name]) => !fs.existsSync(path.join(dir, name)));
   if (added.length) fs.mkdirSync(path.join(dir, 'pictures'), { recursive: true });
   for (const [name, data] of added) fs.writeFileSync(path.join(dir, name), data);
-  return { config, added: added.map(([name]) => name) };
+  return { config, plain, added: added.map(([name]) => name) };
 }
 
 // The same with the file itself.

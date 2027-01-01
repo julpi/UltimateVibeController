@@ -299,3 +299,23 @@ test('a picture mistake costs the picture, not the key', () => {
   assert.deepEqual(r.controls.round1, { face: 'ship', single: 'ship' });
   assert.equal(r.problems.length, 5, r.problems.join(' | '));
 });
+
+test('a control that says Reject never approves, whichever press, app or older setting asks for it', () => {
+  const r = resolve({
+    gestures: { reject: { triple: 'approve' } },
+    layout: {
+      version: 1,
+      controls: { key7: { single: 'reject', long: 'approve', double: 'ship' }, key8: { face: 'reject', single: 'approve' }, round1: { single: 'reject', double: 'approve' }, knob: { single: 'reject', left: 'approve', long: 'stop' } },
+      apps: { codex: { controls: { key10: { single: 'reject', triple: 'approve' } } } },
+    },
+  });
+  assert.deepEqual(r.controls.key7, { face: 'reject', single: 'reject', double: 'ship' });
+  assert.deepEqual(r.controls.key8, { face: 'reject' });
+  assert.deepEqual(r.controls.round1, { face: 'reject', single: 'reject' });
+  assert.deepEqual(r.controls.knob, { single: 'reject', long: 'stop' });
+  assert.equal(r.controls.key9.triple, undefined);
+  assert.equal(r.apps.codex.controls.key10.triple, undefined);
+  for (const where of ['key7.long', 'key8.single', 'round1.double', 'knob.left', 'key9.triple', 'key10.triple']) assert.ok(r.problems.some(p => p.includes(where) && /Reject/.test(p)), where);
+  // The other way round is no danger.
+  assert.equal(resolve({ layout: { version: 1, controls: { key7: { single: 'approve', long: 'reject' } } } }).controls.key7.long, 'reject');
+});

@@ -50,6 +50,7 @@ test('every action a menu offers is one the deck runs there', () => {
       assert.ok(o.values.length, `${kind} ${face} ${o.field}`);
       for (const action of o.values) {
         const entry = { ...(face ? B.fresh(face, 1) : {}), [o.field]: action };
+        if (o.field === 'single') delete entry.face; // it follows the tap
         const r = read(at[kind], entry);
         assert.deepEqual(r.problems, [], `${kind} ${face} ${o.field} ${action}`);
         if (action !== 'assistant.open') assert.equal(r.own[o.field], action);

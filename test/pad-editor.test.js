@@ -299,3 +299,13 @@ test('a big file holds up nothing else', async t => {
   }
   assert.ok(fs.statSync(out).size > 20e6);
 });
+
+test('a file that gave a key that approves another look: it is loaded without, and the window says so', async t => {
+  const { say, wait, dir } = setup(t, { layout: { version: 1, controls: { key8: { single: 'approve', label: 'Yes' } } } });
+  const out = path.join(dir, 'mine.json');
+  say({ do: 'start' });
+  await wait({ do: 'saveFile', path: out });
+  const s = await wait({ do: 'loadFile', path: out });
+  assert.match(s.said, /^mine\.json is loaded.*approve/);
+  assert.equal(say({ do: 'select', id: 'key8' }).selected.options.find(o => o.field === 'label').value, null);
+});

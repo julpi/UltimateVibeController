@@ -55,11 +55,16 @@ const decorations = face => (BUTTONS[face].live ? ['image'] : ['label', 'icon', 
 // A button as it comes out of the palette. `slot`: the number of a session's key.
 const fresh = (face, slot) => ({ face, ...(BUTTONS[face].slot ? { slot } : {}), ...BUTTONS[face].presses });
 
+// Whether a control says Reject, by its face or, without a screen, by its tap. Then no press of it approves
+// (layout.js).
+const refuses = b => b.face === 'reject' || b.single === 'reject';
+
 // The actions worth offering for one gesture. "Nothing" is no action: the gesture is left out.
 function actionsFor(kind, gesture, face) {
   return Object.keys(ACTIONS).filter(name => {
     const { only, needs = [] } = ACTIONS[name];
     if (name === 'none') return false;
+    if (name === 'approve' && face === 'reject' && gesture !== 'single') return false;
     if (needs.includes('slot') && !(face && BUTTONS[face].slot)) return false;
     return !only || (only.on.includes(kind) && only.gestures.includes(gesture));
   });
@@ -76,4 +81,4 @@ function optionsOf(kind, face, spans = [1, 2, 3]) {
   return [...presses, ...decorations(face).map(field => ({ field, type: field === 'label' ? 'text' : 'file' }))];
 }
 
-module.exports = { BUTTONS, WIDGETS, nameOf, EXTRAS, facesOn, goesOn, decorations, fresh, actionsFor, optionsOf };
+module.exports = { BUTTONS, WIDGETS, nameOf, EXTRAS, refuses, facesOn, goesOn, decorations, fresh, actionsFor, optionsOf };

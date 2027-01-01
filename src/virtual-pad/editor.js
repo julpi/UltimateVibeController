@@ -156,10 +156,10 @@ function createEditor({ file, send, faces, saved, pad = () => undefined, pads = 
       log('edit: configuration saved to a file');
       return missing.length ? t('file.without', { file: name, names: missing.join(', ') }) : { fine: t('file.saved', { file: name }) };
     }, why => t('edit.notSaved', { why })],
-    loadFile: (file, name) => ['load', [file, dir], ({ config, added }) => {
+    loadFile: (file, name) => ['load', [file, dir], ({ config, added, plain }) => {
       s.added.push(...added);
       whole(cfg => Pads.give(cfg, s.pad, config));
-      return { fine: t('file.loaded', { file: name }) };
+      return { fine: t(plain ? 'file.plain' : 'file.loaded', { file: name }) };
     }, why => t('file.notLoaded', { file: name, why })],
   };
   // One at a time: what is asked until it is done waits in `later`, so the order stays yours.

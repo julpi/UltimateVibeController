@@ -142,6 +142,19 @@ test('a key that does something else keeps nothing that says what it did', () =>
   }
 });
 
+test('Approve is not offered on the other presses of a control that says Reject', () => {
+  const offered = (d, id) => E.options(d, id).filter(o => o.type === 'action' && o.values.includes('approve')).map(o => o.field);
+  assert.deepEqual(offered(start(), 'key9'), ['single']);
+  assert.equal(E.set(start(), 'key9', 'long', 'approve').why, 'notHere');
+  for (const id of ['key10', 'knob', 'round1']) {
+    let d = ok(E.set(start(), id, 'long', 'approve'));
+    d = ok(E.set(d, id, 'single', 'reject'));
+    assert.equal(d.controls[id].long, undefined, id);
+    assert.deepEqual(offered(d, id), ['single'], id);
+    saved(d);
+  }
+});
+
 test('what cannot be set is refused', () => {
   const no = (...a) => assert.equal(E.set(start(), ...a).why, 'notHere', a.join(' '));
   no('key7', 'single', 'launch');
