@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const L = require('../src/locale');
-const { createAskText } = require('../src/ask-text');
+const { createAskText, createReturn } = require('../src/ask-text');
 
 const ASK = { title: 'Set up the API', question: 'Which "checks"?', ticked: ['Lint', 'Types'], text: 'before' };
 function rig() {
@@ -62,4 +62,39 @@ test('the window speaks the language of the deck', async () => {
     await new Promise(f => setImmediate(f));
     assert.deepEqual(JSON.parse(r.spawned[0].p.said), { title: 'Claude chiede', message: 'Quale?\n\nGià scelte sul pad: Lint', text: '', button: 'Usa questa risposta', cancel: 'Annulla' });
   } finally { L.apply({}); }
+});
+
+// macOS brings the app from before back when the window closes. That is not you going to it; anything else is.
+test('only the return to the Claude app that the closing window causes is not you going there', () => {
+  const CLAUDE = { proc: 'Claude' }; const WINDOW = { proc: 'osascript' }; const OTHER = { proc: 'Safari' };
+  const start = (...before) => {
+    const r = { t: 0 };
+    r.back = createReturn({ isApp: i => i.proc === 'Claude', now: () => r.t });
+    before.forEach(i => r.back.front(i));
+    r.back.opened();
+    return r;
+  };
+  let r = start(CLAUDE);
+  assert.equal(r.back.front(WINDOW), false);
+  r.back.closed();
+  assert.equal(r.back.front(CLAUDE), false, 'the system did it');
+  assert.equal(r.back.front(OTHER), false);
+  assert.equal(r.back.front(CLAUDE), true, 'only once');
+
+  r = start(CLAUDE); r.back.front(WINDOW);
+  assert.equal(r.back.front(CLAUDE), true, 'you, past the open window');
+  r.back.closed();
+  assert.equal(r.back.front(CLAUDE), true);
+
+  r = start(OTHER); r.back.front(WINDOW); r.back.closed();
+  assert.equal(r.back.front(CLAUDE), true, 'it was not in front before');
+
+  r = start(CLAUDE); r.back.front(WINDOW); r.back.front(OTHER); r.back.closed();
+  assert.equal(r.back.front(CLAUDE), true, 'you had left the window already');
+
+  r = start(CLAUDE); r.back.front(WINDOW); r.back.closed(); r.t = 2000;
+  assert.equal(r.back.front(CLAUDE), true, 'long after');
+
+  r = start(CLAUDE); r.back.front(WINDOW); r.back.closed(); r.back.opened(); r.back.front(WINDOW); r.back.closed();
+  assert.equal(r.back.front(CLAUDE), false, 'a second window right after the first');
 });

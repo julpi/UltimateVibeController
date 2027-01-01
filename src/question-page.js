@@ -32,8 +32,14 @@ for (const a of OFF) REMAP[a] = 'none';
 const LEAVES = ['next', 'project.next', 'project.all', 'app.cycle'];
 
 const clean = s => String(s || '').replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\u{1F1E6}-\u{1F1FF}\u200d\ufe0f\u20e3]/gu, '').replace(/\s+/g, ' ').trim();
-const STAR = /\s*\(recommended\)\s*$/i;
-const nameOf = o => clean(o.label.replace(STAR, '')) || clean(o.label);
+// A choice as the keys say it. Worked out once: a label can be very long, and the keys are drawn often.
+const STAR = / ?\(recommended\)$/i; // on a cleaned label only, where one space at most comes before it
+const once = fn => { const known = new WeakMap(); return o => { if (!known.has(o)) known.set(o, fn(o)); return known.get(o); }; };
+const textsOf = once(o => {
+  const label = clean(o.label);
+  return { star: STAR.test(label), name: label.replace(STAR, '') || label, description: clean(o.description) };
+});
+const nameOf = o => textsOf(o).name;
 const letter = n => String.fromCharCode(65 + n);
 
 // A text in pieces the question's key can show, one after the other.
@@ -53,6 +59,12 @@ function pieces(text) {
   if (!lines.at(-1) && lines.length > 1) lines.pop();
   return Array.from({ length: Math.ceil(lines.length / LINES) }, (_, i) => lines.slice(i * LINES, (i + 1) * LINES));
 }
+
+// A question and its choices in full, in pieces, for the knob.
+const readingOf = once(q => {
+  const cut = (text, option) => pieces(text).map((lines, i, all) => ({ lines, option, more: i < all.length - 1 }));
+  return [...cut(q.question, null), ...q.options.flatMap((o, n) => cut([nameOf(o), textsOf(o).description].filter(Boolean).join(': '), n))];
+});
 
 // The keys the page takes: the session keys, the first of them for the question. Too few to choose
 // on: every key but those the page needs beside it.
@@ -264,10 +276,7 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
 
   // ---------- what the controls show ----------
   // What the knob goes through: the question piece by piece, then each choice in full.
-  function reading() {
-    const cut = (text, option) => pieces(text).map((lines, i, all) => ({ lines, option, more: i < all.length - 1 }));
-    return [...cut(question().question, null), ...question().options.flatMap((o, n) => cut([nameOf(o), clean(o.description)].filter(Boolean).join(': '), n))];
-  }
+  const reading = () => readingOf(question());
   const readAt = () => reading()[Math.min(st.read, reading().length - 1)];
   const sending = () => {
     const n = count(st.given[st.q]);
@@ -288,8 +297,8 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
       case 'question.option': {
         const o = question().options[b.option];
         return {
-          letter: letter(b.option), many: many(), on: st.given[st.q].picks.has(b.option), star: STAR.test(o.label),
-          label: nameOf(o), description: clean(o.description), reading: at.option === b.option,
+          letter: letter(b.option), many: many(), on: st.given[st.q].picks.has(b.option), star: textsOf(o).star,
+          label: nameOf(o), description: textsOf(o).description, reading: at.option === b.option,
         };
       }
       case 'question.other': return { many: many(), text: clean(st.given[st.q].text), waiting: !!window };

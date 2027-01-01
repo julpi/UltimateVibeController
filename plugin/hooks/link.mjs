@@ -73,6 +73,8 @@ export function questionsOf(ev) {
       options: q.options.map(o => ({ label: String(o.label), description: String(o.description || '') })),
     });
   }
+  // An answer goes back under its question's words, so two with the same words would share one.
+  if (new Set(out.map(q => q.question)).size < out.length) return null;
   // The deck drops a line longer than 65536 (src/link.js).
   return JSON.stringify(out).length > 60000 ? null : out;
 }

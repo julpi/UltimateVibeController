@@ -33,4 +33,37 @@ function createAskText({ spawn, log }) {
   };
 }
 
-module.exports = { createAskText };
+const RETURN_MS = 1500; // how long after the window closes the system brings the app from before back
+
+// Tells you going to the Claude app from the system bringing it back when the window closes.
+// isApp(info): whether that is the Claude app. Told of every app that comes to the front.
+function createReturn({ isApp, now = Date.now }) {
+  let last = null;    // the app in front
+  let before = false; // whether the Claude app was in front when the window came up
+  let own = null;     // the window's process: the first to come to the front once it is opened
+  let open = false;
+  let until = 0;
+  return {
+    opened() {
+      // Another window can follow before the app from before is back.
+      if (!last || own === null || last.proc !== own) before = !!last && isApp(last);
+      own = null;
+      open = true;
+    },
+    closed() {
+      open = false;
+      until = before && own !== null && last.proc === own ? now() + RETURN_MS : 0;
+    },
+    // Whether you went to the Claude app.
+    front(info) {
+      const app = isApp(info);
+      if (open && own === null && !app) own = info.proc;
+      const system = app && now() < until;
+      until = 0;
+      last = info;
+      return app && !system;
+    },
+  };
+}
+
+module.exports = { createAskText, createReturn };

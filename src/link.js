@@ -100,12 +100,20 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now, chats = () 
       log(`link: session ${sock.session} disconnected`);
       onChange();
     }
-    const i = asks.indexOf(sock.ask);
-    if (i !== -1) {
-      asks.splice(i, 1);
-      settle(sock.ask.session);
-      onChange();
-    }
+    if (drop(sock.ask)) onChange();
+  }
+
+  // Takes a request off the keys, however it ended. The one behind it shows from now on, so it needs
+  // its own moment there: a press already on its way was meant for this one.
+  function drop(a) {
+    const i = asks.indexOf(a);
+    if (i === -1) return false;
+    const shown = asksOf(a.session)[0] === a;
+    asks.splice(i, 1);
+    const next = asksOf(a.session)[0];
+    if (shown && next) next.shownAt = now();
+    settle(a.session);
+    return true;
   }
 
   function start() {
@@ -171,11 +179,8 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now, chats = () 
     if (!a) return 'nothing to answer';
     if (a.questions && behavior === 'allow' && !answers) return 'a question needs an answer';
     if (now() - Math.max(a.at, a.shownAt || 0, shownSince) < SETTLE_MS) return 'the request only just appeared';
-    asks.splice(asks.indexOf(a), 1);
     say(a.sock, { behavior, ...(answers && { answers }) });
-    const next = asksOf(session)[0];
-    if (next) next.shownAt = now();
-    settle(session);
+    drop(a);
     onChange();
     return null;
   }

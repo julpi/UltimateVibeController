@@ -40,11 +40,11 @@ const { createPictures } = require('./pictures');
 const { writeEditorFiles } = require('./editor-files');
 const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
-const { createLink } = require('./link');
+const { createLink, SETTLE_MS } = require('./link');
 const { readyHelper } = require('./menubar-build');
 const { createAim } = require('./aim');
 const { createQuestionPage } = require('./question-page');
-const { createAskText } = require('./ask-text');
+const { createAskText, createReturn } = require('./ask-text');
 const { targetOf } = require('./target');
 const { createArrival } = require('./open-chat');
 const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
@@ -469,15 +469,13 @@ function updateQuestion() {
 // The window for "Other". It comes to the front, and closing it brings the app from before back: that
 // is not you going to that app (see watchFrontmost).
 const askText = createAskText({ spawn: (...a) => spawn(...a), log });
-let askWindows = 0;
-let askWindowAt = 0;
+const appReturn = createReturn({ isApp: info => matchProvider(info) === 'claude' });
 function typeAnswer(opts, done) {
-  const over = () => { askWindows--; askWindowAt = Date.now(); };
-  askWindows++;
+  const over = () => appReturn.closed();
+  appReturn.opened();
   const shut = askText(opts, text => { over(); done(text); });
   return () => { over(); shut(); };
 }
-const askWindowJustOpen = () => askWindows > 0 || Date.now() - askWindowAt < 1500;
 function updateAssistant() {
   // The assistant's key is its own to the page whatever page of sessions is on screen, so Back is there.
   const assistant = assistantHere();
@@ -1205,6 +1203,9 @@ function perform(name, k) {
   const was = targetKey();
   followChat();
   if (targetKey() !== was) { log(`${name}: not sent, the keys just moved to another chat`); return showAlert(k.index); }
+  // The same for a request that was answered elsewhere a moment ago: Answer and Skip have just turned
+  // back into Approve and Reject, which would answer whatever card the app has open.
+  if (['approve', 'reject'].includes(name) && Date.now() - questionSince < SETTLE_MS) { log(`${name}: not sent, the key only just turned to it`); return showAlert(k.index); }
   if (questionPage.perform(D, name, k)) return;
   if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
   if (projectPage.perform(D, name, k) || A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
@@ -1474,7 +1475,7 @@ function watchFrontmost() {
       try { fgInfo = JSON.parse(line.slice(3)); } catch { continue; }
       log(`front app: ${fgInfo.proc}`);
       // Going to the Claude app hands the keys back to the session open there.
-      if (matchProvider(fgInfo) === 'claude' && !askWindowJustOpen()) aim.clear();
+      if (appReturn.front(fgInfo)) aim.clear();
       checkActiveTarget();
     }
   });

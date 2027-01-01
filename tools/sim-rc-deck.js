@@ -81,6 +81,9 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   require('../src/main');
   await sleep(300);
   watcher.write(`apps ${JSON.stringify({ names: [], bundles: [] })}\n`); // Claude Desktop is closed
+  const front = (proc, bundle = '') => watcher.write(`fg ${JSON.stringify({ proc, title: '', bundle })}\n`);
+  const claudeFront = () => front('Claude', 'com.anthropic.claudefordesktop');
+  claudeFront();
   const a = session('a');
   session('b');
   await sleep(1800);
@@ -138,10 +141,11 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await key(2);
   pad.emit('knob', 1);
   await key(4);
+  front('osascript'); // the window comes up, over the app that was in front
   windows[0].stdout.end(JSON.stringify({ text: 'A smoke test' }));
   await sleep(50);
   windows[0].emit('close', 0);
-  watcher.write(`fg ${JSON.stringify({ proc: 'Claude', title: '', bundle: 'com.anthropic.claudefordesktop' })}\n`); // it was in front before the window
+  claudeFront(); // the system brings it back
   await sleep(100);
   out.question.send = has(8, '>SEND 2<') && has(8, '#16a34a');
   await key(8);
@@ -274,8 +278,21 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   out.app.hungUp = hungUp;
   out.app.off = !has(8, '>Answer<') && !has(9, '>SKIP<') && !!chatKey('d') && !chatKey('d').includes('>question<');
   set(true);
-  again();
+  const asked = again();
   await sleep(1800);
   out.app.onAgain = has(8, '>Answer<') && chatKey('d').includes('>question<');
+  // Answered in the app just before the press: what was Answer is Approve now, and must not type that.
+  chatState('d', 'input');
+  await sleep(1200);
+  asked.destroy();
+  await sleep(100);
+  const lately = typed.length;
+  out.app.turned = has(8, '>APPROVE<');
+  press8();
+  await sleep(600);
+  out.app.late = typed.length - lately;
+  press8();
+  await sleep(600);
+  out.app.later = typed.length > lately;
   process.stdout.write(`RESULT ${JSON.stringify(out)}\n`, () => process.exit(0));
 })();
