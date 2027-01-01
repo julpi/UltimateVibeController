@@ -89,3 +89,9 @@ test('it leaves nothing behind, and never uses the folder of a real deck', async
   await other.stop();
   assert.equal(fs.existsSync(other.home), false);
 });
+
+test('a deck that is stuck: every request to it ends, and it can still be stopped', { skip: process.platform === 'win32' }, async () => {
+  const stuck = await startSim({ sessions: SESSIONS, patienceMs: 4000 });
+  process.kill(stuck.pid, 'SIGSTOP');
+  try { await Promise.all(['down', 'faults'].map(what => assert.rejects(stuck[what]('key8'), /does not answer any more/))); } finally { await stuck.stop(); }
+});

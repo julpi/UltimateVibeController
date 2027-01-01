@@ -71,7 +71,13 @@ function hands(sim, slow, answerMs = ANSWER_MS, times = []) {
 }
 
 // What the deck did wrong so far, on the cable and in its log.
-const faultsOf = async sim => [...await sim.faults(), ...sim.log.filter(l => WRONG.test(l))];
+async function faultsOf(sim, ms = 5000) {
+  let late;
+  const stuck = new Promise(r => { late = setTimeout(r, ms, ['the deck does not answer any more']); });
+  const onCable = await Promise.race([sim.faults().catch(e => [e.message]), stuck]);
+  clearTimeout(late);
+  return [...onCable, ...sim.log.filter(l => WRONG.test(l))];
+}
 
 // The simulator of the change under test. An older one would quietly use its made-up pad.
 function simOf(tree, pad) {
@@ -87,6 +93,7 @@ async function one(check, kind, { tree, sessions, model, realModel, answerMs, pa
   const times = [];
   const at = Date.now();
   let claude = null;
+  const slowest = () => (times.length ? { slowest: Math.max(...times) } : {});
   const usd = () => (kind === 'real' && claude ? { usd: claude.spent() } : {});
   const sim = await startSim({ pad, ...(mock || check.beside ? { sessions, open: check.open || 'login' } : {}) });
   try {
@@ -96,11 +103,11 @@ async function one(check, kind, { tree, sessions, model, realModel, answerMs, pa
     await check.run({ sim, claude, ready, ...hand });
     const faults = [...await faultsOf(sim), ...slow];
     if (faults.length) throw new Error(faults.slice(0, 5).join('\n'));
-    return { name: check.name, kind, passed: true, ms: Date.now() - at, ...(times.length ? { slowest: Math.max(...times) } : {}), ...usd() };
+    return { name: check.name, kind, passed: true, ms: Date.now() - at, ...slowest(), ...usd() };
   } catch (e) {
     if (claude) claude.check();
     if (e instanceof Unavailable || /Unavailable|did not answer/.test(e.message)) throw e;
-    return { name: check.name, kind, passed: false, ms: Date.now() - at, ...usd(), why: e.message };
+    return { name: check.name, kind, passed: false, ms: Date.now() - at, ...slowest(), ...usd(), why: e.message };
   } finally {
     if (claude) await claude.stop();
     await sim.stop();

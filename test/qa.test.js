@@ -9,8 +9,8 @@ const { execFileSync } = require('node:child_process');
 const { qa, choose } = require('../tools/qa');
 const { judge, desk, errand, flashes } = require('../tools/qa/tester');
 const { answer } = require('../tools/qa/model');
-const { CHECKS } = require('../tools/qa/checks');
-const { KINDS, hands } = require('../tools/qa/run');
+const { CHECKS, SESSIONS } = require('../tools/qa/checks');
+const { KINDS, hands, faultsOf, runChecks } = require('../tools/qa/run');
 
 let dir;
 let repo;
@@ -310,6 +310,18 @@ test('what the deck does wrong while the tester uses it counts, also before a re
   const report = { summary: '', tried: [{ what: 'a', saw: 'b', ok: true }], findings: [], not_verified: [] };
   const bad = judge(report, 20, 5, ['the real pad was lost: gone']);
   assert.deepEqual([bad.passed, bad.why, bad.faults.length], [false, '1 fault of the deck', 1]);
+});
+
+test('a deck that is stuck is a fault, and holds nothing up', async () => {
+  assert.deepEqual(await faultsOf({ log: [], faults: () => new Promise(() => {}) }, 50), ['the deck does not answer any more']);
+  assert.deepEqual(await faultsOf({ log: ['uncaught: x'], faults: async () => { throw new Error('the deck ended (1)'); } }), ['the deck ended (1)', 'uncaught: x']);
+});
+
+test('a check says its slowest reaction, above all when it was too slow', async () => {
+  const run = answerMs => runChecks({ tree: path.join(__dirname, '..'), kinds: ['mock'], sessions: SESSIONS, answerMs, checks: [{ name: 'x', kinds: ['mock'], open: 'login', async run({ press }) { await press('Tidy the docs'); await press('Add the export'); } }] });
+  const [[good], [bad]] = await Promise.all([run(5000), run(0)]);
+  assert.ok(good.passed && good.slowest > 30, JSON.stringify(good));
+  assert.ok(!bad.passed && bad.slowest > 30, JSON.stringify(bad));
 });
 
 // A deck that answers when it is told to: what `hands` measures of it.

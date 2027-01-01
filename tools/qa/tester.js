@@ -175,7 +175,7 @@ function desk({ tree, folder, realModel, pad, most = Infinity, start = startClau
   };
   // Of the decks before this one: ./pad restart starts another.
   const past = [];
-  const faults = async () => [...past, ...(sim ? await faultsOf(sim).catch(e => [e.message]) : [])];
+  const faults = async () => [...past, ...(sim ? await faultsOf(sim) : [])];
   const close = async () => {
     if (claude) { spent += claude.spent(); await claude.stop(); }
     claude = null;
