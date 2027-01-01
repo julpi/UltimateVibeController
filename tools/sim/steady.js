@@ -17,9 +17,10 @@ function withLooks(source, looks) {
   return source.replace(run, () => `\n${looks}${run}`);
 }
 
-// Whether the window stayed whole, as the helper saw it. Only one that looked and came to its end says so.
+// Whether the window stayed whole, as the helper saw it: at every step, each of which did what it should.
 async function steady(sim, helper, say = console.log) {
   let looked = 0;
+  let steps = NaN;
   let bad = 0;
   let done = false;
   const window = openWindow(sim, helper, line => {
@@ -29,12 +30,15 @@ async function steady(sim, helper, say = console.log) {
     if (!said.startsWith('{')) { bad++; say(said); window.close(); return; }
     const s = JSON.parse(said);
     looked++;
-    if (s.gone) bad++;
-    say(`${s.gone ? 'FAIL' : 'ok  '} ${s.step}: ${s.gone} of ${s.looks} looks without all of the pad (at worst ${s.missing}% missing, alpha ${s.alpha.toFixed(2)})${s.wide ? ', wide' : ''}`);
+    steps = s.of;
+    const fine = s.looks > 0 && !s.gone && s.arrived === true;
+    if (!fine) bad++;
+    say(`${fine ? 'ok  ' : 'FAIL'} ${s.step}: ${s.gone} of ${s.looks} looks without all of the pad (at worst ${s.missing}% missing, alpha ${s.alpha.toFixed(2)})${s.wide ? ', wide' : ''}${s.arrived ? '' : ', and the click did not do what it should'}`);
   });
   const code = await window.over;
-  if (!done || code !== 0) say(`FAIL the window ended early (${code})`);
-  return done && code === 0 && looked > 0 && bad === 0;
+  const all = done && code === 0 && looked === steps;
+  if (!all) say(`FAIL the window ended early (${code})`);
+  return all && bad === 0;
 }
 
 async function main() {

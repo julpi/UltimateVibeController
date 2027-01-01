@@ -65,14 +65,17 @@ test('a look for flashes that ends early, or saw one, is no pass', { skip: proce
     fs.writeFileSync(helper, `#!/bin/sh\n${lines.join('\n')}\n`, { mode: 0o755 });
     return steady({ window: async () => {} }, helper, () => {});
   };
-  const step = gone => `echo 'steady ${JSON.stringify({ step: 'x', missing: 0, alpha: 1, looks: 9, gone, wide: false })}'`;
+  const step = (gone, more = {}) => `echo 'steady ${JSON.stringify({ step: 'x', of: 1, arrived: true, missing: 0, alpha: 1, looks: 9, gone, wide: false, ...more })}'`;
   try {
     assert.equal(await run(step(0), 'echo steady done'), true);
     assert.equal(await run(step(0)), false, 'it ended before it was done');
     assert.equal(await run(), false);
     assert.equal(await run(step(0), 'echo steady done', 'kill -9 $$'), false, 'it crashed');
     assert.equal(await run('echo steady done'), false, 'it looked at nothing');
-    assert.equal(await run(step(1), step(0), 'echo steady done'), false);
+    assert.equal(await run(step(1, { of: 2 }), step(0, { of: 2 }), 'echo steady done'), false);
+    assert.equal(await run(step(0, { of: 2 }), 'echo steady done'), false, 'a step is missing');
+    assert.equal(await run(step(0, { arrived: false }), 'echo steady done'), false, 'the click did nothing');
+    assert.equal(await run(step(0, { looks: 0 }), 'echo steady done'), false, 'no look at that step');
     assert.equal(await run(step(0), 'echo steady error: no window'), false);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -24,13 +24,22 @@ func look(_ id: CGWindowID) -> (missing: Double, alpha: Double, wide: Bool) {
 }
 
 func click(_ id: String) -> String { "document.getElementById('\(id)').click()" }
-let keyboard: [(String, String)] = [
-  ("keyboard on", click("keyboard")), ("keyboard off", click("keyboard")),
-  ("keyboard on", click("keyboard")), ("Escape", "window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }))"),
+// What is clicked, and what has to come of it: a wide window or not, with the keyboard or not.
+struct Step { let name: String; let js: String; let wide: Bool; let keys: Bool }
+let keyboardOn = Step(name: "keyboard on", js: click("keyboard"), wide: false, keys: true)
+let escape = "window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }))"
+let keyboard = [
+  keyboardOn, Step(name: "keyboard off", js: click("keyboard"), wide: false, keys: false),
+  keyboardOn, Step(name: "Escape", js: escape, wide: false, keys: false),
 ]
+let edit = Step(name: "edit", js: click("edit"), wide: true, keys: false)
+let cancel = Step(name: "cancel", js: click("cancel"), wide: false, keys: false)
 // More than once, as it may go well by chance.
-let wide: [(String, String)] = [("? on", click("ask")), ("? off", click("ask")), ("edit", click("edit")), ("cancel", click("cancel"))]
-let steps = keyboard + wide + wide + wide + [("keyboard on", click("keyboard")), ("edit with the keyboard", click("edit")), ("cancel", click("cancel"))]
+let beside = [
+  Step(name: "? on", js: click("ask"), wide: true, keys: false), Step(name: "? off", js: click("ask"), wide: false, keys: false),
+  edit, cancel,
+]
+let steps = keyboard + beside + beside + beside + [keyboardOn, edit, cancel]
 var first = NSRect.zero
 func step(_ i: Int, _ usual: Double) {
   guard i < steps.count, let panel = delegate.pad?.panel, let page = delegate.pad?.page else {
@@ -42,7 +51,7 @@ func step(_ i: Int, _ usual: Double) {
   DispatchQueue.global(qos: .userInteractive).async {
     let start = Date()
     var most = 0.0, least = 1.0, looks = 0, gone = 0, wide = false
-    DispatchQueue.main.async { page.evaluateJavaScript(steps[i].1) { _, e in if let e { tell("steady error \(steps[i].0): \(e)") } } }
+    DispatchQueue.main.async { page.evaluateJavaScript(steps[i].js) { _, e in if let e { tell("steady error \(steps[i].name): \(e)") } } }
     while Date().timeIntervalSince(start) < 1 {
       let now = look(id)
       looks += 1
@@ -51,9 +60,12 @@ func step(_ i: Int, _ usual: Double) {
       wide = now.wide
       if now.missing - usual > 3 || now.alpha < 1 { gone += 1 }
     }
-    let said: [String: Any] = ["step": steps[i].0, "missing": most.rounded(), "alpha": least, "looks": looks, "gone": gone, "wide": wide]
-    if let json = try? JSONSerialization.data(withJSONObject: said) { tell("steady \(String(data: json, encoding: .utf8)!)") }
-    DispatchQueue.main.async { step(i + 1, usual) }
+    DispatchQueue.main.async {
+      let arrived = wide == steps[i].wide && panel.takesKeyboard == steps[i].keys
+      let said: [String: Any] = ["step": steps[i].name, "of": steps.count, "arrived": arrived, "missing": most.rounded(), "alpha": least, "looks": looks, "gone": gone, "wide": wide]
+      if let json = try? JSONSerialization.data(withJSONObject: said) { tell("steady \(String(data: json, encoding: .utf8)!)") }
+      step(i + 1, usual)
+    }
   }
 }
 DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
