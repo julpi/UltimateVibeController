@@ -13,7 +13,7 @@
 const C = require('./controls');
 const { t } = require('./locale');
 
-// Choices that came up less than this long ago are not acted on: the press was for what was there.
+// Answers given earlier are not sent this soon after their question came up again.
 const SETTLE_MS = 500;
 const GESTURES = [...C.GESTURES, ...C.TURNS];
 const LINE = 14; // characters on a line of the question's key, and how many lines it has
@@ -211,7 +211,9 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
     const no = why => { d.log(`question: ${why}`); d.alert(k.index); return true; };
     const yes = () => { d.repaintAll(); d.ok(k.index); return true; };
     if (!ask || k.on !== st.id || (k.q !== undefined && !(open && k.q === st.q))) return no('the keys changed under this press');
-    const soon = () => now() - st.at < SETTLE_MS;
+    // Next tapped twice must not send answers given before, on a question you have not seen again yet.
+    const unseen = () => now() - st.at < SETTLE_MS;
+    const touched = () => { st.at = -Infinity; };
     const send = (behavior, answers) => {
       const why = d.answerQuestion(ask, behavior, answers);
       return why ? no(why) : yes();
@@ -237,7 +239,7 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
       case 'question.read-prev': return read(-1);
       case 'question.back': go(st.q - 1); return yes();
       case 'question.pick':
-        if (soon()) return no('the choices only just came up');
+        touched();
         change(() => {
           if (!many()) Object.assign(given, { picks: new Set([k.option]), text: '' });
           else if (!given.picks.delete(k.option)) given.picks.add(k.option);
@@ -256,6 +258,7 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
           if (window !== mine) return; // answered elsewhere, or you moved on
           window = null;
           const words = text === null ? null : String(text).trim();
+          touched();
           if (words !== null) change(() => {
             given.text = given.draft = words;
             if (words && !many()) given.picks = new Set();
@@ -265,8 +268,8 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
         return yes();
       }
       case 'question.send':
-        if (soon()) return no('the question only just came up');
         if (sending().inactive) return no('nothing to send yet');
+        if (last() && unseen()) return no('the question only just came up');
         if (last()) return sendAll();
         go(st.q + 1);
         return yes();

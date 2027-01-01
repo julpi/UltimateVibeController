@@ -271,6 +271,7 @@ module.exports = {
   matchesWindow,
   snapshot,
   openChat: () => openChat.read(),
+  openChatSure: () => openChat.sure(),
   diagnose,
   jumpUrl: s => (s && s.hostId ? `claude://code/continue?session=${encodeURIComponent(s.hostId)}` : null),
   // The chat of a project that has one, with its coordinator.

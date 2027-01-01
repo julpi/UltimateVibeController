@@ -280,7 +280,8 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   set(false);
   chatState('d', 'input');
   let hungUp = false;
-  const again = () => connect({ type: 'permission', session: 'd', chat: 'local_d', tool: 'AskUserQuestion', summary: 'Which?', questions }, () => {});
+  const again2 = []; // what its question was answered with
+  const again = () => connect({ type: 'permission', session: 'd', chat: 'local_d', tool: 'AskUserQuestion', summary: 'Which?', questions }, m => again2.push(m));
   again().on('close', () => { hungUp = true; });
   await sleep(1800);
   out.app.hungUp = hungUp;
@@ -296,6 +297,18 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   log8('local_d');
   await sleep(1800);
   out.app.toldAgain = has(8, '>Answer<');
+  // The log goes away with the choices open and one ticked: Send, in the same moment, goes nowhere.
+  await key(8);
+  await wait();
+  await key(3);
+  const given = again2.length;
+  fs.renameSync(logs, `${logs}.away`);
+  pad.emit('down', 'key', 7); pad.emit('up', 'key', 7);
+  await sleep(600);
+  out.app.noLog = again2.length - given;
+  out.app.noLogFace = !has(8, '>SEND<') && !has(8, '>Answer<');
+  fs.renameSync(`${logs}.away`, logs);
+  await sleep(1800);
   // Answered in the app just before the press: what was Answer is Approve now, and must not type that.
   chatState('d', 'input');
   await sleep(1200);

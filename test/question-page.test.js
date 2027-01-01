@@ -264,9 +264,6 @@ test('a press meant for one question never answers the next', () => {
   const old = r.bind(r.slots[1]);
   r.press(r.slots[1]);
   r.press(r.approve);
-  r.run(r.slots[1]);                    // right after the choices came up
-  assert.equal(r.show(r.slots[1]).on, false);
-  r.clock += SETTLE_MS;
   r.run(r.slots[1], 'single', old);     // the key as it was when the press began
   assert.equal(r.show(r.slots[1]).on, false);
   const skip = r.bind(r.reject);
@@ -274,6 +271,25 @@ test('a press meant for one question never answers the next', () => {
   r.clock += SETTLE_MS;
   r.run(r.reject, 'long', skip);
   assert.deepEqual(r.sent, []);
+});
+
+test('a quick press on what just came up counts; only earlier answers need a moment before they are sent', () => {
+  const r = rig();
+  const quick = id => { r.clock += 150; return r.run(id); };
+  r.ask(DB, REGION);
+  quick(r.approve);
+  quick(r.option('SQLite'));
+  quick(r.approve);                     // Next
+  quick(r.option('Dublin'));
+  assert.equal(r.alerts, 0);
+  quick(r.slots[0]);                    // Previous
+  quick(r.approve);                     // Next, tapped twice: the last question, answered before
+  quick(r.approve);
+  assert.deepEqual(r.sent, []);
+  assert.equal(r.alerts, 1);
+  quick(r.option('Frankfurt'));         // chosen now, so you have seen it
+  quick(r.approve);
+  assert.deepEqual(r.sent, [['allow', { 'Which database?': 'SQLite', 'Which region?': 'Frankfurt' }]]);
 });
 
 test('an answer that could not be sent leaves the page open', () => {

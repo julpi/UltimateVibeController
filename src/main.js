@@ -285,8 +285,8 @@ function questionHere() {
   if (activeProviderId() !== 'claude' || activeHost() !== 'local') return {};
   const { focused, all } = active();
   const chat = focused && all.get(focused.id);
-  // Only if the app says that chat is open, and the pad is not on its way to another.
-  if (!chat || chat.onScreen !== true || D.arriving()) return {};
+  // Only if the app says that chat is open, now, and the pad is not on its way to another.
+  if (!chat || chat.onScreen !== true || D.arriving() || !activeProvider().openChatSure()) return {};
   return { ask: chatQuestion(focused), title: chat.title };
 }
 // The answer to that question: null once sent, or why it was not.
@@ -1252,7 +1252,13 @@ const { openChat } = getProvider('claude');
 let lastOpenChat = openChat();
 function followChat() {
   const id = openChat();
-  if (id === lastOpenChat) return;
+  if (id === lastOpenChat) {
+    // The same chat, but its question goes once the app's log cannot be read any more.
+    const was = questionShown;
+    updateQuestion();
+    if (questionShown !== was) refreshAndDraw();
+    return;
+  }
   lastOpenChat = id;
   log(`chat on screen: ${id === undefined ? 'unknown' : id || 'none'}`);
   // Opening a chat in the app hands the keys back to it, like going to the app does.

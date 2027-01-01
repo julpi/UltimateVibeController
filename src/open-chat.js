@@ -5,7 +5,8 @@
 //
 // read() gives the chat's id ("local_…" for a session of this computer, "session_…" for one that
 // runs elsewhere), null when no chat is open, or undefined when there is no telling (no log, or an
-// app version that words it differently): then the keys must not depend on it.
+// app version that words it differently): then the keys must not depend on it. When the log goes away
+// later, read() keeps its last answer, and sure() says that it can be out of date.
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -15,6 +16,7 @@ const SENT = /LocalSessions\.sendMessage: sessionId=(local_[\w-]+)/;
 
 function createOpenChat(dirs) {
   let chat;          // the answer so far
+  let ok = false;    // whether the log could be read, the last time
   let at = null;     // where reading stopped: { file, ino, pos }
 
   function take(text) {
@@ -39,7 +41,7 @@ function createOpenChat(dirs) {
       const end = got.lastIndexOf(10) + 1;
       take(got.toString('utf8', 0, end));
       return pos + end;
-    } catch { return pos; } finally { if (fd !== undefined) fs.closeSync(fd); }
+    } catch { ok = false; return pos; } finally { if (fd !== undefined) fs.closeSync(fd); }
   }
   const stat = file => { try { return fs.statSync(file); } catch { return null; } };
   const older = file => path.join(path.dirname(file), 'main1.log'); // main.log once it is full
@@ -52,6 +54,7 @@ function createOpenChat(dirs) {
       const s = stat(f);
       if (s && (!st || s.mtimeMs > st.mtimeMs)) { file = f; st = s; }
     }
+    ok = !!st;
     if (!st) return chat;
     if (!at || at.file !== file) {
       chat = undefined;
@@ -66,7 +69,7 @@ function createOpenChat(dirs) {
     }
     return chat;
   }
-  return { read };
+  return { read, sure: () => ok };
 }
 
 // A chat the pad asked the app to open. Until the app says it is there, the old one may still be on

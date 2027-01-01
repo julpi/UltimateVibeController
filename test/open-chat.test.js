@@ -26,7 +26,7 @@ function log(text, old) {
   if (text !== undefined) fs.writeFileSync(file, text);
   if (old !== undefined) fs.writeFileSync(path.join(dir, 'main1.log'), old);
   const chat = createOpenChat([dir]);
-  return { dir, file, read: chat.read, add: t => fs.appendFileSync(file, t) };
+  return { dir, file, read: chat.read, sure: chat.sure, add: t => fs.appendFileSync(file, t) };
 }
 
 test('the open chat is the last one the app logged', () => {
@@ -42,6 +42,24 @@ test('nothing to go by: unknown, not "no chat"', () => {
   assert.equal(log().read(), undefined);
   assert.equal(log(`${T}something else\n`).read(), undefined);
   assert.equal(createOpenChat([path.join(home, 'nowhere')]).read(), undefined);
+});
+
+test('a log that is gone or cannot be read: the last answer stands, but it is not sure', () => {
+  const l = log(FOCUS('local_a'));
+  assert.equal(l.read(), 'local_a');
+  assert.equal(l.sure(), true);
+  fs.renameSync(l.file, `${l.file}.away`);
+  assert.equal(l.read(), 'local_a');
+  assert.equal(l.sure(), false);
+  fs.mkdirSync(l.file); // there, but not to be read
+  l.read();
+  assert.equal(l.sure(), false);
+  fs.rmdirSync(l.file);
+  fs.renameSync(`${l.file}.away`, l.file);
+  l.add(FOCUS('local_b'));
+  assert.equal(l.read(), 'local_b');
+  assert.equal(l.sure(), true);
+  assert.equal(log().sure(), false, 'never read');
 });
 
 test('a line written in two parts counts once it is whole', () => {
