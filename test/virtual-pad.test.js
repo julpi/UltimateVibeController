@@ -170,12 +170,12 @@ test('once it is typed, the window gets the keyboard back', () => {
   run(500);
   pad.beforeTyping(typed('Codex')); // the app has the keyboard: at once
   assert.deepEqual(back(), []);
-  for (const e of ends.splice(0)) e();
+  for (const e of ends.splice(0)) e(true);
   run(120);
   assert.deepEqual(back(), [], 'not while you dictate');
   dictating = false;
   run(400);
-  ends.pop()();
+  ends.pop()(true);
   run(120);
   assert.deepEqual(back(), [{ op: 'takeBack', app: 'Codex' }]);
   // A press right now waits, as the window may have it already.
@@ -186,6 +186,24 @@ test('once it is typed, the window gets the keyboard back', () => {
   pad.receive({ op: 'keyboard', on: false });
   run(500);
   assert.deepEqual(got, ['typed']);
+});
+
+test('what may not be typed yet keeps the keyboard with the app, for good', () => {
+  const ends = [];
+  const { pad, out, run, timers } = setup({ finished: then => ends.push(then) });
+  const back = () => out.filter(m => m.op === 'takeBack').length;
+  const loan = () => { pad.receive({ op: 'keyboard', on: true }); pad.receive({ op: 'down', control: 'key10' }); pad.receive({ op: 'up', control: 'key10' }); pad.beforeTyping(() => pad.typed('Claude')); pad.receive({ op: 'keyboard', on: false }); run(500); };
+  pad.receive({ op: 'open' });
+  loan();
+  assert.equal(timers.length, 0);
+  assert.equal(back(), 0, 'nobody said that it is typed');
+  for (const e of ends.splice(0)) e(false); // the helper ended, or took too long
+  assert.equal(timers.length, 0);
+  assert.equal(back(), 0);
+  loan();
+  for (const e of ends.splice(0)) e(true);
+  run(120);
+  assert.equal(back(), 1);
 });
 
 test('a press on another pad gives the keyboard to the app for good, so that the next one need not wait', () => {

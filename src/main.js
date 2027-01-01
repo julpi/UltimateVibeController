@@ -382,7 +382,7 @@ const virtual = createVirtualPad({
   send: m => (menubar ? menubar.stdin.write(`pad ${JSON.stringify(m)}\n`) : true),
   texts: () => L.padTexts(),
   fresh: async () => { followChat(); await active().refresh(); },
-  finished: then => { try { sender().stdin.write(`${JSON.stringify({ op: 'after', id: onDone(then) })}\n`); } catch (e) { log(`send failed: ${e.message}`); } },
+  finished: then => { try { sender().stdin.write(`${JSON.stringify({ op: 'after', id: onDone(then) })}\n`); } catch (e) { log(`send failed: ${e.message}`); then(false); } },
   keep: () => opening.size > 0 || Object.keys(listeningByProvider).some(pid => dictating(pid, 'local')),
   log,
 });

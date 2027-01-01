@@ -274,8 +274,8 @@ With the focus on the pad, a press that types something in the app lends it the 
 it back after it. That takes about half a second, because Claude ignores its shortcuts just after it gets
 the keyboard, and a letter you type in that time goes to the app. The window then leaves the keyboard there,
 so that the rest of what you write does not press the pad's keys: click it to go on with them. For the same
-reason its keys start to work half a second after it got the keyboard again, and turn red until then. After
-a press on the real pad the app keeps the keyboard. If you open another chat meanwhile, or
+reason its keys start to work half a second after it got the keyboard again, and turn red until then. A press on
+the real pad while the window has the keyboard takes the same half second once; the app then keeps it. If you open another chat meanwhile, or
 the request on screen is another one, nothing is typed and the key turns red.
 
 Drag the edge of the pad to move the window, the window's own edges to resize it. It stays over the other

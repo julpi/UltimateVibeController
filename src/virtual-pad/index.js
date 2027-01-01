@@ -42,9 +42,10 @@ const pressable = id => C.PRESSABLE.find(c => c.id === id) || null;
 
 // send(message): false when the window has not taken what it was sent before; then call drained()
 // once it has. texts(): the window's words, in the language in force. fresh(): reads the apps again,
-// before keys that waited go out. finished(then): once all the deck gave out to be typed is typed.
+// before keys that waited go out. finished(then): then(true) once all the deck gave out to be typed is
+// typed, then(false) when nobody can tell.
 // keep(): the app needs the keyboard a while longer, as it does while you dictate.
-function createVirtualPad({ send, texts, fresh = null, finished = then => then(), keep = () => false, log = () => {}, timers = globalThis }) {
+function createVirtualPad({ send, texts, fresh = null, finished = then => then(true), keep = () => false, log = () => {}, timers = globalThis }) {
   const pad = new EventEmitter();
   let open = false;
   let editing = false; // it shows a draft, and its presses press nothing
@@ -122,8 +123,9 @@ function createVirtualPad({ send, texts, fresh = null, finished = then => then()
     const mine = lent;
     timers.clearTimeout(back);
     back = null;
-    finished(() => {
+    finished(typed => {
       if (lent !== mine || back) return;
+      if (!typed) { lent = null; return; } // some of it may still come, and has to go to the app
       back = timers.setTimeout(() => {
         back = null;
         if (lent !== mine || waiting.length) return;
