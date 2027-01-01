@@ -45,6 +45,8 @@ function rig() {
   const logFile = path.join(support, 'deck.log');
   put(logFile, '[old] deck ready: before\n');
   const run = (cmd, args) => {
+    if (r.cut && r.cut(cmd, args)) throw r.killed = new Error('killed');
+    if (r.killed) throw r.killed; // nothing runs after that
     if (cmd === 'git') return execFileSync('git', args, { cwd: at('deck'), env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     r.calls.push([cmd, ...args].join(' ').replaceAll(dir, ''));
     if (cmd === 'npm') {
@@ -55,7 +57,7 @@ function rig() {
     }
     if (cmd === 'launchctl') {
       if (args[0] === 'print') { if (!r.loaded.has(label(args))) throw new Error('not loaded'); return 'state = running'; }
-      if (args[0] === 'bootout') r.loaded.delete(label(args));
+      if (args[0] === 'bootout') { r.loaded.delete(label(args)); if (r.lastWords) fs.appendFileSync(logFile, '[now] deck ready: the old one\n'); }
       if (args[0] === 'bootstrap') { if (r.broken && read(at('deck/src/main.js')) === r.broken) throw new Error('it does not start'); r.loaded.add(label(args)); if (read(at('deck/src/main.js')) !== r.mute) fs.appendFileSync(logFile, '[now] deck ready: n1\n'); }
     }
     return '';
@@ -166,6 +168,7 @@ test('a build that runs but never gets the pad is not taken', () => {
   const r = rig();
   r.to('main');
   r.mute = '// develop';
+  r.lastWords = true; // the old one gets the pad once more as it goes: that is not the new one's
   assert.throws(() => r.to('develop'), /pad/);
   assert.deepEqual([r.code(), [...r.loaded]], ['// main', ['com.vibecontroller.deck']]);
 });
@@ -180,4 +183,23 @@ test('a build that had no settings of its own gets none of the other one\'s', ()
   assert.equal(fs.existsSync(r.files.config), false);
   r.to('develop');
   assert.match(r.read(r.files.config), /approve/);
+});
+
+// Killed at each step in turn: the next switch first puts back what was there.
+for (const [when, cut] of Object.entries({
+  'before the new code': (c, a) => c === 'git' && a[0] === 'checkout',
+  'after the new code and packages': (c, a) => c === 'git' && a[0] === 'show' && /hook/.test(a[1]),
+  'as the new build starts': (c, a) => c === 'launchctl' && a[0] === 'bootstrap',
+})) test(`a switch cut short ${when} leaves no build with another one's packages`, () => {
+  const r = rig();
+  r.to('main');
+  r.cut = cut;
+  assert.throws(() => r.to('develop'), /killed/);
+  r.cut = r.killed = null;
+  r.noNetwork = true; // so this one only puts back
+  assert.throws(() => r.to('develop'), /no network/);
+  assert.deepEqual([r.code(), r.packages(), r.read(r.files.hook), [...r.loaded]], ['// main', '1', 'hook 1', ['com.vibecontroller.deck']]);
+  r.noNetwork = false;
+  r.to('develop');
+  assert.deepEqual([r.code(), r.packages(), r.status().build], ['// develop', '2', 'develop']);
 });

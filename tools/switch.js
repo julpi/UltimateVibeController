@@ -11,7 +11,8 @@
 // build, and the login item is pointed at it, so a login or a restart of the Mac keeps your choice.
 // The status hook goes along, and the deck-link plugin does because it runs from the same folder.
 // Each build keeps its own config.json. New packages are fetched while the old build still runs. The
-// pad has to be plugged in: if the new build does not get it, everything is put back.
+// pad has to be plugged in: if the new build does not get it, everything is put back. A switch that was
+// cut short is put back first by the next one.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -34,7 +35,7 @@ const read = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return nu
 const put = (f, text) => { if (text === null) fs.rmSync(f, { force: true }); else fs.writeFileSync(f, text); };
 // { build, kept }: the one that runs, and for each one left, whether it had a config.json.
 const stateOf = at => { try { return JSON.parse(read(at.state)) || {}; } catch { return {}; } };
-const READY_MS = 30000;
+const READY_MS = 10000;
 
 const plist = (node, root, dir) => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -75,18 +76,44 @@ function tools({ run, wait }) {
       if ((now.startsWith(seen) ? now.slice(seen.length) : now).includes('] deck ready: ')) return;
       wait(500);
     }
-    throw new Error('the deck runs but did not get the pad within 30 seconds: is it plugged in?');
+    throw new Error('the deck runs but did not get the pad within 10 seconds: is it plugged in?');
   };
   return { git, tries, loaded, stop, start, ready };
+}
+
+// Puts everything back as the journal of a switch says it was, whatever step the switch had come to.
+// journal: { before, had, was, normal, trial }; had: whether there was a node_modules.
+function undo(j, { root, at, aside, t, run, log }) {
+  try { t.stop(LABEL); } catch (x) { log(x.message); }
+  t.git('checkout', '-q', '--force', '--detach', j.before);
+  const mine = path.join(root, 'node_modules');
+  const old = path.join(aside, 'before');
+  if (fs.existsSync(old)) {
+    fs.rmSync(mine, { recursive: true, force: true });
+    fs.renameSync(old, mine);
+  } else if (!j.had) fs.rmSync(mine, { recursive: true, force: true });
+  for (const k of Object.keys(j.was)) put(at[k], j.was[k]);
+  if (j.trial) { if (t.loaded(TRIAL) === null) run('launchctl', ['bootstrap', DOMAIN, path.join(at.dir, 'trial.plist')]); }
+  else if (j.normal) t.start(at.agent);
+  fs.rmSync(aside, { recursive: true, force: true });
 }
 
 // run(cmd, args) returns what it prints, and throws if it fails. wait(ms) blocks.
 function switchTo(build, { root, home, run, wait, log }) {
   if (!BUILDS.includes(build)) throw new Error('say develop or main');
   const at = places(home);
-  const { git, tries, loaded, stop, start, ready } = tools({ run, wait });
+  const t = tools({ run, wait });
+  const { git, tries, loaded, stop, start, ready } = t;
   const on = git('rev-parse', '--abbrev-ref', 'HEAD');
   if (on !== 'HEAD') throw new Error(`${root} is on branch ${on}: run this in the folder kept for the deck, not in one you work in`);
+  // Beside the worktree's own git files: the same disk, and out of sight.
+  const aside = path.resolve(root, git('rev-parse', '--git-dir'), 'switch');
+  const journal = path.join(aside, 'journal.json');
+  const putBack = j => undo(j, { root, at, aside, t, run, log });
+  if (read(journal) !== null) {
+    log('the last switch was cut short, so what it changed is put back first');
+    putBack(JSON.parse(read(journal)));
+  }
   if (git('status', '--porcelain', '--untracked-files=no')) throw new Error(`${root} has changes that are not committed`);
   const node = (/<key>ProgramArguments<\/key>\s*<array>\s*<string>([^<]+)</.exec(read(at.agent) || '') || [])[1];
   if (!node) throw new Error(`no login item to take the deck's Node from: run install.sh first`);
@@ -101,22 +128,20 @@ function switchTo(build, { root, home, run, wait, log }) {
 
   const differs = (...files) => git('diff', '--name-only', before, target, '--', ...files) !== '';
   const mine = path.join(root, 'node_modules');
-  // Beside the worktree's own git files: the same disk, and out of sight.
-  const aside = path.resolve(root, git('rev-parse', '--git-dir'), 'switch');
   const fetched = path.join(aside, 'node_modules');
   const old = path.join(aside, 'before');
   const packages = differs('package-lock.json') || !fs.existsSync(mine);
-  fs.rmSync(aside, { recursive: true, force: true }); // from a switch that was cut short
+  fs.rmSync(aside, { recursive: true, force: true }); // from a fetch that was cut short
+  fs.mkdirSync(aside);
   if (packages) {
-    fs.mkdirSync(aside);
     for (const f of ['package.json', 'package-lock.json']) fs.writeFileSync(path.join(aside, f), run('git', ['show', `${target}:${f}`]));
     run('npm', ['ci', '--no-audit', '--no-fund', '--prefix', aside]);
   }
   const was = Object.fromEntries(['config', 'state', 'agent', 'hook'].map(k => [k, read(at[k])]));
-  const normal = loaded(LABEL) !== null;
-  const trial = loaded(TRIAL) !== null;
+  const entry = { before, had: fs.existsSync(mine), was, normal: loaded(LABEL) !== null, trial: loaded(TRIAL) !== null };
+  fs.writeFileSync(`${journal}.new`, JSON.stringify(entry));
+  fs.renameSync(`${journal}.new`, journal); // whole, or not there
   const own = b => path.join(at.dir, `config.${b}.json`);
-  const seen = read(at.log) || '';
   try {
     stop(TRIAL);
     stop(LABEL);
@@ -139,21 +164,15 @@ function switchTo(build, { root, home, run, wait, log }) {
     }
     put(at.state, `${JSON.stringify({ build, kept })}\n`);
     put(at.agent, agent);
+    const seen = read(at.log) || ''; // the old deck has stopped: what comes next is the new one's
     start(at.agent);
     ready(at.log, seen);
   } catch (e) {
     log(`${build} does not work, so the one from before comes back`);
-    try { stop(LABEL); } catch (x) { log(x.message); }
-    git('checkout', '-q', '--detach', before);
-    if (packages && !fs.existsSync(fetched)) {
-      fs.rmSync(mine, { recursive: true, force: true });
-      if (fs.existsSync(old)) fs.renameSync(old, mine);
-    } else if (fs.existsSync(old)) fs.renameSync(old, mine);
-    for (const k of Object.keys(was)) put(at[k], was[k]);
-    if (trial && loaded(TRIAL) === null) run('launchctl', ['bootstrap', DOMAIN, path.join(at.dir, 'trial.plist')]);
-    else if (normal) start(at.agent);
+    putBack(entry);
     throw e;
   }
+  fs.rmSync(journal);
   fs.rmSync(aside, { recursive: true, force: true });
   log(`the deck runs ${build}, ${target.slice(0, 7)}`);
   if (differs('plugin')) {
