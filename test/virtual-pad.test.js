@@ -14,7 +14,7 @@ function setup({ full = false, fresh } = {}) {
     fresh,
     timers: { setTimeout: (f, ms) => { const t = { f, ms }; timers.push(t); return t; }, clearTimeout: t => { if (timers.includes(t)) timers.splice(timers.indexOf(t), 1); } },
   });
-  for (const e of ['down', 'up', 'knob', 'knobPress', 'knobRelease', 'open']) pad.on(e, (...a) => events.push([e, ...a]));
+  for (const e of ['down', 'up', 'knob', 'knobPress', 'knobRelease', 'gesture', 'gestureEnd', 'open']) pad.on(e, (...a) => events.push([e, ...a]));
   const run = ms => { const t = timers.find(x => x.ms === ms); timers.splice(timers.indexOf(t), 1); t.f(); };
   return { pad, out, events, run, timers };
 }
@@ -76,6 +76,26 @@ test('presses and turns are the events of a real pad', () => {
     ['down', 'key', 7], ['up', 'key', 7, false], ['down', 'round', 1], ['up', 'round', 1, false],
     ['knobPress'], ['knobRelease', false], ['knob', -1], ['knob', -1],
   ]);
+});
+
+test('a press with a modifier that is still held is told at once, and ends once', () => {
+  const { pad, events } = setup();
+  pad.receive({ op: 'open' });
+  events.length = 0;
+  pad.receive({ op: 'press', control: 'key8', as: 'long' });
+  pad.receive({ op: 'press', control: 'key9', as: 'long', wait: 1 });
+  pad.receive({ op: 'press', control: 'knob', as: 'triple', wait: 2 });
+  for (const m of [{ wait: 1, on: true }, { wait: 1, on: true }, { wait: 2, on: false }, { wait: 7, on: true }, {}]) pad.receive({ op: 'pressed', ...m });
+  assert.deepEqual(events.map(([e, c, ...rest]) => [e, c.id || c, ...rest]), [
+    ['gesture', 'key8', 'long'], ['gesture', 'key9', 'long', 1], ['gesture', 'knob', 'triple', 2], ['gestureEnd', 1, true], ['gestureEnd', 2, false],
+  ]);
+  for (const end of [() => pad.setEditing(true), () => { pad.setEditing(false); pad.receive({ op: 'press', control: 'key9', as: 'long', wait: 4 }); pad.receive({ op: 'close' }); }]) {
+    pad.receive({ op: 'press', control: 'key9', as: 'long', wait: 3 });
+    end();
+    assert.deepEqual(events.at(-1).slice(0, 1).concat(events.at(-1)[2]), ['gestureEnd', false]);
+    pad.receive({ op: 'pressed', wait: 3, on: true });
+    assert.equal(events.at(-1)[2], false);
+  }
 });
 
 test('nonsense from the window does nothing', () => {

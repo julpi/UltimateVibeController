@@ -93,9 +93,9 @@ function createGestures({ loadConfig, bindings, run, nothing = () => {}, log = (
 
   // Forgets the runs of taps that have not acted yet: what the controls do has just changed. A run
   // that has acted stays, so its extra taps are still absorbed. `same(id)`: this control still does
-  // what it did, so its run goes on.
-  function reset(same = () => false) {
-    for (const [id, t] of taps) if (!t.fired && !same(id)) { clearTimeout(t.timer); taps.delete(id); }
+  // what it did, so its run goes on. `acted`: runs that have acted are forgotten too.
+  function reset(same = () => false, acted = false) {
+    for (const [id, t] of taps) if ((acted || !t.fired) && !same(id)) { clearTimeout(t.timer); taps.delete(id); }
   }
 
   // Whether a control's run of taps is still open: one more tap now would join it.

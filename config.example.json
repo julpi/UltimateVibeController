@@ -29,6 +29,10 @@
   "assistantSample": false,
   "easterEgg": "random",
 
+  "profile": "",
+  "profiles": {},
+  "pads": {},
+
   "layout": {
     "version": 1,
     "pages": 2,

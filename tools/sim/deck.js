@@ -28,9 +28,11 @@ if (!mac) {
 }
 
 // ---------- the pad ----------
-const { N1, fakeHid } = require('./n1');
-const n1 = new N1();
+const { N1, CabledN1, fakeHid } = require('./n1');
 const hid = require.resolve('node-hid');
+// DECK_SIM_PAD: the module that reaches the real pad; without it there is none (index.js).
+const real = process.env.DECK_SIM_PAD;
+const n1 = real ? new CabledN1(require(real)) : new N1();
 require.cache[hid] = { id: hid, filename: hid, loaded: true, exports: fakeHid(n1) };
 const SLOT_IDS = Array.from({ length: 18 }, (_, i) => (i < 15 ? `key${i + 1}` : `strip${i - 14}`));
 
@@ -45,6 +47,20 @@ protocol.encodeImage = (svg, px) => {
   if (drawings.size > 2000) drawings.delete(drawings.keys().next().value);
   return image;
 };
+if (real) {
+  const { withSign } = require('./test-sign');
+  const { writeStripImage } = protocol;
+  const R = require(path.join(SRC, 'render'));
+  protocol.writeStripImage = (dev, i, image) => {
+    const svg = drawings.get(digest(image));
+    if (!svg) return writeStripImage(dev, i, image);
+    const size = R.keySize(); // the deck may be about to draw at another
+    const signed = encodeImage(withSign(svg, i), protocol.stripPx);
+    R.setKeySize(size);
+    drawings.set(digest(signed), svg);
+    return writeStripImage(dev, i, signed);
+  };
+}
 const drawingOn = slot => { const b = n1.screen(slot); return b ? drawings.get(digest(b)) || 'spoiled' : ''; };
 n1.on('screens', slots => slots.forEach(s => say({ face: SLOT_IDS[s - 1], svg: drawingOn(s) })));
 
@@ -67,7 +83,10 @@ const TAKES = {
   },
   menu(l) { if (l.startsWith('pad ')) say({ window: JSON.parse(l.slice(4)) }); },
 };
-cp.spawn = (cmd, args) => {
+const { spawn } = cp;
+cp.spawn = (cmd, args, opts) => {
+  // The deck's own process for a picture (pictures.js) reaches nothing outside: the real one.
+  if (String(args[0]).endsWith('pictures.js')) return spawn(cmd, args, opts);
   const kind = String(cmd).endsWith('DeckMenu') ? 'menu' : args.some(a => String(a).includes('frontmost')) ? 'front' : 'keys';
   const p = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, killed: false, kill() {} });
   let buf = '';

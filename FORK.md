@@ -14,12 +14,38 @@ This file exists only on this fork's `main`; it is never part of a pull request 
 
 | Branch | Role |
 |---|---|
-| `main` | Integration branch. Always checked out in `~/Sviluppo/personal/UltimateVibeController`, and the deck's login item runs from it. Own features are merged here. |
+| `main` | The stable build. Pull requests merge here, one by one, once tried on the pad. Checked out in `~/Sviluppo/personal/UltimateVibeController`. |
+| `develop` | The integration build, for testing: `main` plus every open pull request. Made by `tools/develop.js`, which replaces it each time. Never base work on it. |
 | `upstream-main` | Mirror of the original's `main`. Fast-forward only, never commit to it. Tracks `upstream/main`, pushes to `origin`. |
 | `feature/<name>` | One change each. Branch from `upstream-main` if it may be proposed upstream, from `main` if it is personal. |
 | `pr/<name>` | A clean copy of a change for a pull request to the original: cut from `upstream-main`, only what the PR proposes. |
 
 Do not use GitHub's "Sync fork" button: it would merge the original into the fork's `main` behind your back.
+
+## The integration build
+
+`node tools/develop.js` merges every open pull request of this fork onto `main`, runs all the tests, and pushes the result as `develop`.
+One that conflicts or makes a test fail is left out and named; `develop.json` in the build lists what is in it and what is not.
+Pull requests opened from someone else's copy are never taken in, because this build runs with the right to press keys.
+
+- A conflict between two pull requests: leave both branches alone. Run it with `--stop`, settle the conflict in the folder it names, commit there, and run it again. The answer is remembered for the next builds, on any computer, for as long as the lines in question stay the same.
+- A test or a change that only the combination needs: commit it in that same folder and pass the commit with `--fix`. It goes on top of every later build, until `main` has it.
+- Once one of the two is merged into `main`, the other takes `main` in and settles it for good.
+
+## Switch the deck between the two
+
+In the worktree the deck runs from (`.claude/worktrees/rc-control`):
+
+```bash
+node tools/switch.js develop    # or main; the same command again takes its newest version
+node tools/switch.js status
+```
+
+If that worktree's version has no `tools/switch.js`, run it from another checkout and name the worktree: `node tools/switch.js develop <folder>`.
+
+It restarts the deck. Code, login item, status hook, `deck-link` plugin and `config.json` go together, and the choice stays after a login.
+If the new build does not start, everything is put back.
+It says so when `claude rc` has to be restarted too.
 
 ## Make a change
 
@@ -57,6 +83,15 @@ Claude writes the changes, so no Claude session counts as a reviewer, and Claude
 - A pull request from someone else's copy is not reviewed here.
 
 The rounds and findings are kept in `.git/reviews/<number>.json` of the main checkout; only the status goes on GitHub.
+
+## QA before a merge
+
+After the review, the feature a pull request changes is used as a person would: `npm run qa -- <number> --feature "<what changed>" --checks "<words>"`, on the Mac where Claude Code is signed in (see "QA of a change" in README.md).
+The status `qa` on its last commit says whether it passed. GitHub does not ask for it, so look at it yourself before merging.
+
+- Name only the checks that bear on the feature. A change that adds something brings its own check.
+- On the simulator, or on the real pad with `--on pad`. That one needs the deck stopped, so Jules has to say yes each time.
+- `--full` is for a release, and only when Jules asks for it.
 
 ## Take the original's new work
 
