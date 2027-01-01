@@ -9,12 +9,13 @@
 //   node tools/review.js 24 --by NAME --at BASE...COMMIT --findings FILE
 //                                                      what NAME found in it, as JSON shaped
 //                                                      like the Codex plugin's schemas/review-output.schema.json
-//   node tools/review.js 24 --accept "WHY"             take what is left after three rounds: only when Jules said so
+//   node tools/review.js 24 --settled FILE             after three rounds: how the author settled each finding
+//                                                      left, fixed or not. That ends the review
 //   node tools/review.js 24 --more                     three more rounds: only when Jules said so
 //
 // Codex runs where its plugin for Claude Code is installed and signed in, through that plugin's
 // adversarial review: the one of its two reviews that answers with a verdict and a list.
-// Exit code: 0 passed, 2 findings to settle, 3 three rounds are used up and Jules decides, 1 it broke.
+// Exit code: 0 passed, 2 findings to settle, 3 three rounds are used up: settle what is left, 1 it broke.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -45,8 +46,8 @@ function checked(answer) {
 }
 
 // pull(): the pull request as GitHub gives it. status(sha, state, text, context): tells GitHub.
-// ask({ tree, base, focus }): the review, by `by`. `accept`: why Jules takes it as it is.
-function review({ repo, number, pull, status, ask, by = 'Codex', at = '', replies = '', accept = '', more = false, log = console.log, env = process.env }) {
+// ask({ tree, base, focus }): the review, by `by`. `settled`: what the author did about each finding of the third round.
+function review({ repo, number, pull, status, ask, by = 'Codex', at = '', replies = '', settled = '', more = false, log = console.log, env = process.env }) {
   const git = (...args) => execFileSync('git', args, { cwd: repo, env, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const p = pull();
   if (!p.head.repo || p.head.repo.full_name !== p.base.repo.full_name) throw new Error(`#${number} comes from another repository: not reviewed here`);
@@ -59,8 +60,8 @@ function review({ repo, number, pull, status, ask, by = 'Codex', at = '', replie
   const from = git('merge-base', base, head);
   if (at) {
     const [against, read] = at.split('...');
-    if (!head.startsWith(read)) throw new Error(`#${number} has moved on from ${read} to ${head.slice(0, 7)}: that one was not reviewed`);
-    if (git('merge-base', against, head) !== from) throw new Error(`#${number} is now compared with something else than ${against}: there is more in it than was reviewed`);
+    if (head !== read) throw new Error(`#${number} has moved on from ${read.slice(0, 7)} to ${head.slice(0, 7)}: that one was not reviewed`);
+    if (git('merge-base', against, head) !== from) throw new Error(`#${number} is now compared with something else than ${against.slice(0, 7)}: there is more in it than was reviewed`);
   }
   const tree = commit => git('rev-parse', `${commit}^{tree}`);
   if (tree(from) === tree(head)) throw new Error(`#${number} changes nothing`);
@@ -95,24 +96,26 @@ function review({ repo, number, pull, status, ask, by = 'Codex', at = '', replie
       return { ...out, decide: !out.passed && used() >= ROUNDS };
     };
 
+    const ended = e => `Three rounds done, the last with ${counted(e.findings)}, settled by the author`;
+
     const before = reviews().at(-1);
     const passed = past.findLast(e => e.passed && same(e));
-    if (passed) return done(passed, passed.accepted ? 'Accepted by the owner after three rounds; the change is the same' : `${passed.by}: passed; the change is the same`);
-    if (accept) {
-      if (used() < ROUNDS) throw new Error(`#${number} has had ${used()} of its three rounds: nothing to accept yet`);
-      if (!same(before)) throw new Error(`#${number} is not what was reviewed last (${before.head.slice(0, 7)}): accept covers that only`);
-      keep({ head, from, passed: true, accepted: accept, findings: [] });
-      return done(past.at(-1), 'Accepted by the owner after three rounds');
+    if (passed) return done(passed, `${passed.settled ? ended(passed) : `${passed.by}: passed`}; the change is the same`);
+    if (settled) {
+      if (used() < ROUNDS) throw new Error(`#${number} has had ${used()} of its three rounds: nothing to settle yet`);
+      keep({ head, from, passed: true, settled, findings: before.findings });
+      return done(past.at(-1), ended(past.at(-1)));
     }
     if (more && used() >= ROUNDS) keep({ more: true });
-    if (used() >= ROUNDS) return done({ passed: false, round: ROUNDS, findings: before.findings }, 'Three rounds used, findings left: the owner decides');
+    if (used() >= ROUNDS) return done({ passed: false, round: ROUNDS, findings: before.findings }, 'Three rounds used: the author settles what is left');
     if (!more && !replies && before && !before.passed && before.by === by && same(before)) return done(before, `${by}, round ${before.round} of ${ROUNDS}: ${counted(before.findings)}`);
 
     const round = used() + 1;
     let focus = `${FOCUS}\n\nThe pull request: ${p.title}`;
     if (before && !before.passed) {
       focus += `\n\nThe last review found:\n${listed(before.findings) || '(nothing it named)'}\n\nCheck each against the code as it is now. Report again only what still holds.`;
-      if (replies) focus += `\n\nWhat the author answered, to be checked and not taken on trust:\n${replies}`;
+      const said = replies || past.at(-1).settled;
+      if (said) focus += `\n\nWhat the author answered, to be checked and not taken on trust:\n${said}`;
     }
     tell('pending', `${by}, round ${round} of ${ROUNDS}: reading`);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-'));
@@ -157,7 +160,7 @@ function reviewer({ by = '', at = '', passed = false, findings = '' }) {
   }
   // Everything here is done with one GitHub account, so this is a reminder and not a lock.
   if (/claude|opus|sonnet|haiku|fable/i.test(by)) throw new Error('Claude writes them, so Claude is not the reviewer');
-  if (!/^[0-9a-f]{7,40}\.\.\.[0-9a-f]{7,40}$/.test(at)) throw new Error('say what they read: --at BASE...COMMIT');
+  if (!/^[0-9a-f]{40}\.\.\.[0-9a-f]{40}$/.test(at)) throw new Error('say what they read, in full: --at BASE...COMMIT');
   if (passed === Boolean(findings)) throw new Error('--by needs --passed or --findings FILE');
   const answer = passed ? { verdict: 'approve', summary: '', findings: [] } : JSON.parse(fs.readFileSync(findings, 'utf8'));
   return { by, at, ask: () => answer };
@@ -208,9 +211,9 @@ if (require.main === module) {
   const url = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: repo, encoding: 'utf8' }).trim();
   const [, name] = /[/:]([^/:]+\/[^/]+?)(?:\.git)?$/.exec(url);
   const gh = (...a) => JSON.parse(execFileSync('gh', ['api', ...a], { encoding: 'utf8', maxBuffer: 1 << 28 }));
-  const replies = after('--replies');
+  const text = flag => { const file = after(flag); return file && fs.readFileSync(file, 'utf8').trim(); };
   const out = review({
-    repo, number, accept: after('--accept'), more: args.includes('--more'), replies: replies && fs.readFileSync(replies, 'utf8'),
+    repo, number, settled: text('--settled'), more: args.includes('--more'), replies: text('--replies'),
     pull: () => gh(`repos/${name}/pulls/${number}`),
     status: (sha, state, description, context) => gh('-X', 'POST', `repos/${name}/statuses/${sha}`, '-f', `state=${state}`, '-f', `context=${context}`, '-f', `description=${description}`),
     ...reviewer({ by: after('--by'), at: after('--at'), passed: args.includes('--passed'), findings: after('--findings') }),

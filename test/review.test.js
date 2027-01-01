@@ -122,25 +122,29 @@ test('after three rounds no reviewer is asked again, and the change stays blocke
   assert.deepEqual([last(r).sha, last(r).state], [r.head(), 'failure']);
 });
 
-test('Jules can accept what is left, for the change that was reviewed only', () => {
+const three = r => { r.answers = [1, 2, 3].map(() => bad(finding('high'))); for (const text of ['1\n', '2\n', '3\n']) { r.push(text); r.review(); } };
+
+test('after three rounds the author says how each finding was settled, and that ends the review', () => {
   const r = rig();
-  r.answers = [1, 2, 3].map(() => bad(finding('high')));
-  for (const text of ['1\n', '2\n', '3\n']) { r.push(text); r.review(); }
-  r.review({ accept: 'only on a pad with no knob' });
-  assert.equal(last(r).state, 'success');
-  assert.match(last(r).said, /accepted/i);
+  three(r);
+  assert.equal(last(r).state, 'failure');
+  r.push('fixed after the third\n');
+  const out = r.review({ settled: '1. Fixed: it waits for the release.' });
+  assert.deepEqual([r.asked.length, out.passed, last(r).sha, last(r).state], [3, true, r.head(), 'success']);
+  assert.equal(last(r).said, 'Three rounds done, the last with 1 high, settled by the author');
+  r.mainMoves();
+  r.review();
+  assert.deepEqual([r.asked.length, last(r).sha, last(r).state], [3, r.head(), 'success']);
+});
+
+test('what comes after that is a new change, and its reviewer hears how things were settled', () => {
+  const r = rig();
+  three(r);
+  r.review({ settled: 'Left: only on a pad with no knob.' });
   r.answers = [bad(finding('high'))];
   r.push('4\n');
   assert.deepEqual([r.review().round, last(r).state], [1, 'failure']);
-});
-
-test('accepting does not cover a change pushed after the last round', () => {
-  const r = rig();
-  r.answers = [1, 2, 3].map(() => bad(finding('high')));
-  for (const text of ['1\n', '2\n', '3\n']) { r.push(text); r.review(); }
-  r.push('4\n');
-  assert.throws(() => r.review({ accept: 'looked fine' }), /not what was reviewed/);
-  assert.notEqual(last(r).state, 'success');
+  assert.match(r.asked[3].focus, /only on a pad with no knob/);
 });
 
 test('the same edit moved to another function is a new change', () => {
@@ -265,7 +269,7 @@ test('a named reviewer says what they read, and a later commit is not covered', 
   r.push('2\n');
   r.answers = [fine];
   assert.throws(() => r.review({ by: 'Jules', at: `${main}...${read}` }), /has moved on/);
-  assert.equal(r.review({ by: 'Jules', at: `${main.slice(0, 7)}...${r.head().slice(0, 7)}` }).passed, true);
+  assert.equal(r.review({ by: 'Jules', at: `${main}...${r.head()}` }).passed, true);
 });
 
 test('nor is what comes with it when the pull request is turned to main in between', () => {
@@ -281,18 +285,18 @@ test('who reviews: Codex unless named, and a named one brings the verdict', () =
   const file = path.join(temp(), 'found.json');
   fs.writeFileSync(file, JSON.stringify(bad(finding('high'))));
   assert.equal(reviewer({}).by, 'Codex');
-  assert.equal(reviewer({ by: 'Jules', at: 'abc1234...def5678', passed: true }).ask().verdict, 'approve');
-  assert.deepEqual(reviewer({ by: 'Jules', at: 'abc1234...def5678', findings: file }).ask().findings, [finding('high')]);
-  assert.throws(() => reviewer({ by: 'Jules', at: 'abc1234...def5678' }), /--passed or --findings/);
+  assert.equal(reviewer({ by: 'Jules', at: `${'a'.repeat(40)}...${'b'.repeat(40)}`, passed: true }).ask().verdict, 'approve');
+  assert.deepEqual(reviewer({ by: 'Jules', at: `${'a'.repeat(40)}...${'b'.repeat(40)}`, findings: file }).ask().findings, [finding('high')]);
+  assert.throws(() => reviewer({ by: 'Jules', at: `${'a'.repeat(40)}...${'b'.repeat(40)}` }), /--passed or --findings/);
   assert.throws(() => reviewer({ by: 'Jules', passed: true }), /--at/);
-  assert.throws(() => reviewer({ by: 'Jules', at: 'abc1234', passed: true }), /--at/);
+  assert.throws(() => reviewer({ by: 'Jules', at: 'abc1234...def5678', passed: true }), /--at/); // short ones can be two commits
   assert.throws(() => reviewer({ passed: true }), /--by/);
-  assert.throws(() => reviewer({ by: 'Claude Opus', at: 'abc1234...def5678', passed: true }), /Claude writes them/);
+  assert.throws(() => reviewer({ by: 'Claude Opus', at: `${'a'.repeat(40)}...${'b'.repeat(40)}`, passed: true }), /Claude writes them/);
 });
 
-test('accepting needs the three rounds first', () => {
+test('settling needs the three rounds first', () => {
   const r = rig();
-  assert.throws(() => r.review({ accept: 'in a hurry' }), /three rounds/);
+  assert.throws(() => r.review({ settled: 'in a hurry' }), /three rounds/);
 });
 
 test('Jules can give three more rounds', () => {
