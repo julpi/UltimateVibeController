@@ -111,6 +111,19 @@ test('the menu of a button', { skip }, async () => {
   assert.deepEqual(config().layout.controls.key7, { face: 'new', single: 'new', long: 'code-review', label: 'Fresh' });
 });
 
+test('an answer that comes while you type takes nothing away', { skip }, async () => {
+  await edit();
+  await view.click(spot('key8'));
+  await view.locator('[data-field="label"] input').pressSequentially('Yes');
+  await view.evaluate(() => window.pad.receive(window.lastEdit));
+  await view.keyboard.type(' sir');
+  assert.equal(await view.inputValue('[data-field="label"] input'), 'Yes sir');
+  await view.keyboard.press('Enter');
+  await view.waitForFunction(() => decodeURIComponent(document.querySelector('[data-control="key8"] img').src).includes('YES SIR'));
+  await view.click('#cancel');
+  await view.locator('#side').waitFor({ state: 'hidden' });
+});
+
 test('a new profile, named, is in use after Save', { skip }, async () => {
   await edit();
   await view.click('.profile button >> nth=0');

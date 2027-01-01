@@ -224,6 +224,8 @@ function createEdit({ root, post, add, place, app }) {
     if (!fixed) button(body, words.edit.remove, () => ask({ do: 'remove', id }), 'off');
   }
   function draw() {
+    // Not under someone writing in a field: its end draws, here or through the deck's answer.
+    if (typing) return;
     const was = side.querySelector('.body');
     const scrolled = was && was.dataset.of === String(s.selected && s.selected.id) ? was.scrollTop : 0;
     // A menu that was used keeps the focus, for the keyboard.
