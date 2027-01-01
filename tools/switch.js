@@ -6,7 +6,8 @@
 //
 // It restarts the deck. The same command again takes the newest version of that build.
 //
-// Run it in the folder the deck runs from, a git worktree kept for that. That folder is moved to the
+// Run it in the folder the deck runs from, a git worktree kept for that, or name that folder after the
+// build when the version in it does not have this file yet. That folder is moved to the
 // build, and the login item is pointed at it, so a login or a restart of the Mac keeps your choice.
 // The status hook goes along, and the deck-link plugin does because it runs from the same folder.
 // Each build keeps its own config.json. If the new build does not start, everything is put back.
@@ -136,7 +137,7 @@ function status({ root, home, run, wait }) {
 }
 
 if (require.main === module) {
-  const root = path.join(__dirname, '..');
+  const root = path.resolve(process.argv[3] || path.join(__dirname, '..'));
   const opts = {
     root, home: os.homedir(), log: m => console.log(m),
     run: (cmd, args) => execFileSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }),

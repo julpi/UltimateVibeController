@@ -62,6 +62,8 @@ node tools/switch.js develop    # or main; the same command again takes its newe
 node tools/switch.js status
 ```
 
+If that worktree's version has no `tools/switch.js`, run it from another checkout and name the worktree: `node tools/switch.js develop <folder>`.
+
 It restarts the deck. Code, login item, status hook, `deck-link` plugin and `config.json` go together, and the choice stays after a login.
 If the new build does not start, everything is put back.
 It says so when `claude rc` has to be restarted too.
