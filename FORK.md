@@ -14,7 +14,8 @@ This file exists only on this fork's `main`; it is never part of a pull request 
 
 | Branch | Role |
 |---|---|
-| `main` | Integration branch. Always checked out in `~/Sviluppo/personal/UltimateVibeController`, and the deck's login item runs from it. Own features are merged here. |
+| `main` | The stable build. Pull requests merge here, one by one, once tried on the pad. Always checked out in `~/Sviluppo/personal/UltimateVibeController`, and the deck's login item runs from it. Own features are merged here. |
+| `develop` | The integration build, for testing: `main` plus every open pull request. Made by `tools/develop.js`, which replaces it each time. Never base work on it. |
 | `upstream-main` | Mirror of the original's `main`. Fast-forward only, never commit to it. Tracks `upstream/main`, pushes to `origin`. |
 | `feature/<name>` | One change each. Branch from `upstream-main` if it may be proposed upstream, from `main` if it is personal. |
 | `pr/<name>` | A clean copy of a change for a pull request to the original: cut from `upstream-main`, only what the PR proposes. |
@@ -41,6 +42,16 @@ launchctl kickstart -k gui/$(id -u)/com.vibecontroller.deck   # reload the deck
 ```
 
 Worktrees live in `.claude/worktrees/` inside the main checkout (ignored by git), as in the AgileOps repos. Tear one down with `trash .claude/worktrees/<name> && git worktree prune` (Trash, never `rm`).
+
+## The integration build
+
+`node tools/develop.js` merges every open pull request of this fork onto `main`, runs all the tests, and pushes the result as `develop`.
+One that conflicts or makes a test fail is left out and named; `develop.json` in the build lists what is in it and what is not.
+Pull requests opened from someone else's copy are never taken in, because this build runs with the right to press keys.
+
+- A conflict between two pull requests: leave both branches alone. Run it with `--stop`, settle the conflict in the folder it names, commit there, and run it again. The answer is remembered for the next builds, on any computer, for as long as the lines in question stay the same.
+- A test or a change that only the combination needs: commit it in that same folder and pass the commit with `--fix`. It goes on top of every later build, until `main` has it.
+- Once one of the two is merged into `main`, the other takes `main` in and settles it for good.
 
 ## Take the original's new work
 
