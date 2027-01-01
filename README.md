@@ -717,6 +717,50 @@ would have sent. It touches no real app, session or pad, and can run beside the 
 
 Tests use the same one: `startSim()` in `tools/sim/index.js`, with examples in `test/sim.test.js`.
 
+### QA of a change
+
+```
+npm run qa -- 24 --feature "Skip on a question: hold it, and Claude goes on without an answer" --checks "a question"
+```
+
+tests what pull request 24 changes, and only that, as a person would use it: merged into today's
+`main`, on a simulated pad of its own. It can run beside the real deck, and reaches no real app or session.
+
+| Part | What happens |
+|---|---|
+| `mock` | the checks you name that use made-up sessions, such as answering a request in another chat |
+| `real` | the checks you name that use the real Claude Code, with real Claude |
+| `tester` | a Claude that did not write the change tries the feature for a few minutes: it looks at the screens, presses the keys and tries to break it |
+| `tests` | `npm test`, only when `main` has moved on since the change was made |
+
+`--checks` takes parts of the names in `tools/qa/checks.js`, with commas between them. One basic check of each
+kind is always done. A change to what the deck does brings its own checks.
+
+The result is the status `qa` on the pull request's last commit. It passes only if all parts did, every
+control reacted within 200 ms of the touch, the tester got round to all that `--feature` says, and the change
+leaves nothing unseen that could send an answer to the wrong place. Such a point waits for a person: once they have tried it and said it was fine,
+`npm run qa -- 24 --tried "what was done and seen"` makes it a pass. A pass holds while the merged result stays the same.
+Exit code 0 passed, 2 failed, 1 it broke.
+
+`real` and `tester` need Claude Code signed in on the computer it runs on, and use a little of its plan; the
+report says how much. They run under your account, so `tools/qa/guard.js` refuses, before anything can be approved,
+all but this: the session under test may run the one command it was asked for (such as `touch made-by-claude`, in an
+empty folder), and the tester its simulated pad and the files in its own folder.
+
+The guard is for those two, not for the change. The change's own code (its checks, simulator and packages) runs
+under your account too, as with `npm test`. So only pull requests of this repository are run, and only once the
+status `review` on their last commit says their code was reviewed (`--try` goes without).
+
+While you work on a change, `-- 24 --only mock,scripted` runs some parts and tells
+GitHub nothing (`scripted` is `real` with a made-up model).
+
+**On the real pad**: add `--on pad`. The same run then also goes over the cable, so its screens show it, under a
+striped band on the strip. The presses are still made by the run, and a finger on the pad changes nothing but
+fails it. The deck has to be stopped for that, so ask whoever uses the pad each time.
+
+**`npm run qa -- 24 --full`** runs every check and has the tester go through the whole change. It is slow
+and uses far more of the plan, so it is for a release, when somebody asks for it.
+
 ### Tools
 
 | | |

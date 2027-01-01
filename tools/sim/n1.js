@@ -6,6 +6,9 @@
 //   screen(slot)                 the picture on a screen (1-15 the keys, 16-18 the strip), or null
 //   unplug(), plug()             the USB cable
 //   faults                       what the host did wrong, in words
+//
+// CabledN1 is the same with a real pad behind it: everything the host writes goes to that one too, so its
+// screens show the run. Presses are still made here, as the reports the real one would send.
 const EventEmitter = require('node:events');
 const C = require('../../src/controls');
 
@@ -131,6 +134,37 @@ class N1 extends EventEmitter {
   plug() { this.plugged = true; }
 }
 
+class CabledN1 extends N1 {
+  // hid: the node-hid module, or what stands in for it.
+  constructor(hid, options) {
+    const own = hid.devices().find(d => d.vendorId === VID && d.productId === PID && d.usagePage === 0xffa0);
+    if (!own) throw new Error('no real pad is plugged in');
+    super({ ...options, serial: own.serialNumber });
+    this.cable = new hid.HID(own.path);
+    this.cable.on('data', b => this._touched(Buffer.from(b)));
+    this.cable.on('error', e => this._lost(e));
+  }
+
+  // To the real one first: a screen counts as shown once its bytes are on the cable.
+  write(report) {
+    if (this.plugged && this.cable) {
+      try { this.cable.write(report); } catch (e) { this._lost(e); }
+    }
+    super.write(report);
+  }
+  // A finger on the real pad would spoil the run, so it changes nothing and is told at the end.
+  _touched(b) {
+    const control = Object.keys(CONTROL_IDS).find(c => CONTROL_IDS[c] === b[9]) || (Object.values(TURN).includes(b[9]) && 'knob');
+    if (control) this.faults.push(`somebody pressed or turned ${control} on the pad during the run`);
+  }
+  _lost(e) {
+    if (!this.cable) return;
+    this.cable = null;
+    this.faults.push(`the real pad was lost: ${e.message}`);
+    this.unplug();
+  }
+}
+
 // Stands in for the node-hid module, with these pads as the only things on USB.
 function fakeHid(...n1s) {
   const pathOf = i => `sim-n1${i ? `-${i + 1}` : ''}`;
@@ -161,4 +195,4 @@ function fakeHid(...n1s) {
   };
 }
 
-module.exports = { N1, fakeHid };
+module.exports = { N1, CabledN1, fakeHid };
