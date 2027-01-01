@@ -1,12 +1,12 @@
-// The Codex review of a pull request: rounds, what passes, and the status GitHub asks for.
-// Real git in a throwaway repository; Codex and GitHub are made up.
+// The review of a pull request: rounds, what passes, and the status GitHub asks for.
+// Real git in a throwaway repository; the reviewer and GitHub are made up.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { review, askCodex, pluginIn } = require('../tools/codex-review');
+const { review, reviewer, askCodex, pluginIn } = require('../tools/review');
 
 const dirs = [];
 after(() => dirs.forEach(d => fs.rmSync(d, { recursive: true, force: true })));
@@ -30,6 +30,7 @@ function rig() {
   git(work, 'push', '-q', 'origin', 'main');
   git(work, 'checkout', '-q', '-b', 'change');
   const r = { work, asked: [], statuses: [], answers: [], from: 'me/deck', base: 'main' };
+  r.git = (...a) => git(work, ...a);
   const publish = () => git(work, 'push', '-qf', 'origin', 'change:refs/pull/7/head');
   r.push = text => { commit('b', text); publish(); };
   r.mainMoves = () => {
@@ -42,7 +43,7 @@ function rig() {
     repo: work, number: 7, env, log: () => {},
     pull: () => ({ number: 7, title: 'A change', head: { sha: r.head(), repo: { full_name: r.from } }, base: { ref: r.base, repo: { full_name: 'me/deck' } } }),
     status: (sha, state, said) => r.statuses.push({ sha, state, said }),
-    codex: q => {
+    ask: q => {
       r.asked.push({ ...q, sees: fs.readFileSync(path.join(q.tree, 'b'), 'utf8') });
       const a = r.answers.shift();
       if (a instanceof Error) throw a;
@@ -111,7 +112,7 @@ test('taking main in keeps the pass: the change itself is the same', () => {
   assert.deepEqual([last(r).sha, last(r).state], [r.head(), 'success']);
 });
 
-test('after three rounds Codex is not asked again, and the change stays blocked', () => {
+test('after three rounds no reviewer is asked again, and the change stays blocked', () => {
   const r = rig();
   r.answers = [1, 2, 3].map(() => bad(finding('high')));
   for (const text of ['1\n', '2\n', '3\n']) { r.push(text); r.review(); }
@@ -121,7 +122,7 @@ test('after three rounds Codex is not asked again, and the change stays blocked'
   assert.deepEqual([last(r).sha, last(r).state], [r.head(), 'failure']);
 });
 
-test('Jules can accept what is left, for that change only', () => {
+test('Jules can accept what is left, for the change that was reviewed only', () => {
   const r = rig();
   r.answers = [1, 2, 3].map(() => bad(finding('high')));
   for (const text of ['1\n', '2\n', '3\n']) { r.push(text); r.review(); }
@@ -131,6 +132,127 @@ test('Jules can accept what is left, for that change only', () => {
   r.answers = [bad(finding('high'))];
   r.push('4\n');
   assert.deepEqual([r.review().round, last(r).state], [1, 'failure']);
+});
+
+test('accepting does not cover a change pushed after the last round', () => {
+  const r = rig();
+  r.answers = [1, 2, 3].map(() => bad(finding('high')));
+  for (const text of ['1\n', '2\n', '3\n']) { r.push(text); r.review(); }
+  r.push('4\n');
+  assert.throws(() => r.review({ accept: 'looked fine' }), /not what was reviewed/);
+  assert.notEqual(last(r).state, 'success');
+});
+
+test('the same edit moved to another function is a new change', () => {
+  const r = rig();
+  const body = ['{', '  x', '  y', '  z', '  end', '}'];
+  const two = at => ['function one()', ...body, 'function two()', ...body].map((l, i) => (i === at ? '  pressed' : l)).join('\n');
+  r.push(two(3));
+  r.answers = [fine, bad(finding('high'))];
+  r.review();
+  r.push(two(10));
+  assert.equal(r.review().passed, false);
+});
+
+test('main taken in by hand, with something more in the merge, is a new change', () => {
+  const r = rig();
+  r.answers = [fine, fine];
+  r.review();
+  r.mainMoves();
+  fs.writeFileSync(path.join(r.work, 'a'), 'slipped in\n');
+  r.git('commit', '-qa', '--amend', '--no-edit');
+  r.git('push', '-qf', 'origin', 'change:refs/pull/7/head');
+  r.review();
+  assert.equal(r.asked.length, 2);
+});
+
+test('a pass against another branch does not cover what that branch adds to main', () => {
+  const r = rig();
+  r.git('push', '-q', 'origin', 'change:refs/heads/under');
+  r.base = 'under';
+  r.push('on top\n');
+  r.answers = [fine, fine];
+  r.review();
+  r.base = 'main';
+  r.review();
+  assert.equal(r.asked.length, 2);
+});
+
+test('and keeps it once that branch is in main', () => {
+  const r = rig();
+  r.git('push', '-q', 'origin', 'change:refs/heads/under');
+  const under = r.head();
+  r.base = 'under';
+  r.push('on top\n');
+  r.answers = [fine];
+  r.review();
+  r.git('checkout', '-q', 'main');
+  r.git('merge', '-q', '--no-ff', '-m', 'under', under);
+  r.git('push', '-q', 'origin', 'main');
+  r.git('checkout', '-q', 'change');
+  r.base = 'main';
+  r.review();
+  assert.deepEqual([r.asked.length, last(r).state], [1, 'success']);
+});
+
+test('two reviews of one pull request cannot run at once, and one that died is not in the way', () => {
+  const r = rig();
+  let second;
+  r.review({ ask: () => { try { r.review(); } catch (e) { second = e; } return fine; } });
+  assert.match(second.message, /being reviewed already/);
+  const lock = path.join(r.work, '.git/reviews/7.lock');
+  assert.equal(fs.existsSync(lock), false);
+  fs.writeFileSync(lock, String(execFileSync(process.execPath, ['-p', 'process.pid'])).trim());
+  r.push('2\n');
+  r.answers = [fine];
+  assert.equal(r.review().passed, true);
+});
+
+test('GitHub shows who reviewed, whoever it was', () => {
+  const r = rig();
+  r.answers = [bad(finding('high')), fine];
+  r.review();
+  assert.match(last(r).said, /^Codex, round 1 of 3: 1 high$/);
+  r.push('2\n');
+  r.review({ by: 'Jules' });
+  assert.match(last(r).said, /^Jules, round 2 of 3: passed/);
+});
+
+test('a pass by one reviewer is enough: the next one is not asked', () => {
+  const r = rig();
+  r.answers = [fine];
+  r.review({ by: 'Jules' });
+  r.review();
+  assert.equal(r.asked.length, 1);
+  assert.match(last(r).said, /^Jules/);
+});
+
+test('another reviewer can look at a change Codex has findings on', () => {
+  const r = rig();
+  r.answers = [bad(finding('high')), fine];
+  r.review();
+  assert.equal(r.review({ by: 'Jules' }).passed, true);
+});
+
+test('a named reviewer says which commit they read, and a later one is not covered', () => {
+  const r = rig();
+  const read = r.head();
+  r.push('2\n');
+  r.answers = [fine];
+  assert.throws(() => r.review({ by: 'Jules', at: read }), /has moved on/);
+  assert.equal(r.review({ by: 'Jules', at: r.head().slice(0, 7) }).passed, true);
+});
+
+test('who reviews: Codex unless named, and a named one brings the verdict', () => {
+  const file = path.join(temp(), 'found.json');
+  fs.writeFileSync(file, JSON.stringify(bad(finding('high'))));
+  assert.equal(reviewer({}).by, 'Codex');
+  assert.equal(reviewer({ by: 'Jules', at: 'abc1234', passed: true }).ask().verdict, 'approve');
+  assert.deepEqual(reviewer({ by: 'Jules', at: 'abc1234', findings: file }).ask().findings, [finding('high')]);
+  assert.throws(() => reviewer({ by: 'Jules', at: 'abc1234' }), /--passed or --findings/);
+  assert.throws(() => reviewer({ by: 'Jules', passed: true }), /--at/);
+  assert.throws(() => reviewer({ passed: true }), /--by/);
+  assert.throws(() => reviewer({ by: 'Claude Opus', at: 'abc1234', passed: true }), /Claude writes them/);
 });
 
 test('accepting needs the three rounds first', () => {

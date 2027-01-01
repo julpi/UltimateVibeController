@@ -42,18 +42,20 @@ launchctl kickstart -k gui/$(id -u)/com.vibecontroller.deck   # reload the deck
 
 Worktrees live in `.claude/worktrees/` inside the main checkout (ignored by git), as in the AgileOps repos. Tear one down with `trash .claude/worktrees/<name> && git worktree prune` (Trash, never `rm`).
 
-## Codex review before a merge
+## Review before a merge
 
-Codex (GPT-6.3-Astra, `low` effort) reviews every pull request and every later change to it. Claude settles the findings, and the two go round at most three times.
-`node tools/codex-review.js <number>` runs one round, on the Mac where the Codex plugin for Claude Code is signed in, and sets the status `codex-review` on the commit it read.
+Every pull request, and every later change to it, is reviewed by someone other than its author: a person or another agent. The status `review` on its last commit says it passed.
+Today that is Codex (GPT-6.3-Astra, `low` effort): `node tools/review.js <number>` runs one round, on the Mac where the Codex plugin for Claude Code is signed in.
+Another reviewer's result is recorded with `--by <name> --at <commit>` and `--passed` or `--findings <file>`.
+Claude writes the changes, so no Claude session counts as a reviewer, and Claude records a person's review only when that person said so. GitHub's own approvals are not used: everything is opened from one account, and GitHub lets nobody approve their own pull request.
 
 - Critical, high and medium findings block. Low ones are listed and do not.
-- Claude fixes a finding or answers it: `--replies <file>` gives Codex the answers in the next round.
-- After the third round with findings left, Jules decides: `--accept "<why>"` takes the change as it is, `--more` gives three more rounds. Never use either without Jules's word.
-- Taking in `main` keeps a pass as long as the pull request's own change stays the same. Anything else pushed needs a new review.
+- The author fixes a finding or answers it: `--replies <file>` gives Codex the answers in the next round.
+- After the third round with findings left, Jules decides: `--accept "<why>"` takes the change as it was last reviewed, `--more` gives three more rounds to a changed one. Never use either without Jules's word.
+- Taking in `main` keeps a pass as long as git merges it by itself. Anything else pushed, a conflict settled by hand too, needs a new review.
 - A pull request from someone else's copy is not reviewed here.
 
-The rounds and findings are kept in `.git/codex-review/<number>.json` of the main checkout; only the status goes on GitHub.
+The rounds and findings are kept in `.git/reviews/<number>.json` of the main checkout; only the status goes on GitHub.
 
 ## Take the original's new work
 
