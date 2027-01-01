@@ -79,8 +79,10 @@ function createPushToTalk({ gestures, voice, startMs = () => 250, log = () => {}
   }
 
   // A control was let go after `held` ms. True: handled here. `stale`: the control does something else
-  // now than when it was pressed, so only the dictation is ended and no tap counts.
-  function release(k, b, held, stale = false) {
+  // now than when it was pressed, so only the dictation is ended and no tap counts. `moved`: another chat
+  // is on screen than when it was pressed, so what was said is not sent there.
+  function release(k, b, held, stale = false, moved = false) {
+    const done = moved ? 'cancel' : 'finish';
     const w = waits.get(k.id);
     if (w) {
       waits.delete(k.id);
@@ -88,7 +90,7 @@ function createPushToTalk({ gestures, voice, startMs = () => 250, log = () => {}
       if (held > HOLD_MS) {
         log(`push-to-talk: ${k.id} released after ${held}ms`);
         gestures.forget(k.id);
-        if (w.session) voice.finish(w.session);
+        if (w.session) voice[done](w.session);
       } else {
         if (w.session && !w.joined) voice.cancel(w.session);
         if (stale) gestures.forget(k.id);
@@ -103,11 +105,11 @@ function createPushToTalk({ gestures, voice, startMs = () => 250, log = () => {}
     // A hold, or a tap too late to belong to the run before it: done talking.
     if (hold || (t.taps && !gestures.counting(k.id))) {
       log(`push-to-talk: ${k.id} ${hold ? `released after ${held}ms` : 'pressed again'}`);
-      end(t, 'finish');
+      end(t, done);
       last.delete(k.id);
     } else {
       t.taps++;
-      if (t.taps === (b.double ? 2 : b.triple ? 3 : 0)) end(t, 'cancel');
+      if (moved || t.taps === (b.double ? 2 : b.triple ? 3 : 0)) end(t, 'cancel');
     }
     if (stale) { gestures.forget(k.id); return true; }
     // Only a double or triple press is left for the gestures to find.

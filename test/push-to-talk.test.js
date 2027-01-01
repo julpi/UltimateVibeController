@@ -57,6 +57,17 @@ test('dictation starts when the button goes down', () => {
   assert.deepEqual(did, ['start']);
 });
 
+test('let go in another chat than it was pressed in: dictation stops, and nothing is sent there', () => {
+  for (const ms of [2000, 80]) {
+    did = [];
+    down();
+    wait(ms);
+    assert.equal(T.release(K, b, ms, false, true), true);
+    wait(1000);
+    assert.deepEqual(did, ['start', 'cancel claude']);
+  }
+});
+
 test('hold: talk, then send on release', () => {
   press(2000);
   wait(1000);

@@ -53,7 +53,7 @@ function run(script) {
         ${script}
         process.stdout.write(JSON.stringify(out), () => process.exit(0));
       })().catch(e => { console.error(e); process.exit(1); });`;
-    return JSON.parse(execFileSync(process.execPath, ['-e', code, SRC], { env: { ...process.env, HOME: home, DECK_TEST_HOME: home }, encoding: 'utf8', timeout: 40000 }));
+    return JSON.parse(execFileSync(process.execPath, ['-e', code, SRC], { env: { ...process.env, HOME: home, DECK_TEST_HOME: home }, encoding: 'utf8', timeout: 60000 }));
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 }
 
@@ -138,8 +138,20 @@ test('while the pad still marks the chat you left, keys that act on a chat do no
     // The app is at the other chat already, and the deck has not read the sessions since.
     await wait(600); show('s2'); emit('down', 'key', ship); await until2(() => /number 2\\b/.test(marked())); emit('up', 'key', ship);
     await wait(500); out.early = typed(); show('s1'); await until2(() => /number 1\\b/.test(marked())); await wait(600);
-    await press(ship + 1); out.then = typed();`);
-  assert.deepEqual(out, { stillOld: true, said: true, typed: 0, now: true, held: 0, early: 0, then: 1 });
+    // The same for what a long press does: on Plan, Reject and Voice.
+    const at = word => ['key', keys.findIndex((_, i) => texts(i).includes(word))];
+    let on = 1;
+    for (const c of [at('PLAN'), at('REJECT'), ['round', 0]]) {
+      on = 3 - on;
+      emit('down', ...c); await wait(900); show('s' + on); await until2(() => marked().includes('number ' + on)); emit('up', ...c);
+      await wait(1800); // long enough for what was said to be sent
+    }
+    // Dictation goes on and off again, and nothing is sent.
+    const did = sent.filter(m => ['keys', 'type', 'seq'].includes(m.op));
+    out.long = did.length - 2; out.enter = did.some(m => /ENTER/.test(m.keys) || m.enter);
+    const had = typed(); show('s1'); await until2(() => marked().includes('number 1')); await wait(600);
+    await press(ship + 1); out.then = typed() - had;`);
+  assert.deepEqual(out, { stillOld: true, said: true, typed: 0, now: true, held: 0, early: 0, long: 0, enter: false, then: 1 });
 });
 
 test('a key whose picture did not arrive, or has none yet, does nothing but say so', { skip }, () => {

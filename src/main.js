@@ -149,7 +149,7 @@ function onDone(cb, timeoutMs = 60000) {
 // is on screen.
 const ANSWERS = ['approve', 'reject'];
 // What acts on the session with the white border.
-const ON_TARGET = [...ANSWERS, 'stop', 'ship', 'plan', 'voice.toggle', 'voice.call', 'voice.hold', 'model.next', 'model.default', 'effort.down', 'effort.up', 'effort.apply'];
+const ON_TARGET = [...ANSWERS, 'composer.clear', 'stop', 'ship', 'plan', 'code-review', 'voice.toggle', 'voice.send-slow', 'voice.call', 'voice.hold', 'model.next', 'model.default', 'effort.down', 'effort.up', 'effort.apply'];
 function meantFor(answers) {
   const store = active();
   if (answers) return requestOn({ store, arriving: D.arriving(), closed: appClosed(activeProviderId()) });
@@ -1535,7 +1535,9 @@ function wire(d, name, { knobReleases = false } = {}) {
     const stale = cancelled || outdated(c.id, b);
     const late = waited(`press on ${c.id}`, since);
     if (late) showAlert(k.index);
-    if (talk.release(k, b, held, stale || late) || late) return;
+    const moved = !!k.target && k.target !== targetNow();
+    if (talk.release(k, b, held, stale || late, moved)) { if (moved) showAlert(k.index); return; }
+    if (late) return;
     if (stale) { log(`press on ${c.id} dropped: ${cancelled ? 'cancelled' : 'the layout changed while it was held'}`); return; }
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${c.row + 1}c${c.col + 1})`;
     log(`press ${where} -> ${b.single || b.face || 'nothing'}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > C.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
