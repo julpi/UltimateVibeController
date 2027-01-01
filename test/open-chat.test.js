@@ -26,7 +26,7 @@ function log(text, old) {
   if (text !== undefined) fs.writeFileSync(file, text);
   if (old !== undefined) fs.writeFileSync(path.join(dir, 'main1.log'), old);
   const chat = createOpenChat([dir]);
-  return { dir, file, read: chat.read, sure: chat.sure, where: chat.where, add: t => fs.appendFileSync(file, t) };
+  return { dir, file, read: chat.read, sure: chat.sure, certain: chat.certain, where: chat.where, add: t => fs.appendFileSync(file, t) };
 }
 
 test('the open chat is the last one the app logged', () => {
@@ -117,6 +117,21 @@ test('a log rewritten in place, and longer than before by the next look, is read
   fs.writeFileSync(l.file, FOCUS('local_b') + OTHER.repeat(40));
   assert.equal(l.read(), 'local_b');
   assert.equal(l.sure(), true);
+});
+
+test('certain() reads the log anew, so it also sees a chat named between two places that did not change', () => {
+  const END = `2026-12-31 20:00:00 [info] ${'the same '.repeat(40)}\n`;
+  const B = FOCUS('local_b');
+  for (const more of ['', END]) {
+    const l = log(FOCUS('local_a') + `${'x'.repeat(B.length - 1)}\n` + END);
+    assert.equal(l.read(), 'local_a');
+    assert.equal(l.certain(), true);
+    fs.writeFileSync(l.file, FOCUS('local_a') + B + END + more);
+    l.read();
+    assert.equal(l.certain(), false);
+    assert.equal(l.read(), 'local_b', 'and from then on it is right');
+    assert.equal(l.certain(), true);
+  }
 });
 
 test('a log rewritten in place with the same end is told by the line that named the chat', () => {

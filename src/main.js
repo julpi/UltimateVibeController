@@ -355,7 +355,9 @@ function questionHere() {
 }
 // The answer to that question: null once sent, or why it was not.
 function answerQuestion(ask, behavior, answers) {
-  const why = link.asksOf(ask.session)[0] === ask ? link.answer(ask.session, behavior, Math.max(aim.since(), questionSince), answers) : 'the question is gone';
+  const why = link.asksOf(ask.session)[0] !== ask ? 'the question is gone'
+    : ask.chat !== null && !getProvider('claude').openChatCertain() ? 'the app\'s log does not say for sure which chat is open'
+    : link.answer(ask.session, behavior, Math.max(aim.since(), questionSince), answers);
   log(`link: question ${behavior === 'allow' ? 'answered' : 'skipped'} on ${ask.chat || `rc_${ask.session}`}${why ? `: not sent, ${why}` : ''}`);
   return why;
 }
@@ -394,8 +396,9 @@ function openRequests(id) {
 // the same: how far the app's log was read when the deck last made sure of the chat, and the hook's list.
 const CARD_MS = 6000;
 function cardCommand(ask, cmd, done) {
-  const here = openChat() === ask.id;
-  const read = getProvider('claude').openChatWhere();
+  const claude = getProvider('claude');
+  const here = openChat() === ask.id && claude.openChatCertain();
+  const read = claude.openChatWhere();
   if (!here || !read) { log('card: the chat is not on screen any more'); done(false, null); return; }
   let found = null;
   const id = onDone(ok => { cardReads.delete(id); done(ok, found); }, 30000);
