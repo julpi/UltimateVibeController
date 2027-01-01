@@ -45,6 +45,7 @@ async function startClaude({ sim, plugin, url = '', model = 'haiku', env = proce
     },
   });
   const messages = [];
+  let usd = 0;
   let over = '';
   let errors = '';
   let buf = '';
@@ -52,7 +53,12 @@ async function startClaude({ sim, plugin, url = '', model = 'haiku', env = proce
     buf += d;
     const lines = buf.split('\n');
     buf = lines.pop();
-    for (const l of lines) try { messages.push(JSON.parse(l)); } catch {}
+    for (const l of lines) {
+      let m;
+      try { m = JSON.parse(l); } catch { continue; }
+      messages.push(m);
+      usd = Math.max(usd, m.total_cost_usd || 0);
+    }
   });
   child.stderr.on('data', d => { errors += d; });
   child.on('error', e => { over = e.message; });
@@ -94,8 +100,8 @@ async function startClaude({ sim, plugin, url = '', model = 'haiku', env = proce
     did: file => fs.existsSync(path.join(work, file)),
     // Throws when Claude is not there to be tested with.
     check,
-    // What it has cost so far, at the price without a plan.
-    spent: () => Math.max(0, ...messages.map(m => m.total_cost_usd || 0)),
+    // What its finished turns have cost, at the price without a plan.
+    spent: () => usd,
     // Asked first: killed outright, it leaves its entry in the list of running sessions.
     async stop() {
       if (!over) child.kill('SIGTERM');

@@ -26,6 +26,9 @@ test('the session under test: the command it was asked for, to the letter, in it
   assert.ok(!may({ ...bash('touch a'), cwd: os.homedir() }));
   for (const t of ['Write', 'Edit', 'Read', 'WebFetch', 'Agent', 'mcp__x__y']) assert.ok(!may({ tool_name: t, tool_input: {}, cwd: dir }), t);
   assert.ok(refuse({}, bash('touch a')));
+  // Not even when it is on the list.
+  for (const c of ['id', 'touch ../a', 'touch a; id', 'touch -t a', 'touch a\nid']) assert.ok(refuse({ commands: [c], in: dir }, bash(c)), c);
+  assert.equal(refuse({ commands: ['touch a; sleep 45; touch b'], in: dir }, bash('touch a; sleep 45; touch b')), '');
   assert.ok(refuse({ in: dir }, bash(undefined)));
 });
 

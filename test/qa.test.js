@@ -44,6 +44,7 @@ const check = kind => ({ name: kind, kind, passed: results[kind], ms: 1, ...(res
 const run = (more = {}) => qa({
   repo, number: 7, log: () => {}, feature: 'the new key',
   pull: () => ({ title: 'A change', body: '', head: { sha: git('rev-parse', 'change'), repo: { full_name: 'me/it' } }, base: { ref: 'main', repo: { full_name: 'me/it' } } }),
+  reviewed: () => true,
   status: (sha, state, text, context) => told.push({ sha, state, text, context }),
   work: {
     prepare() {},
@@ -193,6 +194,31 @@ test('some parts only: GitHub is told nothing, and it does not count', async () 
   assert.deepEqual(states(), ['pending', 'success']);
 });
 
+test('code nobody has reviewed is not run, except as a try', async () => {
+  const asked = [];
+  const reviewed = (sha, context) => { asked.push([sha, context]); return false; };
+  await assert.rejects(run({ reviewed }), /has not passed its code review/);
+  assert.deepEqual([asked, ran, told], [[[git('rev-parse', 'change'), 'review']], [], []]);
+  await run({ reviewed, trial: true });
+  assert.equal(ran.length, 2);
+});
+
+test('a Claude that was not seen to be guarded gets no task, however often it is asked', async () => {
+  const given = [];
+  let started = 0;
+  let stopped = 0;
+  const start = async () => { started++; return { ready: async () => { throw new Error('no guard'); }, ask: c => given.push(c), say: c => given.push(c), check() {}, spent: () => 0, stop: async () => { stopped++; } }; };
+  const at = desk({ tree: path.join(__dirname, '..'), folder: dir, start });
+  await at.open();
+  try {
+    for (const words of [['run', 'a'], ['run', 'a'], ['hello']]) await assert.rejects(at.run(['claude', ...words]), /no guard/);
+    await at.run(['restart']);
+    await assert.rejects(at.run(['claude', 'hello']), /no guard/);
+    assert.match(await at.run(['claude?']), /no session yet/);
+  } finally { await at.close(); }
+  assert.deepEqual([given, started, stopped], [[], 1, 1]);
+});
+
 test('a conflict with main fails; a pull request from elsewhere is not run', async () => {
   onMain('new', 'other');
   assert.equal((await run()).passed, false);
@@ -228,7 +254,7 @@ test('the made-up model does what the checks ask for; every kind has checks', ()
 });
 
 // A deck that answers when it is told to: what `hands` measures of it.
-function slowDeck({ down = 0, up = 0, redraw = false } = {}) {
+function slowDeck({ down = 0, up = 0, redraw = false, other = () => {} } = {}) {
   const faces = { key8: '<svg><text >APPROVE</text></svg>' };
   const watchers = new Set();
   const after = (ms, f) => new Promise(r => setTimeout(() => { f(); watchers.forEach(w => w()); r(); }, ms));
@@ -238,10 +264,13 @@ function slowDeck({ down = 0, up = 0, redraw = false } = {}) {
     watch(f) { watchers.add(f); return () => watchers.delete(f); },
     async until(test, ms) { const end = Date.now() + ms; while (!test()) { if (Date.now() > end) throw new Error('not within'); await new Promise(r => setTimeout(r, 2)); } },
     down: () => after(down, () => { if (redraw) faces.key8 = faces.key8.replace('<svg>', '<svg> '); }),
-    up: id => after(up, () => { if (id === 'key8') faces.key8 = faces.key8.replace('</svg>', '<rect fill="#22c55e" opacity="0.28"/></svg>'); else sim.sent.push({}); }),
-    turn: () => after(up, () => { faces.strip3 = '<svg><text >HIGH</text></svg>'; }),
+    up: id => after(up, () => { if (id === 'key8') faces.key8 = faces.key8.replace('</svg>', '<rect fill="#22c55e" opacity="0.28"/></svg>'); else sim.sent.push({ keys: '{ESC}' }); }),
+    turn: () => after(up, () => { faces.strip3 = '<svg><text >EFFORT</text><text >xhigh</text></svg>'; }),
   };
-  return sim;
+  // Something else happens at once.
+  const { down: press, turn } = sim;
+  const meanwhile = f => (...a) => { setTimeout(() => { other(sim, faces); watchers.forEach(w => w()); }, 20); return f(...a); };
+  return { ...sim, down: meanwhile(press), turn: meanwhile(turn) };
 }
 const reactions = async (options, act) => { const slow = []; await act(hands(slowDeck(options), slow, 150)); return slow; };
 
@@ -249,11 +278,14 @@ test('how long a control takes: from the touch to what answers that control, wha
   const key = h => h.press('APPROVE');
   assert.deepEqual(await reactions({}, key), []);
   const late = /reacted after (1[5-9]|2)\d\d? ms/;
+  const stops = { does: ({ sent }) => sent.some(c => c.keys === '{ESC}') };
+  const other = (sim, faces) => { sim.sent.push({ op: 'open' }); sim.log.push('gesture single on key1'); faces.strip1 = '<svg><text >xhigh</text></svg>'; };
   const [blocked, redrawn, round, knob] = await Promise.all([
     reactions({ down: 200, up: 200 }, key),       // the deck does not even take the press
     reactions({ up: 200, redraw: true }, key),    // the key is redrawn for another reason first
-    reactions({ up: 200 }, h => h.press('round2')),
-    reactions({ up: 200 }, h => h.turn(1)),
+    reactions({ up: 200, other }, h => h.press('round2', stops)),
+    reactions({ up: 200, other }, h => h.turn(1, 'xhigh')),
   ]);
+  await assert.rejects(reactions({}, h => h.press('round2')), /say what its press does/);
   for (const slow of [blocked, redrawn, round, knob]) { assert.equal(slow.length, 1); assert.match(slow[0], late); }
 });

@@ -18,6 +18,10 @@
 // For one feature, npm test runs only when main has moved on since the change was made, because nobody
 // has tried the two together, and a check with a real Claude is not done with a made-up model as well.
 //
+// The change's own code runs here under your account, as its npm test does: its checks, its simulator, its
+// packages. So it has to be of this repository, and reviewed: its last commit needs the status `review`
+// first. Only --try goes without, for who wrote the change.
+//
 // A pass counts for the merged tree and the feature it was given for. Run again, it answers at once while
 // they are the same, and tests again when main or the change has moved on.
 // Exit code: 0 passed, 2 failed, 1 it broke, which says nothing about the change: run it again.
@@ -48,9 +52,9 @@ function choose(checks, words) {
   return checks.filter(c => chosen.has(c));
 }
 
-// pull(): the pull request as GitHub gives it. status(sha, state, text, context): tells GitHub.
+// pull(): the pull request as GitHub gives it. reviewed(sha, context): whether that status says success. status(sha, state, text, context): tells GitHub.
 // work: how each part is done, { tests, checks, tester }, for tests of this file.
-async function qa({ repo, number, pull, status, work, feature = '', words = [], full = false, pad = 'made-up', tried = '', only = null, trial = !!only, log = console.log, env = process.env }) {
+async function qa({ repo, number, pull, reviewed, status, work, feature = '', words = [], full = false, pad = 'made-up', tried = '', only = null, trial = !!only, log = console.log, env = process.env }) {
   if (!full && !feature && !only && !tried) throw new Error('say what to test: --feature "what it changes, and what a person does with it". Everything is --full, for a release');
   const git = (...args) => execFileSync('git', args, { cwd: repo, env, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const p = pull();
@@ -99,6 +103,8 @@ async function qa({ repo, number, pull, status, work, feature = '', words = [], 
   const before = !trial && past.findLast(e => e.tree === tree && (pad !== 'real' || e.pad === 'real') && covers(e));
   if (before && before.passed) return done({ ...before, head }, true);
 
+  const review = p.base.ref === 'main' ? 'review' : `review into ${p.base.ref}`;
+  if (!trial && !reviewed(head, review)) throw new Error(`${head.slice(0, 7)} has not passed its code review (the status "${review}"), and its code would run here under your account`);
   tell('pending', `Testing it ${merged}`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-'));
   const copy = path.join(dir, 'tree');
@@ -190,6 +196,8 @@ if (require.main === module) {
   qa({
     repo: ROOT, number, only, feature: after('--feature'), words: list('--checks'), full: args.includes('--full'), tried: after('--tried'), pad: on === 'pad' ? 'real' : 'made-up', trial: !!only || args.includes('--try'), work,
     pull: () => gh(`repos/${name}/pulls/${number}`),
+    // The newest of each context.
+    reviewed: (sha, context) => gh(`repos/${name}/commits/${sha}/status?per_page=100`).statuses.some(s => s.context === context && s.state === 'success'),
     status: (sha, state, description, context) => gh('-X', 'POST', `repos/${name}/statuses/${sha}`, '-f', `state=${state}`, '-f', `context=${context}`, '-f', `description=${description}`),
   }).then(out => process.exit(out.passed ? 0 : 2), e => { console.error(`QA did not finish: ${e.message}`); process.exit(1); });
 }

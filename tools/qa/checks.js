@@ -63,7 +63,7 @@ const CHECKS = [
   {
     name: 'Stop ends a turn', kinds: ['mock'], open: 'docs',
     async run({ sim, press, until }) {
-      await press('round2');
+      await press('round2', { does: ({ sent }) => sent.some(c => c.keys === '{ESC}' && c.target === 'claude') });
       await until(() => sim.session('docs').state === 'done', 'the session stops');
     },
   },
@@ -80,18 +80,19 @@ const CHECKS = [
   {
     name: 'dictation: one press starts it, the next sends it', kinds: ['mock'], open: 'export',
     async run({ sim, press, until }) {
-      await press('round1');
+      const dictates = { does: ({ sent }) => sent.some(c => c.keys === '#d' && c.target === 'claude') };
+      await press('round1', dictates);
       await until(() => sim.sent.length === 1, 'it starts');
       await rest(900);
       must(sim.sent.length === 1, 'something was sent before the second press');
-      await press('round1');
+      await press('round1', dictates);
       await until(() => typed(sim, s => s.includes('ENTER')).length === 1, 'it is sent');
     },
   },
   {
     name: 'the knob sets the effort of the chat on screen', kinds: ['mock'], open: 'export',
     async run({ sim, turn, until }) {
-      await turn(1);
+      await turn(1, 'xhigh');
       await until(() => sim.session('export').effort === 'xhigh', 'one step up');
       must(sim.session('login').effort === 'high', 'another session changed too');
     },
@@ -180,7 +181,7 @@ const CHECKS = [
       await until(() => claude.did('started'), 'it starts', 20000);
       const turns = () => claude.messages.filter(m => m.type === 'result').length;
       await rest(600);
-      await press('round2');
+      await press('round2', { does: ({ log }) => log.some(l => l.includes(`link: stop on rc_${claude.id()}: done`)) });
       await until(() => turns() > 0, 'the turn ends', 15000);
       must(!claude.did('finished'), 'it went on to the end');
     },

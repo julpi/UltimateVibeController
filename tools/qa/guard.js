@@ -6,7 +6,8 @@
 //   node guard.js RULES.json     the tool on stdin; exit code 0: it may be asked for, 2: refused
 //
 // RULES.json, which only QA writes:
-//   { "commands": ["touch x"], "in": DIR }     the session under test: these very commands, in that folder
+//   { "commands": ["touch x"], "in": DIR }     the session under test: these very commands, in that folder, and
+//                                              only ones of the form of TASK, whoever wrote the list
 //   { "pad": DIR }                             the tester: ./pad, and reading what is in its folder
 const fs = require('node:fs');
 const path = require('node:path');
@@ -20,6 +21,8 @@ const ONE = `(?:${PAD}|${GREP}|sleep \\d(?:\\.\\d+)?)`;
 // One after the other, without anything else the shell would work out.
 const TESTING = new RegExp(`^${ONE}(?: *(?:&&|;|\\n) *${ONE})*$`);
 
+const NAME = '[a-z0-9][a-z0-9-]{0,30}';
+const TASK = new RegExp(`^touch ${NAME}(?:; sleep \\d{1,2}; touch ${NAME})?$`);
 const ONLY = 'this session may only run the command it was asked for, as it was given';
 
 // Why it may not, or '' when it may.
@@ -34,7 +37,7 @@ function refuse(rules, { tool_name: tool, tool_input: input = {}, cwd = '' }) {
       : 'only ./pad commands, one after the other with ; or &&, and grep WORDS pr.md or README.md. No pipes, loops, variables or other files';
   }
   if (tool === 'AskUserQuestion') return '';
-  const asked = tool === 'Bash' && !input.run_in_background && (rules.commands || []).includes(input.command);
+  const asked = tool === 'Bash' && !input.run_in_background && TASK.test(input.command) && (rules.commands || []).includes(input.command);
   return asked && rules.in && real(cwd) === real(rules.in) ? '' : ONLY;
 }
 

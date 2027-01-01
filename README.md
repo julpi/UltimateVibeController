@@ -747,6 +747,10 @@ report says how much. They run under your account, so `tools/qa/guard.js` refuse
 all but this: the session under test may run the one command it was asked for (such as `touch made-by-claude`, in an
 empty folder), and the tester its simulated pad and the files in its own folder.
 
+The guard is for those two, not for the change. The change's own code (its checks, simulator and packages) runs
+under your account too, as with `npm test`. So only pull requests of this repository are run, and only once the
+status `review` on their last commit says their code was reviewed (`--try` goes without).
+
 While you work on a change, `-- 24 --only mock,scripted` runs some parts and tells
 GitHub nothing (`scripted` is `real` with a made-up model).
 

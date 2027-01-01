@@ -22,8 +22,7 @@ function find(sim, what, places = new Map()) {
   return wordsOn(sim).get(what.toLowerCase()) || sim.keyOf(what) || places.get(what.toLowerCase());
 }
 
-// `linked`: the keys act on a real Claude session.
-function hands(sim, slow, answerMs = ANSWER_MS, linked = false) {
+function hands(sim, slow, answerMs = ANSWER_MS) {
   const places = wordsOn(sim);
   const until = async (test, what, ms = 8000) => {
     try { await sim.until(test, ms); } catch (e) { throw new Error(`not seen within ${ms / 1000} s: ${what}\n${e.message.split('\n').slice(1).join('\n')}`); }
@@ -41,12 +40,14 @@ function hands(sim, slow, answerMs = ANSWER_MS, linked = false) {
     const ms = Math.round(first - from);
     if (ms > answerMs) slow.push(`${what} reacted after ${ms} ms`);
   };
-  // `by`: 'window' presses in the pad's window.
-  const press = async (what, { by = 'cable' } = {}) => {
+  // `by`: 'window' presses in the pad's window. `does`: needed for the round buttons and the knob, which have
+  // no screen: whether what came since, { sent, log }, holds what this very press should bring about.
+  const press = async (what, { by = 'cable', does } = {}) => {
     await until(() => find(sim, what, places), `a key that says ${what}`);
     const id = find(sim, what, places);
     const touch = op => (by === 'window' ? sim.window({ op, control: id }) : sim[op](id));
     const key = id.startsWith('key');
+    if (!key && !does) throw new Error(`${what} has no screen: say what its press does`);
     if (key) await until(() => !flashOf(sim.svg(id)), `${what} done with the press before`);
     const [sent, said] = [sim.sent.length, sim.log.length];
     await timed(what, async () => {
@@ -54,13 +55,14 @@ function hands(sim, slow, answerMs = ANSWER_MS, linked = false) {
       down.catch(() => {});
       await wait(30); // the finger does not wait for the deck either
       await Promise.all([down, touch('up')]);
-    // The round buttons and the knob have no screen: what counts is what the deck does, and with a session
-    // that is told directly, which may take its time, that the deck took the press.
-    }, () => (key ? flashOf(sim.svg(id)) : sim.sent.length > sent || (linked && sim.log.slice(said).some(l => / press |gesture /.test(l)))));
+    }, () => (key ? flashOf(sim.svg(id)) : does({ sent: sim.sent.slice(sent), log: sim.log.slice(said) })));
   };
-  // The level on the strip moves with every step.
-  const words = () => ['strip1', 'strip2', 'strip3'].map(id => sim.texts(id).join(' ')).join('|');
-  const turn = by => { const before = words(); return timed('the knob', () => sim.turn(by), () => words() !== before); };
+  // `level`: the effort the strip should then show.
+  const turn = (by, level) => {
+    const shown = () => ['strip1', 'strip2', 'strip3'].some(id => { const t = sim.texts(id); return t.includes('EFFORT') && t.includes(level); });
+    if (shown()) throw new Error(`the strip shows ${level} already`);
+    return timed('the knob', () => sim.turn(by), shown);
+  };
   const shows = (what, word, ms) => until(() => { const id = find(sim, what, places); return id && word.test(sim.texts(id).join(' ')); }, `${what} showing ${word}`, ms);
   return { until, press, turn, shows };
 }
@@ -81,7 +83,7 @@ async function one(check, kind, { tree, sessions, model, realModel, answerMs, pa
   const usd = () => (kind === 'real' && claude ? { usd: claude.spent() } : {});
   const sim = await startSim({ pad, ...(mock || check.beside ? { sessions, open: check.open || 'login' } : {}) });
   try {
-    const hand = hands(sim, slow, answerMs, !mock);
+    const hand = hands(sim, slow, answerMs);
     if (!mock) claude = await startClaude({ sim, plugin: path.join(tree, 'plugin'), ...(kind === 'scripted' ? { url: model.url } : { model: realModel }) });
     const ready = () => claude.ready();
     await check.run({ sim, claude, ready, ...hand });
