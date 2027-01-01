@@ -8,18 +8,18 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-function createLayoutWatch({ file, loadConfig, configError, resolve, stamp = null, log = () => {}, repaint = () => {}, onError = () => {}, debounceMs = 150, retryMs = 10000 }) {
+function createLayoutWatch({ file, loadConfig, configError, resolve, stamp = null, log = () => {}, repaint = () => {}, onConfig = () => {}, onError = () => {}, debounceMs = 150, retryMs = 10000 }) {
   // The layout in force: input and drawing both read it, and it changes only in check(), right
   // before the repaint, so a key never acts on a binding its face does not show yet.
   let last = null;
-  let shown = null;  // JSON of the layouts (common and per app, with their pages) last announced, to repaint only on real changes
+  let shown = null;  // JSON of the layouts (common and per app, with their pages and colours) last announced, to repaint only on real changes
   let reported = '[]'; // JSON of the problems last logged, to log each new set once
   let failed = null;  // why the default layout stands in for the file's, while it does
   let seen = null;    // stamp() of the config.json last checked
   let timer = null;
   let watcher = null;
 
-  const picture = r => JSON.stringify([r.controls, r.pages, r.apps]);
+  const picture = r => JSON.stringify([r.controls, r.pages, r.effortColors, r.apps]);
 
   function current() {
     return last || (last = resolve(loadConfig()));
@@ -31,11 +31,14 @@ function createLayoutWatch({ file, loadConfig, configError, resolve, stamp = nul
     const cfg = loadConfig();
     const unreadable = configError();
     const r = resolve(unreadable ? {} : cfg);
+    // Before anything is said about the file: the other settings, the language among them. A file
+    // that cannot be read leaves them as they are.
+    if (!unreadable) onConfig(cfg);
     const err = unreadable ? `config.json cannot be read (${unreadable})` : r.error || null;
     if (err !== failed) {
       log(err ? `${err}; the default layout is used until it is fixed` : `${path.basename(file)} can be used again`);
       failed = err;
-      onError(err);
+      onError(err, unreadable);
     }
     const prev = last;
     last = r;

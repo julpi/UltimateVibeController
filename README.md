@@ -49,6 +49,12 @@ nine controls.
 
 <img src="docs/cheatsheet.png" width="600" alt="Cheat sheet: what a press and a hold do on every key, round button and the knob, in the default layout">
 
+A thick white border marks the session the keys act on: the chat on screen in the Claude app, or the
+`claude rc` session you chose. No key has it when that session is on another page or not listed, when
+no chat is open, while the app is still opening one, or when the app does not tell which one is on
+screen (always so in Codex and Antigravity).
+A session inside a project has it on its own key, so you see it once you open the project.
+
 The same, with each app's keystrokes (regenerate the picture with `node tools/cheatsheet.js`):
 
 | Key | Tap | Hold |
@@ -65,7 +71,7 @@ The same, with each app's keystrokes (regenerate the picture with `node tools/ch
 | **Page** | Next page of sessions (1-6, 7-12) | Cycle auto → Claude → Codex → Antigravity → remote PCs (only apps that are running) |
 | **Voice** (round) | Tap to start talking, tap again to send (Claude: `Ctrl+D`, Codex: `Ctrl+Shift+D`, Antigravity: `Ctrl+M`). Tap twice for a [voice call](#voice-calls) (Claude on macOS) | Push-to-talk: talk while it is down, let go to send. While already listening: send, with extra time to finish |
 | **Stop** (round) | Halt the agent (Claude: `Esc`, Codex: double `Esc`, Antigravity: `Ctrl+D`) | |
-| **Knob** | Turn: reasoning low → max (Claude/Codex), applied once the knob rests (`effortApplyMs`). Same colours in every app: grey, green, amber, red, and purple for the model's top level; hollow bars mean not applied yet · Press: nothing for now | |
+| **Knob** | Turn: reasoning low → max (Claude/Codex), applied once the knob rests (`effortApplyMs`). Same colours in every app: grey, green, amber, red, and purple for the model's top level (yours: [`effortColors`](#layout)); hollow bars mean not applied yet · Press: nothing for now | |
 
 ## Setup
 
@@ -180,7 +186,7 @@ folder without the plugin, has an outlined **RC** tag: you see whether it works,
 but its keys only flash an alert. Restart `claude rc` to drive it.
 
 - An rc session takes a slot like any other, with an **RC** tag. Tap it and the action keys drive
-  it: the tag and a ring turn white. Tap a desktop session, or bring the Claude app to the front, to
+  it: the tag turns white. Tap a desktop session, or bring the Claude app to the front, to
   go back. With Claude Desktop closed, a single rc session is picked for you; with several, tap one.
 - **Approve** and **Reject** show the tool, what it wants to do, and the session. They answer
   that one request, and you can still answer it on the phone instead: the first answer counts. Long
@@ -204,6 +210,10 @@ While the deck runs, a small pad icon sits in the menu bar. Its menu has:
 - **Open Sample Config**: opens `config.example.json`, every setting at its default, copied next to
   `config.json` each time the deck starts. Copy the lines you want into `config.json`; edits to the
   sample itself are not read.
+- **Language**: of every text the deck shows, on the pad and in this menu. **Use System** (the
+  default) follows the Mac's own language, or English where the deck does not have it.
+- **Region**: how dates, times and numbers are written, apart from the language, with an example
+  beside each country. **Use System** (the default) follows the Mac's own region.
 - **Quit Vibe Controller**: unloads the LaunchAgent (so it is not restarted), puts the pad to
   sleep and removes the icon. Start it again by logging in again, or with
   `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.vibecontroller.deck.plist`.
@@ -211,6 +221,28 @@ While the deck runs, a small pad icon sits in the menu bar. Its menu has:
 The icon is a small Swift helper (`src/menubar/DeckMenu.swift`), compiled with `swiftc` (Xcode
 Command Line Tools) into the deck folder the first time the deck starts, and again whenever the
 source changes. Set `"menubar": false` in `config.json` to go without it.
+
+### Language and region
+
+A choice in either menu shows on the pad at once. It is saved as `"language"` and `"region"` in
+`config.json`, where both can also be written by hand, on Windows too:
+
+- **`language`**: `"system"`, `"en"` or `"it"`.
+- **`region`**: `"system"`, a country (`"IT"`, `"CH"`), or a full locale where a country has more than
+  one way (`"fr-CA"`). Formats come from Node, which knows every country. Separators or date styles
+  changed by hand in System Settings are not read. So far the only things on the pad this can touch
+  are large counts: it shows no date, clock time or decimal yet.
+
+Project and session names, tool requests, models and effort levels (`high`, `xhigh`) come from the
+apps and stay as they are. So do names you give keys yourself (`label`). The log, the setup scripts
+and the files for layout editors are in English.
+
+To add a language, copy `src/lang/en.json` to `src/lang/<code>.json` and translate the values: it is
+on the menu by itself. Code that draws a text reads it with `t('some.key')` from `src/locale.js`, and
+prints a number, date or time with `number()`, `date()` or `time()` from there. `npm test` fails when
+a language lacks a text, when a text is written into the drawing code, or when a word does not fit
+its screen. On the deck itself a text a language lacks is shown in English, and one missing in English
+too as its key.
 
 ### Mac shortcuts
 
@@ -338,9 +370,25 @@ changing a setting.
   again past this time (default `5000`); releasing after that does nothing, so a long press
   is a way to change your mind.
 - **`dimUnavailable`**: draw keys that can do nothing right now under a black veil of this
-  opacity, from 0 to 1 (try `0.6`); 0 or unset turns it off. Approve and Reject dim when no
-  session is waiting on you, Stop when none is working, Needs you when nothing needs you, and
-  Project when there are no projects. Dimmed keys still respond to presses.
+  opacity, from 0 to 1 (default `0.6`); 0 turns it off. They follow what
+  the keys act on, and change with it, whether you move on the pad or in the app:
+  - Approve and Reject light while the chat on screen in the Claude app has an open card (a
+    permission or a plan), and Stop while that chat is working. A question with choices lights only
+    Needs you: you answer it in the app. A card in another chat
+    lights Needs you, not them: go to it with Needs you or its session key. A chat that ended its
+    turn and waits for your reply lights only Needs you.
+  - Once the keys drive a `claude rc` session (you tapped it, Needs you took you there, or it is the
+    only one and the Claude app is closed), its own permission request or turn decides. Opening a
+    chat in the app, or going to the app, hands the keys back to the chat on screen.
+  - Ship, Plan and Review dim with Approve, Reject and Stop when no chat is open in the Claude app,
+    or the app is closed, and no `claude rc` session is chosen. Then none of them sends anything.
+  - Needs you dims when nothing needs you, and Project when there are no projects.
+
+  Which chat is on screen comes from the Claude app's log (`main.log`). When that does not tell, and
+  in the other apps, a card in any chat of the app counts.
+  Dimmed keys still respond to presses, except that Approve, Reject and Stop send nothing while what
+  they are for is in a chat that is not on screen, nor Approve and Reject while the chat on screen
+  only has a question open.
 - **`pageCycle`**: which apps holding Page cycles through. `"all"` (the default) offers every
   supported app; `"running"` offers only the ones that are open (on macOS the list follows apps
   opening and quitting; on Windows it is checked once a minute). On a closed app (macOS), New opens
@@ -418,6 +466,21 @@ The deck picks up a saved change at once; no restart.
   10 pages reach 60 sessions. `page.toggle` and `page.prev` turn the page and skip empty pages
   past the second; without either on some control there is one page. Sessions that fit nowhere
   count as overflow on the Page key.
+- **`effortColors`**: the colour of each effort level, as `#rgb` or `#rrggbb`, the same in every app.
+  List only the ones to change:
+
+  ```json
+  "layout": {
+    "version": 1,
+    "effortColors": { "medium": "#3b82f6", "top": "#ffffff" }
+  }
+  ```
+
+  The names are `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`, any other level an app
+  offers, and `top`: the highest level the model offers, whatever it is called. A level you colour
+  shows its colour even where it is the highest, unless you set `top` too. A model
+  with a single level has no top one: that level keeps its own colour. A value that is not a
+  colour is named in `deck.log`, and the default stays.
 - **Strip widgets**: each strip screen's `face` is one of `effort`, `voice`, `stop`, `model`,
   `next` (how many sessions need you), `project`, `page`, `sessions` (a dot per session, in its
   state's colour) or `blank`, whatever the control below it does. `"span": 2` or `3` makes a widget

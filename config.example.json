@@ -1,6 +1,9 @@
 {
   "$comment": "Every setting at its default (macOS values for the shortcuts). Copy the ones you want to change into config.json, next to this file. What each one does: README, Tuning.",
 
+  "language": "system",
+  "region": "system",
+
   "brightness": 60,
   "keyPx": 96,
   "stripPx": 80,
@@ -16,7 +19,7 @@
 
   "holdCancelMs": 5000,
   "tapWindowMs": 350,
-  "dimUnavailable": 0,
+  "dimUnavailable": 0.6,
   "pageCycle": "all",
   "effortApplyMs": 700,
   "voiceSendMs": 1000,
@@ -29,6 +32,10 @@
   "layout": {
     "version": 1,
     "pages": 2,
+    "effortColors": {
+      "none": "#6f7380", "minimal": "#6f7380", "low": "#a3a7b3", "medium": "#22c55e",
+      "high": "#f59e0b", "xhigh": "#ef4444", "max": "#e11d74", "top": "#a855f7"
+    },
     "controls": {
       "key1":   { "face": "assistant", "slot": 1, "single": "assistant.open", "long": "slot.hide" },
       "key2":   { "face": "slot", "slot": 2, "single": "slot.jump", "long": "slot.hide" },

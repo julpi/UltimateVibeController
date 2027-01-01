@@ -6,6 +6,7 @@
 //   protocol.js     the byte layouts (the only file that cares about the wire format)
 //   controls.js     the physical pad: keys, round buttons, knob, strip screens
 //   layout.js       what each control does and shows (default-layout.json + config.json)
+//   locale.js       every text, in the language chosen (lang/), and number and date formats
 //   actions.js      everything the deck can do, by name
 //   pictures.js     your own pictures on keys, loaded once and watched
 //   gestures.js     single, double, triple and long press
@@ -14,6 +15,8 @@
 //   providers/      session readers, deep links, models, keystroke maps per app
 //   link.js         the line to `claude rc` sessions (the deck-link plugin, plugin/)
 //   aim.js          which rc session the action keys drive
+//   open-chat.js    which chat the Claude app has on screen
+//   target.js       which session the keys act on
 //   store.js        builds the session list from a provider's snapshot (sticky slots, projects)
 //   painter.js      puts the faces on the pad one at a time, so a press never waits for all
 //   freeze.js       tells presses that waited while the deck stood still
@@ -24,6 +27,8 @@ const path = require('node:path');
 const http = require('node:http');
 const { spawn, execFile } = require('node:child_process');
 
+const L = require('./locale');
+const { t } = L;
 const R = require('./render');
 const { createShow } = require('./easter-egg');
 const C = require('./controls');
@@ -32,12 +37,16 @@ const Layout = require('./layout');
 const { Deck, isPresent } = require('./device');
 const { Store, loadConfig, configError, configStamp, DECK_DIR, STATE_DIR, CONFIG_FILE, readJson } = require('./store');
 const { createLayoutWatch } = require('./layout-watch');
+const { saveSetting } = require('./config-edit');
 const { createPictures } = require('./pictures');
 const { writeEditorFiles } = require('./editor-files');
 const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
 const { createLink } = require('./link');
+const { readyHelper } = require('./menubar-build');
 const { createAim } = require('./aim');
+const { targetOf } = require('./target');
+const { createArrival } = require('./open-chat');
 const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
 const { createProjectPage, canGroup } = require('./project-page');
 const { createPushToTalk } = require('./push-to-talk');
@@ -259,6 +268,7 @@ const aim = createAim({
   visible: key => getStore('claude', 'local').all.has(key),
   alone: () => appClosed('claude', 'local'),
 });
+const arrival = createArrival(); // the desktop chat the pad last opened
 // The rc session the action keys drive now, with what was set from here on top, or null.
 function aimed() {
   if (activeProviderId() !== 'claude' || activeHost() !== 'local') return null;
@@ -384,7 +394,7 @@ function sourceInfo() {
   const prov = activeProvider();
   const st = active();
   return {
-    label: host === 'local' ? 'THIS PC' : host,
+    label: host === 'local' ? t('page.thisPc') : host,
     remote: host !== 'local',
     forced: mode !== 'auto' && !isProviderMode(mode),
     online: st.online,
@@ -405,10 +415,15 @@ const layoutWatch = createLayoutWatch({
     updateProject();
     repaintAll();
   },
-  onError: e => { layoutError = e; tellMenubar(); },
+  onConfig: cfg => {
+    const { changed, problems } = L.apply(cfg);
+    for (const p of problems) log(p);
+    if (changed) localeChanged();
+  },
+  onError: (e, unreadable) => { layoutError = e && { text: e, unreadable }; tellMenubar(); },
 });
 let menubar = null;     // the menu bar helper's process (startMenubar)
-let layoutError = null; // why the default layout stands in for the one in config.json
+let layoutError = null; // { text, unreadable }: why the default layout stands in for the one in config.json
 const pictures = createPictures({ dir: DECK_DIR, log, changed: () => repaintAll() });
 const layout = () => Layout.forApp(layoutWatch.current(), activeProviderId());
 // The assistant of an app on a PC, if it has one (assistant-page.js). It has a key on the first page
@@ -444,8 +459,13 @@ const pageCount = () => Math.min(layout().pages, Math.max(2, pagesInUse()));
 // Inside a project the key names its session instead of a position.
 const slotFor = b => (b.face !== 'slot' ? null : 'thread' in b ? projectPage.session(b.thread) : active().slot(b.slot - 1 + page * slotsPerPage()));
 
-// What the keys with a fixed face are called.
-const FACE_NAMES = { new: 'New', approve: 'Approve', reject: 'Reject', ship: 'Ship', plan: 'Plan', voice: 'Voice', stop: 'Stop' };
+// The session the keys act on, whose key gets the white border. Worked out once per redraw.
+let target = null;
+function updateTarget() {
+  // On the assistant's own page Approve and Reject answer its subthreads, not the chat on screen.
+  target = D.assistantWaiting() !== undefined ? null
+    : targetOf({ aimed: aimed(), store: active(), arriving: D.arriving(), closed: appClosed() });
+}
 
 // A key's face with its own picture, symbol or name on it, where the layout gives it one. A
 // picture that cannot be read leaves the face as it was.
@@ -457,14 +477,14 @@ function faceFor(b) {
       title: aimed().title, tool: ask.tool, text: ask.summary, more: link.asksOf(ask.session).length - 1,
     });
   }
-  const over = b.face === 'focus.next' ? R.commandFace('page', `${projectPage.page() + 1} of ${projectPage.pages()}`) : R.assistantPageFace(b, assistantPage, tick);
+  const over = b.face === 'focus.next' ? R.commandFace('page', t('page.of', { page: projectPage.page() + 1, pages: projectPage.pages() })) : R.assistantPageFace(b, assistantPage, tick);
   if (over) return over;
   const image = pictures.get('image', b.image);
   if (Layout.LIVE_FACES.includes(b.face)) {
     const svg = liveFace(b);
     return svg && image ? R.behindFace(svg, image) : svg;
   }
-  const label = b.label ?? FACE_NAMES[b.face] ?? '';
+  const label = b.label ?? R.faceName(b.face);
   // Approve and Reject glow while the key's own single press can act.
   const inactive = unavailable(b.single);
   if (image) return R.pictureFace(image, label, { name: b.face, inactive });
@@ -486,12 +506,10 @@ function liveFace(b) {
       return R.slotFace({ ...s, aimed: !!on && s.key === on.key, connected: link.connected(s.cliSessionId) }, tick);
     }
     case 'model': return R.modelFace(shownModel(), picksHeld(prov) ? heldLabel(prov) : !!modelPick, prov);
-    case 'effort': { const e = effortView(prov); return R.effortFace(e.level, e.pending, tick, e.efforts); }
+    case 'effort': { const e = effortView(prov); return R.effortFace(e.level, e.pending, tick, e.efforts, layout().effortColors); }
     case 'next': {
       const list = A.needsYou(D);
-      const err = list.some(s => s.state === 'error');
-      return R.commandFace('next', list.length ? 'Needs you' : 'All clear',
-        list.length ? { accent: err ? R.COLORS.error : R.COLORS.input, badge: String(list.length) } : {});
+      return R.nextFace(list.length, list.some(s => s.state === 'error'));
     }
     case 'assistant': return R.assistantFace(assistantPage.summary());
     case 'page': return assistantPage.isOpen()
@@ -506,11 +524,11 @@ function liveFace(b) {
       const elsewhere = st.needsMe(false).length;
       if (assistantPage.isPlace()) {
         const s = assistantPage.summary();
-        return R.projectFace(s.name, 0, 0, s.waiting + s.failed, here + elsewhere, 'ASSISTANT');
+        return R.projectFace(s.name, 0, 0, s.waiting + s.failed, here + elsewhere, t('project.assistant'));
       }
       if (projectPage.isPlace()) {
         const inside = projectPage.needs().length;
-        return R.projectFace(projectPage.name(), 0, 0, inside, here + elsewhere - inside, 'INSIDE');
+        return R.projectFace(projectPage.name(), 0, 0, inside, here + elsewhere - inside, t('project.inside'));
       }
       const threads = assistantPage.needs().length;
       return R.projectFace(name, Math.max(0, i), st.projects.length, here + (name ? 0 : threads), elsewhere + (name ? threads : 0));
@@ -521,14 +539,15 @@ function liveFace(b) {
 // "Page 2 of 3": the pages holding sessions, and the one on screen even if it is empty.
 const pagesShown = () => Math.max(pagesInUse(), page ? page + 1 : 1);
 
-// Optional: keys that can do nothing right now are drawn under a black veil, so you can see at a
-// glance what will act. config.json "dimUnavailable" sets the veil's opacity (0.6 is a good
-// start); 0 or unset turns it off. Presses still go through: state can lag a moment, and hold
+// Keys that can do nothing right now are drawn under a black veil, so you can see at a glance what
+// will act. config.json "dimUnavailable" sets the veil's opacity; 0 turns it off. Most presses still
+// go through (actions.js says which do not): state can lag a moment, and hold
 // actions (Reject held clears the message box) work regardless. Decided on every redraw from the
 // session state the deck already keeps, so this adds no polling of its own.
+const DIM = 0.6;
 function dimLevel() {
-  const v = Number(loadConfig().dimUnavailable);
-  return Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : 0;
+  const v = Number(loadConfig().dimUnavailable ?? DIM);
+  return Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : DIM;
 }
 // Whether an action can do nothing right now (actions.js decides, from the session state).
 const unavailable = name => !!name && !A.available(D, name);
@@ -561,6 +580,7 @@ function stripData() {
     level: effort.level,
     pending: effort.pending || held,
     efforts: effort.efforts,
+    effortColors: layout().effortColors,
     listening: isListening(),
     opening: opening.has(prov.id),
     working: [...st.all.values()].filter(s => s.state === 'working').length,
@@ -653,6 +673,7 @@ function drawStrip() {
 function draw() {
   if (!deck) return;
   drawStrip();
+  updateTarget();
   const now = Date.now();
   for (const k of C.KEYS) {
     const b = bind(k.id);
@@ -665,6 +686,7 @@ function draw() {
       svg = withHoldMark(svg, k.id, b.face, slot);
       svg = dimIfUnavailable(svg, b.single);
     }
+    if (target && slot && slot.key === target.key) svg = R.markTarget(svg);
     const f = flash.get(k.index);
     if (f) {
       if (f.until > now) svg = flashOverlay(svg, f.kind);
@@ -785,6 +807,7 @@ function jump(s, i) {
   }
   if (s) { aim.clear(); checkActiveTarget(); }
   const prov = activeProvider();
+  if (s && s.hostId && prov.openChat && activeHost() === 'local') arrival.go(s.hostId);
   const cmds = prov.actions.jump
     ? prov.actions.jump(s)
     : (prov.jumpUrl(s) ? [{ op: 'open', url: prov.jumpUrl(s) }] : null);
@@ -1073,6 +1096,10 @@ const D = {
   target: () => targetKey(),
   aimed: () => aimed(),
   ask: () => aimedAsk(),
+  // Read again at the press: you may have left the chat a moment ago.
+  arriving: () => active() === getStore('claude', 'local') && (arrival.pending(active().openChat) || openChat() !== active().openChat),
+  // On the way to a page that is no session's chat: the app then says none is open.
+  leaveChat: () => { if (activeHost() === 'local') arrival.go(null); },
   answer: (s, behavior, i) => answerAsk(s, behavior, i),
   tell: (s, cmd, i) => tellSession(s, cmd, i),
   log: m => log(m),
@@ -1123,6 +1150,11 @@ const D = {
 // Runs one action for a pressed control k ({ id, index, slot }), then refreshes the session
 // state soon after, so the keys catch up with what the press did.
 function perform(name, k) {
+  // You opened a chat since the deck last looked, which took the keys: the press was for the session
+  // they were on, so it goes nowhere.
+  const was = targetKey();
+  followChat();
+  if (targetKey() !== was) { log(`${name}: not sent, the keys just moved to another chat`); return showAlert(k.index); }
   if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
   if (projectPage.perform(D, name, k) || A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
 }
@@ -1160,6 +1192,22 @@ function effortStep(delta) {
   if (effortPick && ms > 0) effortTimer = setTimeout(() => { if (effortPick) applyEffort(); }, ms);
   draw();
 }
+
+// ---------- the chat on screen in the Claude app ----------
+// Approve, Reject and Stop go to that chat, so they follow it as soon as it changes (open-chat.js).
+const { openChat } = getProvider('claude');
+let lastOpenChat = openChat();
+function followChat() {
+  const id = openChat();
+  if (id === lastOpenChat) return;
+  lastOpenChat = id;
+  log(`chat on screen: ${id === undefined ? 'unknown' : id || 'none'}`);
+  // Opening a chat in the app hands the keys back to it, like going to the app does.
+  if (id && !arrival.mine(id)) aim.clear();
+  checkActiveTarget();
+  refreshAndDraw();
+}
+setInterval(followChat, 300);
 
 // ---------- foreground-driven switching ----------
 let lastTarget = targetKey();
@@ -1279,7 +1327,7 @@ function wire(d) {
     if (!c) return;
     const snap = snapshot(c);
     downBinding.set(c.id, snap);
-    // The hold mark's light and cancel time do not apply to push-to-talk: its strip says LISTENING.
+    // The hold mark's light and cancel time do not apply to push-to-talk: its strip says that it listens.
     if (!talk.press(snap.k, snap.b)) holdStart(c.id);
   });
   d.on('up', (kind, index) => {
@@ -1418,27 +1466,47 @@ setInterval(() => {
 setInterval(refreshAndDraw, 1500);
 setInterval(freeze.beat, 200);
 
+// ---------- language and region ----------
+// Every text is read as it is drawn, so drawing shows a new language, on the keys where it differs.
+// Session names are made when the sessions are read, which the refresh after it does.
+function localeChanged() {
+  log(`language ${L.language()}, region ${L.region()}`);
+  draw();
+  tellMenubar();
+  refreshAndDraw();
+}
+// A choice in the menu goes into config.json, and is in force and drawn before the next press.
+function setLocale(key, value) {
+  if (!L.offers(key, value)) { log(`menubar: ${key} ${value} is not on the menu`); return; }
+  try { saveSetting(CONFIG_FILE, key, value); } catch (e) { log(`${key} not changed: config.json: ${e.message}`); return; }
+  layoutWatch.check(`${key} chosen in the menu`);
+}
+L.readSystem();
+
 // ---------- layout reload ----------
 layoutWatch.start();
 usePictures();
 
 // ---------- menu bar (macOS) ----------
 // A small Swift helper shows the deck's icon in the menu bar, with launch at login, the config
-// file and quit. It is built from src/menubar/DeckMenu.swift on first run (and whenever the
-// source is newer), and lives as long as the deck: it quits when its stdin closes.
-// The helper reads one line per change: "error <why>" turns the icon red and names the problem in
-// the menu, "ok" puts it back.
+// file, language, region and quit. It is built from src/menubar/DeckMenu.swift on first run (and whenever the
+// source changes; see menubar-build.js), and lives as long as the deck: it quits when its stdin closes.
+// The helper reads one line per change: "menu <json>" is all it shows, in the language in force,
+// with the Language and Region menus; "error <why>" turns the icon red, "ok" puts it back. It writes
+// "set <language|region> <value>" for a choice, "system changed" when the Mac's own changes, and
+// "quit". An older helper skips the lines it does not know.
 function tellMenubar() {
   if (!menubar) return;
-  try { menubar.stdin.write(layoutError ? `error ${layoutError.replace(/\s+/g, ' ')}\n` : 'ok\n'); } catch (e) { log(`menubar: ${e.message}`); }
+  const why = layoutError && (layoutError.unreadable
+    ? t('error.unreadable', { why: layoutError.unreadable })
+    : t('error.notObject', { where: layoutError.text.split(':')[0] })).replace(/\s+/g, ' ');
+  const menu = { texts: L.menuTexts(), menus: L.menus(), error: why ? t('menu.layoutError', { why }) : '' };
+  try { menubar.stdin.write(`menu ${JSON.stringify(menu)}\n${why ? `error ${why}` : 'ok'}\n`); } catch (e) { log(`menubar: ${e.message}`); }
 }
 function startMenubar() {
   if (process.platform !== 'darwin' || loadConfig().menubar === false) return;
   const src = path.join(__dirname, 'menubar', 'DeckMenu.swift');
   const bin = path.join(DECK_DIR, 'menubar', 'DeckMenu');
-  const stale = () => {
-    try { return fs.statSync(bin).mtimeMs < fs.statSync(src).mtimeMs; } catch { return true; }
-  };
   // A fresh copy of the sample config next to config.json, for Open Sample Config.
   const example = path.join(DECK_DIR, 'config.example.json');
   try { fs.copyFileSync(path.join(__dirname, '..', 'config.example.json'), example); } catch (e) { log(`sample config: ${e.message}`); }
@@ -1446,22 +1514,21 @@ function startMenubar() {
     const label = process.env.XPC_SERVICE_NAME === 'com.vibecontroller.deck' ? ['--label', 'com.vibecontroller.deck'] : [];
     menubar = spawn(bin, ['--config', path.join(DECK_DIR, 'config.json'), '--example', example, ...label], { stdio: ['pipe', 'pipe', 'pipe'] });
     menubar.stdout.on('data', d => {
-      for (const line of String(d).split('\n')) if (line.trim() === 'quit') quitAll();
+      for (const line of String(d).split('\n').map(l => l.trim())) {
+        const [, key, value] = /^set (\w+) ([\w-]+)$/.exec(line) || [];
+        if (line === 'quit') quitAll();
+        else if (key) setLocale(key, value);
+        else if (line === 'system changed') L.rereadSystem(changed => { if (changed) localeChanged(); });
+      }
     });
     menubar.stderr.on('data', d => log(`menubar err: ${String(d).trim()}`));
     menubar.on('error', e => log(`menubar failed: ${e.message}`));
     menubar.on('exit', c => { if (!shuttingDown) log(`menubar exit ${c}`); menubar = null; });
     menubar.stdin.on('error', e => log(`menubar: ${e.message}`));
-    if (layoutError) tellMenubar();
+    tellMenubar();
     log('menubar started');
   };
-  if (!stale()) return launch();
-  fs.mkdirSync(path.dirname(bin), { recursive: true });
-  log('menubar: building');
-  execFile('/usr/bin/swiftc', ['-O', '-o', bin, src], { timeout: 180000 }, err => {
-    if (err) { log(`menubar build failed: ${String(err.message).split('\n')[0]}`); return; }
-    launch();
-  });
+  readyHelper({ src, bin, execFile: (...a) => execFile(...a), log }, there => { if (there && !shuttingDown) launch(); });
 }
 
 // Quit from the menu bar: under launchd, unload the agent so KeepAlive does not bring the deck

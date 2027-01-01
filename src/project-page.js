@@ -123,6 +123,7 @@ function createProjectPage({ changed = () => {} } = {}) {
       case 'focus.chat': {
         const prov = d.provider();
         if (!prov.projectUrl) { d.alert(k.index); return true; }
+        if (d.leaveChat) d.leaveChat();
         d.send([{ op: 'open', url: prov.projectUrl(id), launch: true }]);
         d.ok(k.index);
         return true;

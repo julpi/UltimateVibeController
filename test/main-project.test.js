@@ -159,3 +159,48 @@ test('the real deck: a claude rc session the keys drive and a project you are in
   assert.deepEqual(out.sent.filter(c => c.op === 'open').map(c => c.url), ['claude://code/continue?session=local_ga']);
   assert.equal(out.jumped[1], 'BACK');
 });
+
+// The Claude app's log, where it names the chat on screen, and a card in a chat, as the hook writes it.
+const APP = `
+  const path = require('node:path'); const os = require('node:os');
+  fs.writeFileSync(CONFIG, JSON.stringify({ menubar: false, dimUnavailable: 0.6 }));
+  const logs = path.join(os.homedir(), 'Library', 'Logs', 'Claude'); fs.mkdirSync(logs, { recursive: true });
+  const show = id => fs.appendFileSync(path.join(logs, 'main.log'), '2026-12-31 22:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=' + id + '\\n');
+  const states = path.join(path.dirname(CONFIG), 'state'); fs.mkdirSync(states, { recursive: true });
+  const card = id => fs.writeFileSync(path.join(states, 'local_' + id + '.json'), JSON.stringify({ key: 'local_' + id, hostSessionId: 'local_' + id, cliSessionId: id, cwd: '/w/app', at: Date.now(), state: 'input', detail: 'Allow Bash?' }));
+  const lit = () => !/fill="#000" opacity="0.6"/.test(keys[7]) && !/fill="#000" opacity="0.6"/.test(keys[8]);
+  const typed = () => sent.splice(0).filter(m => m.op !== 'open');`;
+
+test('the real deck: inside a project Approve follows the chat on screen, and waits while Chat opens', { skip }, () => {
+  const out = run(FEW, undefined, `${APP}
+    show('local_loose'); card('gb');
+    await press(1); await until(() => texts(6) === 'CHAT' && !lit()); sent.splice(0);
+    await press(8); out.other = typed();
+    show('local_gb'); await until(lit); await press(8); out.here = typed().length > 0;
+    await wait(300); card('gb'); await until(lit); sent.splice(0);
+    await press(7); out.opened = sent.filter(m => m.op === 'open').map(m => m.url); typed();
+    out.litOnTheWay = lit(); await press(8); out.onTheWay = typed();
+    show('null'); await wait(500); out.litInChat = lit(); await press(8); out.inChat = typed();
+    show('local_gb'); await until(lit); out.back = texts(0);`);
+  assert.deepEqual(out.other, []);
+  assert.equal(out.here, true);
+  assert.match(out.opened[0], /code\/project\/chan_G/);
+  assert.equal(out.litOnTheWay, false);
+  assert.deepEqual(out.onTheWay, []);
+  assert.equal(out.litInChat, false);
+  assert.deepEqual(out.inChat, []);
+  assert.equal(out.back, 'BACK');
+});
+
+test('the real deck: the white border is on the session itself, so on no key while its project is closed', { skip }, () => {
+  const out = run(FEW, undefined, `${APP}
+    const bordered = () => keys.flatMap((f, i) => (f && f.includes('stroke="#ffffff" stroke-width="12"') ? [texts(i)] : []));
+    show('local_loose'); await until(() => bordered().length); show('local_ga'); await until(() => !bordered().length); await wait(300); out.outside = bordered();
+    await press(1); await until(() => texts(0) === 'BACK' && bordered().length); out.inside = bordered();
+    show('local_loose'); await until(() => !bordered().length); out.other = bordered();
+    await press(1); await until(() => bordered().length); out.back = bordered();`);
+  assert.deepEqual(out.outside, []);
+  assert.equal(out.inside.length, 1); assert.match(out.inside[0], /ga/); assert.doesNotMatch(out.inside[0], /Garden 2/);
+  assert.deepEqual(out.other, []);
+  assert.equal(out.back.length, 1); assert.match(out.back[0], /loose/);
+});
