@@ -91,5 +91,9 @@
   "window.asks": "{name} chiede",
   "window.ticked": "Già scelte sul pad: {list}",
   "window.answer": "Usa questa risposta",
-  "window.cancel": "Annulla"
+  "window.cancel": "Annulla",
+  "project.inside": "DENTRO",
+  "project.unnamed": "Progetto",
+  "group.count": "{n} sessioni",
+  "group.quiet": "tutto calmo"
 }

@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('path');
 const { LOCAL, ROAMING: APPDATA, CLAUDE_HOME, CLAUDE_LOGS, IS_MAC } = require('../platform');
 const { STATE_DIR, DAY, loadConfig, readJson, projectRoot } = require('../store');
+const { projectOf } = require('../claude-project');
 
 const { createOpenChat } = require('../open-chat');
 
@@ -142,6 +143,8 @@ function desktopRecords(sinceMs) {
             lastFocusedAt: j.lastFocusedAt || 0,
             latestUserFrameAt: j.latestUserFrameAt || 0,
             completedTurns: j.completedTurns || 0,
+            // A thread of a Claude project that has a coordinator chat (claude-project.js reads which).
+            projectThread: !!(j.remoteControlSpawn && j.remoteControlSpawn.projectThreadChild),
             summary: j.postTurnSummary ? { status_category: j.postTurnSummary.status_category, status_detail: j.postTurnSummary.status_detail, needs_action: j.postTurnSummary.needs_action } : null,
             summaryFresh: !!(j.postTurnSummary && j.postTurnSummaryFor && j.postTurnSummaryFor === j.lastAssistantUuid),
           };
@@ -215,13 +218,15 @@ function withLive(hooks, live) {
   return out;
 }
 
+const claudeProject = (r, file) => (r.projectThread ? projectOf(r.id, file) : null);
+
 function snapshot(cfg = loadConfig()) {
   const now = Date.now();
   const since = now - Math.max(cfg.windowHours * 3600 * 1000, cfg.projectDays * DAY);
   const records = desktopRecords(since).map(r => {
     if (now - r.lastActivityAt >= cfg.windowHours * 3600 * 1000 + DAY) return r;
     const t = transcript(r.cwd, r.cliSessionId);
-    return { ...r, tm: t.tm, interruptedAt: interruptedAt(t) };
+    return { ...r, tm: t.tm, interruptedAt: interruptedAt(t), claudeProject: claudeProject(r, t.file) };
   });
   return { now, host: process.env.COMPUTERNAME || os.hostname(), provider: 'claude', records, hooks: withLive(hookStates(), liveRc()), openChat: openChat.read() };
 }
@@ -268,6 +273,8 @@ module.exports = {
   openChat: () => openChat.read(),
   diagnose,
   jumpUrl: s => (s && s.hostId ? `claude://code/continue?session=${encodeURIComponent(s.hostId)}` : null),
+  // The chat of a project that has one, with its coordinator.
+  projectUrl: id => `claude://claude.ai/code/project/${encodeURIComponent(id)}`,
   // /model and /effort are plain commands in a new session, so New and Voice on a closed app can
   // apply the stored picks (see startWithPicks in main.js).
   picksOnNewSession: true,

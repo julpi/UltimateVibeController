@@ -41,12 +41,14 @@ const { writeEditorFiles } = require('./editor-files');
 const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
 const { createLink } = require('./link');
+const { readyHelper } = require('./menubar-build');
 const { createAim } = require('./aim');
 const { createQuestionPage } = require('./question-page');
 const { createAskText } = require('./ask-text');
 const { targetOf } = require('./target');
 const { createArrival } = require('./open-chat');
 const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
+const { createProjectPage, canGroup } = require('./project-page');
 const { createPushToTalk } = require('./push-to-talk');
 
 let protocol = null;
@@ -179,6 +181,7 @@ function getStore(pid, host) {
     }, pid);
   }
   st.reach = () => Layout.reachWith(Layout.forApp(layoutWatch.current(), pid), !!assistantOf(pid, host));
+  st.canGroup = () => canGroup(Layout.forApp(layoutWatch.current(), pid).controls);
   stores.set(key, st);
   return st;
 }
@@ -418,6 +421,7 @@ const layoutWatch = createLayoutWatch({
     if (page >= layout().pages) page = 0;
     usePictures();
     updateAssistant();
+    updateProject();
     repaintAll();
   },
   onConfig: cfg => {
@@ -443,9 +447,12 @@ function usePictures() {
 }
 // The page of the assistant's subthreads lies over the session keys while it is open (assistant-page.js).
 const assistantPage = createAssistantPage({ changed: () => dropTaps(id => !assistantPage.changes(id, controls()[id] || {})) });
-// A question with choices lies over that: Answer and Skip, then the page of choices (question-page.js).
+// A Claude project's sessions lie over them while you are inside it (project-page.js). Never both.
+const projectPage = createProjectPage({ changed: () => dropTaps(id => !projectPage.changes(id, controls()[id] || {})) });
+const updateProject = () => projectPage.update(active(), Layout.controlsOn(layout(), 0, !!assistantHere()));
+// A question with choices lies over both: Answer and Skip, then the page of choices (question-page.js).
 const questionPage = createQuestionPage({
-  base: id => assistantPage.bind(id, controls()[id] || {}),
+  base: id => assistantPage.bind(id, projectPage.bind(id, controls()[id] || {})),
   controls: () => controls(),
   canType: () => process.platform === 'darwin',
   changed: same => dropTaps(same),
@@ -485,7 +492,8 @@ function pagesInUse() {
 }
 const pageCount = () => Math.min(layout().pages, Math.max(2, pagesInUse()));
 // The session a slot face shows, on the page shown.
-const slotFor = b => (b.face === 'slot' ? active().slot(b.slot - 1 + page * slotsPerPage()) : null);
+// Inside a project the key names its session instead of a position.
+const slotFor = b => (b.face !== 'slot' ? null : 'thread' in b ? projectPage.session(b.thread) : active().slot(b.slot - 1 + page * slotsPerPage()));
 
 // The session the keys act on, whose key gets the white border. Worked out once per redraw.
 let target = null;
@@ -506,7 +514,8 @@ function faceFor(b) {
     });
   }
   if (b.face === 'question.page') return R.pageFace(questionPage.page(), questionPage.pages(), 0, sourceInfo(), questionPage.perPage());
-  const over = R.questionFace(b, questionPage.show(b)) || R.assistantPageFace(b, assistantPage, tick);
+  const over = R.questionFace(b, questionPage.show(b))
+    || (b.face === 'focus.next' ? R.commandFace('page', t('page.of', { page: projectPage.page() + 1, pages: projectPage.pages() })) : R.assistantPageFace(b, assistantPage, tick));
   if (over) return over;
   const image = pictures.get('image', b.image);
   if (Layout.LIVE_FACES.includes(b.face)) {
@@ -543,7 +552,9 @@ function liveFace(b) {
     case 'assistant': return R.assistantFace(assistantPage.summary());
     case 'page': return assistantPage.isOpen()
       ? R.pageFace(assistantPage.page(), assistantPage.pages(), 0, sourceInfo(), assistantPage.perPage())
-      : R.pageFace(page, pagesShown(), st.overflow, sourceInfo(), slotsPerPage());
+      : projectPage.isOpen()
+        ? R.pageFace(projectPage.page(), projectPage.pages(), 0, sourceInfo(), projectPage.perPage())
+        : R.pageFace(page, pagesShown(), st.overflow, sourceInfo(), slotsPerPage());
     case 'project': {
       const name = st.projectName();
       const i = name ? st.projects.findIndex(p => p.name.toLowerCase() === name.toLowerCase()) : -1;
@@ -552,6 +563,10 @@ function liveFace(b) {
       if (assistantPage.isPlace()) {
         const s = assistantPage.summary();
         return R.projectFace(s.name, 0, 0, s.waiting + s.failed, here + elsewhere, t('project.assistant'));
+      }
+      if (projectPage.isPlace()) {
+        const inside = projectPage.needs().length;
+        return R.projectFace(projectPage.name(), 0, 0, inside, here + elsewhere - inside, t('project.inside'));
       }
       const threads = assistantPage.needs().length;
       return R.projectFace(name, Math.max(0, i), st.projects.length, here + (name ? 0 : threads), elsewhere + (name ? threads : 0));
@@ -594,6 +609,8 @@ function stripData() {
   const effort = effortView(prov);
   const waiting = assistantPage.isPlace() ? assistantPage.waiting() : A.needsYou(D);
   const model = shownModel();
+  // The page lying over the session keys, if any.
+  const over = [assistantPage, projectPage].find(p => p.isOpen());
   return {
     tick,
     question: questionPage.strip(),
@@ -611,13 +628,13 @@ function stripData() {
     waiting: waiting.length,
     waitingError: waiting.some(s => s.state === 'error'),
     waitingTitle: waiting.length ? waiting[0].title : '',
-    project: assistantPage.isPlace() ? assistantPage.summary().name : st.projectName(),
-    page: assistantPage.isOpen() ? assistantPage.page() : page,
-    pages: assistantPage.isOpen() ? assistantPage.pages() : pagesShown(),
-    overflow: st.overflow,
-    pageOverflow: assistantPage.isOpen() ? 0 : st.overflow,
+    project: assistantPage.isPlace() ? assistantPage.summary().name : projectPage.isPlace() ? projectPage.name() : st.projectName(),
+    page: over ? over.page() : page,
+    pages: over ? over.pages() : pagesShown(),
+    overflow: projectPage.isOpen() ? 0 : st.overflow,
+    pageOverflow: over ? 0 : st.overflow,
     // The sessions on the keys, in key order over all pages, up to the last one.
-    sessions: st.slots.slice(0, Math.max(slotsPerPage(), pagesInUse() * slotsPerPage())).map((_, i) => (st.slot(i) || {}).state || null),
+    sessions: projectPage.isOpen() ? projectPage.states() : st.slots.slice(0, Math.max(slotsPerPage(), pagesInUse() * slotsPerPage())).map((_, i) => (st.slot(i) || {}).state || null),
   };
 }
 
@@ -627,7 +644,8 @@ function stripData() {
 const holdLit = new Set();        // control ids whose press is currently a hold
 const holdTimers = new Map();     // control id -> [lightTimer, cancelTimer]
 function holdColor(face, slot) {
-  if (face === 'slot') return slot ? R.COLORS[slot.state] || R.HOLD_GREY : null;
+  // A project's key has no hold.
+  if (face === 'slot') return slot && !slot.group ? R.COLORS[slot.state] || R.HOLD_GREY : null;
   return R.KEY_BORDERS[face] || R.HOLD_GREY;
 }
 // `mark`: false on all but the last screen of a wide strip widget, which goes amber as a whole.
@@ -743,6 +761,7 @@ async function refreshAndDraw() {
     updateAssistant();
     pictures.poke();
     await active().refresh();
+    updateProject();
     rememberLastUsed();
   } catch (e) { log(`refresh: ${e.stack || e}`); }
   refreshing = false;
@@ -1127,6 +1146,8 @@ const D = {
   ask: () => aimedAsk(),
   // Read again at the press: you may have left the chat a moment ago.
   arriving: () => active() === getStore('claude', 'local') && (arrival.pending(active().openChat) || openChat() !== active().openChat),
+  // On the way to a page that is no session's chat: the app then says none is open.
+  leaveChat: () => { if (activeHost() === 'local') arrival.go(null); },
   answer: (s, behavior, i) => answerAsk(s, behavior, i),
   tell: (s, cmd, i) => tellSession(s, cmd, i),
   answerQuestion: (ask, behavior, answers) => answerQuestion(ask, behavior, answers),
@@ -1172,6 +1193,7 @@ const D = {
   assistantNeeds: () => assistantPage.needs(),
   assistantReady: () => assistantPage.summary().ready,
   assistantOpen: k => assistantPage.perform(D, OPEN_ASSISTANT, k),
+  projectPage,
   openUrl: url => openUrl(url),
 };
 
@@ -1185,7 +1207,7 @@ function perform(name, k) {
   if (targetKey() !== was) { log(`${name}: not sent, the keys just moved to another chat`); return showAlert(k.index); }
   if (questionPage.perform(D, name, k)) return;
   if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
-  if (A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
+  if (projectPage.perform(D, name, k) || A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
 }
 
 // One knob detent: the effort pick moves one level, and applies itself once the knob rests.
@@ -1253,6 +1275,7 @@ function checkActiveTarget() {
     if (appKey() !== lastApp) { // another app or PC; turning to an rc session keeps the page
       page = 0;
       assistantPage.close();
+      projectPage.close();
     }
     lastApp = appKey();
     updateAssistant();
@@ -1505,7 +1528,7 @@ usePictures();
 // ---------- menu bar (macOS) ----------
 // A small Swift helper shows the deck's icon in the menu bar, with launch at login, the config
 // file, language, region and quit. It is built from src/menubar/DeckMenu.swift on first run (and whenever the
-// source is newer), and lives as long as the deck: it quits when its stdin closes.
+// source changes; see menubar-build.js), and lives as long as the deck: it quits when its stdin closes.
 // The helper reads one line per change: "menu <json>" is all it shows, in the language in force,
 // with the Language and Region menus; "error <why>" turns the icon red, "ok" puts it back. It writes
 // "set <language|region> <value>" for a choice, "system changed" when the Mac's own changes, and
@@ -1522,9 +1545,6 @@ function startMenubar() {
   if (process.platform !== 'darwin' || loadConfig().menubar === false) return;
   const src = path.join(__dirname, 'menubar', 'DeckMenu.swift');
   const bin = path.join(DECK_DIR, 'menubar', 'DeckMenu');
-  const stale = () => {
-    try { return fs.statSync(bin).mtimeMs < fs.statSync(src).mtimeMs; } catch { return true; }
-  };
   // A fresh copy of the sample config next to config.json, for Open Sample Config.
   const example = path.join(DECK_DIR, 'config.example.json');
   try { fs.copyFileSync(path.join(__dirname, '..', 'config.example.json'), example); } catch (e) { log(`sample config: ${e.message}`); }
@@ -1546,13 +1566,7 @@ function startMenubar() {
     tellMenubar();
     log('menubar started');
   };
-  if (!stale()) return launch();
-  fs.mkdirSync(path.dirname(bin), { recursive: true });
-  log('menubar: building');
-  execFile('/usr/bin/swiftc', ['-O', '-o', bin, src], { timeout: 180000 }, err => {
-    if (err) { log(`menubar build failed: ${String(err.message).split('\n')[0]}`); return; }
-    launch();
-  });
+  readyHelper({ src, bin, execFile: (...a) => execFile(...a), log }, there => { if (there && !shuttingDown) launch(); });
 }
 
 // Quit from the menu bar: under launchd, unload the agent so KeepAlive does not bring the deck
