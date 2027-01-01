@@ -165,7 +165,7 @@ async function handle(cmd) {
   }
   switch (cmd.op) {
     case 'open': {
-      const failed = await new Promise(r => execFile('open', [cmd.url], err => r(!!err)));
+      const failed = await new Promise(r => execFile('open', [cmd.url], { timeout: 15000 }, err => r(!!err)));
       if (failed) return `err could not open ${cmd.url}`;
       await osascript(['delay 0.4', ...focusLines(cmd.target)]);
       return 'ok open';
