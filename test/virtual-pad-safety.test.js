@@ -142,7 +142,7 @@ test('Ship while a chat is still being opened, on either pad: refused, and it wo
     await slow.window({ op: 'up', control: 'key10' });
     await wait(1500);
     assert.deepEqual(slow.sent.map(c => c.op), ['open']);
-    assert.equal(slow.log.filter(l => /not sent: a chat is still being opened/.test(l)).length, 2);
+    assert.equal(slow.log.filter(l => /not sent: a chat is still being opened|dropped: the pad still marked another session/.test(l)).length, 2);
     await slow.tap('key10');
     await slow.until(() => slow.sent.length === 2);
   } finally { await slow.stop(); }

@@ -135,8 +135,11 @@ test('while the pad still marks the chat you left, keys that act on a chat do no
     // Held while the chat changes: it was for the one marked when it went down.
     emit('down', 'key', ship); await wait(20); show('s1'); await until2(() => /number 1\\b/.test(marked())); emit('up', 'key', ship);
     await wait(500); out.held = typed();
+    // The app is at the other chat already, and the deck has not read the sessions since.
+    await wait(600); show('s2'); emit('down', 'key', ship); await until2(() => /number 2\\b/.test(marked())); emit('up', 'key', ship);
+    await wait(500); out.early = typed(); show('s1'); await until2(() => /number 1\\b/.test(marked())); await wait(600);
     await press(ship + 1); out.then = typed();`);
-  assert.deepEqual(out, { stillOld: true, said: true, typed: 0, now: true, held: 0, then: 1 });
+  assert.deepEqual(out, { stillOld: true, said: true, typed: 0, now: true, held: 0, early: 0, then: 1 });
 });
 
 test('a key whose picture did not arrive, or has none yet, does nothing but say so', { skip }, () => {

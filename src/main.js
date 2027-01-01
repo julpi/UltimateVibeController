@@ -540,10 +540,11 @@ function updateTarget() {
 }
 // The session the keys act on as of this moment, and not of the last redraw.
 function targetNow() { updateTarget(); return target ? target.key : null; }
-// Whether the pad still has the border on another session: the press is for that one.
+// Whether the pad still has the border on another session: the press is for that one. Also while it is not
+// known yet which one comes next.
 function marksAnother() {
   const now = targetNow();
-  return !!now && C.KEYS.some(k => { const on = painter.standsFor(k.index); return !!on && !!on.marks && on.marks !== now; });
+  return C.KEYS.some(k => { const on = painter.standsFor(k.index); return !!on && !!on.marks && on.marks !== now; });
 }
 
 // A key's face with its own picture, symbol or name on it, where the layout gives it one. A
@@ -1256,7 +1257,7 @@ function carryOut(name, k) {
   // The request you pressed for is gone, and another one is in its place.
   if (ANSWERS.includes(name) && k.ask !== undefined && k.ask !== askNumber()) { log(`${name}: not sent, another request took the place of the one it was for`); return showAlert(k.index); }
   // Held, or still being counted, while the keys went to another session.
-  if (ON_TARGET.includes(name) && k.target && ![k.target, null].includes(targetNow())) { log(`${name}: not sent, the keys went to another session since the press`); return showAlert(k.index); }
+  if (ON_TARGET.includes(name) && k.target !== undefined && k.target !== targetNow()) { log(`${name}: not sent, the keys went to another session since the press`); return showAlert(k.index); }
   if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
   if (projectPage.perform(D, name, k) || A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
 }
@@ -1560,7 +1561,8 @@ function watchFrontmost() {
       const line = buf.slice(0, i).trim();
       buf = buf.slice(i + 1);
       if (line.startsWith('apps ')) {
-        try { setRunningApps(JSON.parse(line.slice(5))); } catch {}
+        try { setRunningApps(JSON.parse(line.slice(5))); } catch { continue; }
+        draw(); // an app that opens or quits can take the keys or lose them
         continue;
       }
       if (!line.startsWith('fg ')) continue;
