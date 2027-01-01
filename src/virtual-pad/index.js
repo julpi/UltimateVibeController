@@ -9,6 +9,8 @@
 //                    { op: 'close' }
 //                    { op: 'down' | 'up' | 'cancel', control }   cancel: let go without acting
 //                    { op: 'press', control, as }    a whole 'long', 'double' or 'triple' press at once
+//                    { op: 'press', control, as, wait }   the same while its modifier is still held: it runs, or
+//                    { op: 'pressed', wait, on }     not, when this comes with the same number
 //                    { op: 'help', on }              whether it shows what the buttons do
 //                    { op: 'turn', by }              the knob, in detents
 //                    { op: 'keyboard', on }          whether it has the Mac's keyboard
@@ -42,6 +44,7 @@ function createVirtualPad({ send, texts, fresh = null, log = () => {}, timers = 
   let editing = false; // it shows a draft, and its presses press nothing
   let keyboard = false;
   const held = new Map();  // control id -> the control
+  const waits = new Set(); // the numbers of presses whose modifier is still held
   const shown = new Map(); // control id -> the face it has, or is about to have
   let next = {};           // faces to send
   let due = false;
@@ -86,7 +89,8 @@ function createVirtualPad({ send, texts, fresh = null, log = () => {}, timers = 
     if (!held.delete(c.id)) return;
     if (c.kind === 'knob') pad.emit('knobRelease', cancelled); else pad.emit('up', c.kind, c.index, cancelled);
   }
-  const letGo = () => { for (const c of [...held.values()]) up(c, true); };
+  function pressed(n, on) { if (waits.delete(n)) pad.emit('gestureEnd', n, on); }
+  const letGo = () => { for (const c of [...held.values()]) up(c, true); for (const n of [...waits]) pressed(n, false); };
 
   // ---------- the keyboard ----------
   // What the deck types goes to whatever has the keyboard. If that is the pad's window, it must give
@@ -162,13 +166,18 @@ function createVirtualPad({ send, texts, fresh = null, log = () => {}, timers = 
     else if (op === 'edit') pad.emit('edit', m);
     else if (op === 'help') pad.emit('help', m.on === true);
     else if (editing) return;
+    else if (op === 'pressed') pressed(m.wait, m.on === true);
     else if (op === 'turn') {
       const by = Math.max(-MOST_DETENTS, Math.min(MOST_DETENTS, Math.trunc(Number(m.by)) || 0));
       for (let i = 0; i < Math.abs(by); i++) pad.emit('knob', Math.sign(by));
     } else {
       const c = pressable(m && m.control);
       if (!c) return;
-      if (op === 'press') { if (AS.includes(m.as)) pad.emit('gesture', c, m.as); }
+      if (op === 'press') {
+        if (!AS.includes(m.as)) return;
+        if (!Number.isInteger(m.wait)) pad.emit('gesture', c, m.as);
+        else if (!waits.has(m.wait)) { waits.add(m.wait); pad.emit('gesture', c, m.as, m.wait); }
+      }
       else if (op === 'down') down(c);
       else if (op === 'up' || op === 'cancel') up(c, op === 'cancel');
     }

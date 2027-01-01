@@ -197,17 +197,25 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
   }
 
   // A press with a modifier runs once the modifier is let go: what the deck then types in the app would
-  // be another shortcut with it. Held for long, it is given up.
+  // be another shortcut with it. Held for long, it is given up. The deck hears of the press at once, to
+  // know what it was for when its end comes.
+  var presses = 0
   func press(_ message: [String: Any]) {
-    guard let data = try? JSONSerialization.data(withJSONObject: message), let json = String(data: data, encoding: .utf8) else { return }
-    let start = Date()
     func up() -> Bool { CGEventSource.flagsState(.combinedSessionState).isDisjoint(with: [.maskShift, .maskAlternate]) }
-    if up() { tell("pad \(json)"); return }
+    let now = up()
+    var message = message
+    presses += 1
+    let n = presses
+    if !now { message["wait"] = n }
+    guard let data = try? JSONSerialization.data(withJSONObject: message), let json = String(data: data, encoding: .utf8) else { return }
+    tell("pad \(json)")
+    if now { return }
+    let start = Date()
     Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] timer in
       let late = self?.isOpen != true || Date().timeIntervalSince(start) > 5
       guard late || up() else { return }
       timer.invalidate()
-      if !late { tell("pad \(json)") }
+      tell("pad {\"op\":\"pressed\",\"wait\":\(n),\"on\":\(!late)}")
     }
   }
 

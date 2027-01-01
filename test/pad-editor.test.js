@@ -345,3 +345,25 @@ test('a file that gave a key that approves another look: it is loaded without, a
   assert.match(s.said, /^mine\.json is loaded.*approve/);
   assert.equal(say({ do: 'select', id: 'key8' }).selected.options.find(o => o.field === 'label').value, null);
 });
+
+test('a configuration is never saved over config.json, by any name it goes by', async t => {
+  const { say, wait, read, dir } = setup(t, { brightness: 5, remotes: { x: 1 } });
+  const config = path.join(dir, 'config.json');
+  fs.symlinkSync(config, path.join(dir, 'link.json'));
+  fs.linkSync(config, path.join(dir, 'twin.json'));
+  fs.symlinkSync(dir, path.join(dir, 'folder'));
+  say({ do: 'start' });
+  say({ do: 'move', from: 'key10', to: 'key8' });
+  const refused = async name => {
+    const s = await wait({ do: 'saveFile', path: path.join(dir, name) });
+    assert.match(s.said, /^Not saved: .*another name/, name);
+    assert.equal(s.fine, undefined);
+  };
+  for (const name of ['config.json', 'Config.JSON', 'folder/config.json', 'link.json', 'twin.json', 'folder/../config.json']) await refused(name);
+  assert.deepEqual(read(), { brightness: 5, remotes: { x: 1 } });
+  // Nor put there when there is none.
+  fs.rmSync(config);
+  for (const name of ['config.json', 'link.json']) await refused(name);
+  assert.equal(fs.existsSync(config), false);
+  assert.equal((await wait({ do: 'saveFile', path: path.join(dir, 'mine.json') })).fine, true);
+});

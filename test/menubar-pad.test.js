@@ -22,6 +22,12 @@ test('the window answers what the page asks of it', () => {
   }
 });
 
+test('a press waits for its modifier in the deck, which knows what it was for', () => {
+  const [, press] = /(func press\([\s\S]*?\n  \}\n)/.exec(swift);
+  assert.match(press, /\["wait"\] = /);
+  assert.match(press, /\\"op\\":\\"pressed\\",\\"wait\\":\\\(n\),\\"on\\":\\\(!late\)/);
+});
+
 test('the wide window is as wide as edit mode is drawn', () => {
   const [, wide] = /WIDE = (\d+)/.exec(page);
   assert.deepEqual([...read('virtual-pad/page/edit.css').matchAll(/\b(\d{4}) \* var|100vw \/ (\d+)/g)].map(m => m[1] || m[2]), [wide, wide]);

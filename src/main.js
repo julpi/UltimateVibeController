@@ -1419,6 +1419,16 @@ function pressed(c, b = bind(c.id), stride = slotsPerPage()) {
   return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride, thread: b.thread };
 }
 
+// What a press is for, beside its binding: the chat on screen or the request it answers, and the session
+// on its key. null: an answer, with no telling which request it is for.
+function aimOf(k, name) {
+  const answers = ANSWERS.includes(name);
+  const meant = answers && aimed() ? aimedAsk() : meantFor(answers);
+  if (answers && !meant) return null;
+  const on = k.slot === null ? null : active().slot(k.slot + page * k.stride);
+  return JSON.stringify([targetKey(), page, meant, on && on.key]);
+}
+
 // `knobReleases`: this pad is known to report when its knob is let go.
 function wire(d, name, { knobReleases = false } = {}) {
   const { G, talk } = inputs[name];
@@ -1457,11 +1467,22 @@ function wire(d, name, { knobReleases = false } = {}) {
     G.release(k, held, { binding: b });
   });
   // A whole press at once: with a modifier on the virtual pad. It does what is set for that press, and
-  // nothing when nothing is.
-  d.on('gesture', (c, gesture) => {
+  // nothing when nothing is. `wait`: its modifier is still held, and it runs when gestureEnd comes, if it
+  // is still for the same thing then.
+  const waits = new Map();
+  d.on('gesture', (c, gesture, wait) => {
     const { b, k } = snapshot(c);
     G.forget(c.id);
-    G.fire(k, gesture, b);
+    if (wait === undefined) G.fire(k, gesture, b);
+    else waits.set(wait, { c, gesture, b, k, aim: aimOf(k, b[gesture]) });
+  });
+  d.on('gestureEnd', (wait, on) => {
+    const { c, gesture, b, k, aim: was } = waits.get(wait);
+    waits.delete(wait);
+    if (on) followChat();
+    if (on && was !== null && !outdated(c.id, b) && aimOf(k, b[gesture]) === was) { G.fire(k, gesture, b); return; }
+    log(`press on ${c.id} dropped: ${on ? 'what it was for changed while its modifier was held' : 'cancelled'}`);
+    if (on) showAlert(k.index);
   });
   // A knob detent runs the knob's left or right binding, once per detent.
   d.on('knob', delta => {

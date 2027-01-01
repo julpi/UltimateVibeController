@@ -241,7 +241,8 @@ plugged in. With a pad plugged in, both show the same and either can be pressed.
 
 **?**, on the window or typed while it has the keyboard, shows beside the pad what every button does and
 which key it is, read from the layout in force. A press with a modifier runs when you let the modifier
-go, and does nothing on a button that has nothing for it. Dictation that lasts as long as you hold needs
+go, unless the chat, the request or the button has changed by then. On a button that has nothing for it, it
+does nothing. Dictation that lasts as long as you hold needs
 the real hold: with Shift, Voice starts and the next press sends it.
 
 Clicking it leaves the app you work in in front, so its keys act on the chat you see. It has the

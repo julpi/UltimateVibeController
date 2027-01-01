@@ -150,7 +150,19 @@ function load(file, dir) {
   if (fs.statSync(file).size > MAX_FILE) fail(t('file.other'));
   return read(fs.readFileSync(file, 'utf8'), dir);
 }
+// Whether writing to `file` would write the deck's own config.json in `dir`, by whatever name: saving a
+// configuration there would put it on the pad, and lose the other settings.
+function isOwn(file, dir) {
+  const at = f => fs.statSync(f, { throwIfNoEntry: false });
+  const same = (a, b) => !!a && !!b && a.dev === b.dev && a.ino === b.ino;
+  const there = at(file);
+  if (same(there, at(path.join(dir, 'config.json')))) return true;
+  if (path.basename(file).toLowerCase() === 'config.json' && same(at(path.dirname(file)), at(dir))) return true;
+  // A link to a file that is not there yet: writing would make it.
+  return !there && !!fs.lstatSync(file, { throwIfNoEntry: false });
+}
 function save(file, cfg, id, dir) {
+  if (isOwn(file, dir)) fail(t('file.own'));
   const { text, missing } = write(cfg, id, dir);
   fs.writeFileSync(file, text);
   return missing;

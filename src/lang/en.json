@@ -53,6 +53,7 @@
   "file.loaded": "{file} is loaded. Save to keep it.",
   "file.plain": "{file} is loaded. Buttons approve only with a tap, and then show their usual face. Save to keep it.",
   "file.notLoaded": "{file} was not loaded: {why}",
+  "file.own": "Vibe Controller keeps its own settings there. Choose another name.",
   "file.other": "it is not a configuration of a pad.",
   "file.big": "it is too big for a pad.",
   "file.newer": "a newer version made it. Update Vibe Controller first.",
