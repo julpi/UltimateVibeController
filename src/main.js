@@ -18,10 +18,12 @@
 //   aim.js          which rc session the action keys drive
 //   open-chat.js    which chat the Claude app has on screen
 //   target.js       which session the keys act on
+//   only-one.js     one deck at a time: the one started last
 //   store.js        builds the session list from a provider's snapshot (sticky slots, projects)
 //   render.js       draws each key face and rasterises it
 //   sendkeys.ps1    detects front app, focuses the target app, and sends keystrokes (sendkeys-mac.js on macOS)
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { spawn, execFile } = require('node:child_process');
@@ -44,6 +46,7 @@ const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
 const { createLink, SETTLE_MS } = require('./link');
 const { readyHelper } = require('./menubar-build');
+const { claim, closeWindows } = require('./only-one');
 const { createAim } = require('./aim');
 const { createQuestionPage } = require('./question-page');
 const { createAskText, createReturn } = require('./ask-text');
@@ -73,22 +76,10 @@ function log(msg) {
 process.on('uncaughtException', e => log(`uncaught: ${e.stack || e}`));
 process.on('unhandledRejection', e => log(`unhandled: ${(e && e.stack) || e}`));
 
-// Only one deck at a time. Windows let two processes open the pad at once, and they then
-// fight over it: doubled key presses and interleaved image writes.
-const LOCK_FILE = path.join(DECK_DIR, 'deck.pid');
-function claimLock() {
-  try {
-    const prev = Number(fs.readFileSync(LOCK_FILE, 'utf8'));
-    if (prev && prev !== process.pid) {
-      try { process.kill(prev, 0); } catch { fs.writeFileSync(LOCK_FILE, String(process.pid)); return true; }
-      log(`another deck is already running as pid ${prev}; exiting`);
-      return false;
-    }
-  } catch {}
-  fs.writeFileSync(LOCK_FILE, String(process.pid));
-  return true;
-}
-if (!claimLock()) process.exit(0);
+// Only one at a time: this one takes over from the deck that runs (only-one.js). Windows let two
+// processes open the pad at once, and they then fight over it: doubled key presses and interleaved
+// image writes.
+if (!claim(path.join(DECK_DIR, 'deck.pid'), { log })) process.exit(0);
 
 // ---------- key sender (one long-lived helper: PowerShell on Windows, Node + osascript on macOS) ----------
 let helper = null;
@@ -1830,4 +1821,7 @@ link.start();
 // actions.json and layout.schema.json, for whoever edits the layout section.
 writeEditorFiles(DECK_DIR, log);
 connect();
-startMenubar();
+// The pad does not wait for it, but the icon does: a simulator window has the same one (only-one.js).
+// A simulated deck, which has a home folder of its own, closes nothing.
+const mine = process.platform === 'darwin' && os.homedir() === os.userInfo().homedir;
+(mine ? closeWindows({ log }) : Promise.resolve()).then(startMenubar);

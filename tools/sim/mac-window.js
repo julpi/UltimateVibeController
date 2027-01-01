@@ -38,4 +38,4 @@ function openWindow(sim, helper = build()) {
   return { close, over };
 }
 
-module.exports = { openWindow };
+module.exports = { openWindow, build };
