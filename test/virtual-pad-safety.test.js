@@ -111,6 +111,22 @@ test('a session key and then Approve: nothing is approved in the chat that key o
   assert.deepEqual(approvals(), []);
 });
 
+test('a session key and then Ship: nothing is typed in the chat that key opens, nor in the one it leaves', async () => {
+  for (const id of ['login', 'docs']) await sim.set(id, { state: 'done' });
+  await wait(1700);
+  await sim.window({ op: 'keyboard', on: true });
+  await press(sim.keyOf('Tidy the docs'));
+  await press('key10');
+  await sim.window({ op: 'keyboard', on: false });
+  await sim.until(() => red('key10'));
+  await sim.until(() => sim.app().open === 'docs');
+  await wait(300);
+  assert.deepEqual(sim.sent.slice(from).map(c => c.op), ['open']);
+  await press('key10');
+  await sim.until(() => sim.sent.length > from + 1);
+  await sim.set('docs', { state: 'input' });
+});
+
 test('Approve on both pads at once approves once', async () => {
   await sim.window({ op: 'keyboard', on: true });
   await press('key8');

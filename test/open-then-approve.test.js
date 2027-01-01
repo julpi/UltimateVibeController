@@ -9,7 +9,7 @@ const { startSim } = require('../tools/sim');
 let sqlite = null;
 try { sqlite = require('node:sqlite'); } catch {}
 test('no approval goes out while a session is still being opened', { skip: !sqlite }, async () => {
-  const sim = await startSim({ front: 'codex', openMs: 400 });
+  const sim = await startSim({ front: 'codex', openMs: 6000 });
   try {
     const dir = path.join(sim.home, 'Library', 'Application Support', 'ClaudeDeck', 'state');
     fs.mkdirSync(dir, { recursive: true });
@@ -28,7 +28,9 @@ test('no approval goes out while a session is still being opened', { skip: !sqli
     await sim.until(() => sim.keyOf('Fix the login'));
     await sim.tap(sim.keyOf('Fix the login'));
     await sim.tap('key8');
-    await new Promise(r => setTimeout(r, 600));
+    await new Promise(r => setTimeout(r, 5500)); // however long it takes
+    await sim.tap('key8');
+    await new Promise(r => setTimeout(r, 1000));
     assert.deepEqual(sim.sent.map(c => c.op), ['open']);
     await sim.tap('key8');
     await sim.until(() => sim.sent.length === 2);
