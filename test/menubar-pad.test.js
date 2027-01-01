@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { WIDTH, HEIGHT } = require('../src/virtual-pad/drawing');
+const { WIDTH, HEIGHT, PLACES } = require('../src/virtual-pad/drawing');
 const { withLooks, steady } = require('../tools/sim/steady');
 const os = require('node:os');
 
@@ -57,6 +57,8 @@ test('what looks at the window for flashes still fits into the helper, and click
   assert.ok(whole.endsWith(`${looks}\napp.run()\n`));
   assert.match(looks, /^delegate\.item\.isVisible = false$/m, 'it runs beside the deck, so it has no icon');
   for (const [, id] of looks.matchAll(/click\("(\w+)"\)/g)) assert.match(page, new RegExp(`id = '${id}'`), id);
+  for (const [, id] of looks.matchAll(/mouse: "(\w+)"/g)) assert.ok(id === 'ask' || PLACES[id], id);
+  for (const [line] of looks.matchAll(/^func .*postMessage.*$/gm)) assert.match(line, /; null" }$/, 'what postMessage returns is an error to Swift');
 });
 
 test('a look for flashes that ends early, or saw one, is no pass', { skip: process.platform === 'win32' }, async () => {

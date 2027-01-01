@@ -1,6 +1,6 @@
 // node tools/sim/steady.js            on a Mac: does the pad's window stay whole, whatever is clicked?
 //
-// The simulator in the Mac's own window, which clicks its own buttons for about 40 seconds and takes a
+// The simulator in the Mac's own window, which clicks its own buttons for about 45 seconds and takes a
 // picture of itself after each some hundred times. Exit code 1 when a part of the pad was not there for
 // even one of them. It takes the keyboard for a second now and then, so leave the Mac alone meanwhile.
 const fs = require('node:fs');
@@ -33,7 +33,7 @@ async function steady(sim, helper, say = console.log) {
     steps = s.of;
     const fine = s.looks > 0 && !s.gone && s.arrived === true;
     if (!fine) bad++;
-    say(`${fine ? 'ok  ' : 'FAIL'} ${s.step}: ${s.gone} of ${s.looks} looks without all of the pad (at worst ${s.missing}% missing, alpha ${s.alpha.toFixed(2)}); ${s.width} wide${s.keys ? ', with the keyboard' : ''}${s.arrived ? '' : ', and the click did not do what it should'}`);
+    say(`${fine ? 'ok  ' : 'FAIL'} ${s.step}: ${s.gone} of ${s.looks} looks without all of the pad (at worst ${s.missing}% missing, alpha ${s.alpha.toFixed(2)}); ${s.width} wide${s.keys ? ', with the keyboard' : ''}${s.away ? ', after a while without it' : ''}${s.arrived ? '' : ', and the click did not do what it should'}`);
   });
   const code = await window.over;
   const all = done && code === 0 && looked === steps;
@@ -52,8 +52,8 @@ async function main() {
     sim = await startSim({ sessions: [{ id: 'login', title: 'Fix the login page', project: 'web', state: 'done' }], open: 'login' });
     const fine = await steady(sim, path.join(dir, 'steady'));
     const typed = sim.sent.filter(c => c.text === 'push').length;
-    if (typed !== 2) console.log(`FAIL Ship was typed ${typed} times, not twice`);
-    process.exitCode = fine && typed === 2 ? 0 : 1;
+    if (typed !== 4) console.log(`FAIL Ship was typed ${typed} times, not 4`);
+    process.exitCode = fine && typed === 4 ? 0 : 1;
   } finally {
     if (sim) await sim.stop();
     fs.rmSync(dir, { recursive: true, force: true });

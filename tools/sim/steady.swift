@@ -25,10 +25,25 @@ func look(_ id: CGWindowID) -> (missing: Double, alpha: Double) {
 
 func click(_ id: String) -> String { "document.getElementById('\(id)').click()" }
 func key(_ code: String) -> String { "for (const t of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(t, { code: '\(code)', key: '\(code)' }))" }
-func focus(_ on: Bool) -> String { "webkit.messageHandlers.pad.postMessage({ op: 'keyboard', on: \(on) })" }
-// What is clicked, and what has to come of it: how wide the window is, in units of the drawing, and
-// whether it has the keyboard.
-struct Step { let name: String; let js: String; var width = 624.0; var keys = false }
+func focus(_ on: Bool) -> String { "webkit.messageHandlers.pad.postMessage({ op: 'keyboard', on: \(on) }); null" }
+// What is clicked, and what has to come of it: how wide the window is, in units of the drawing, whether
+// it has the keyboard, and whether it was without it for a while. `mouse`: the button that the mouse
+// clicks, where a click from the page's own script would not do: the focus comes with the press. `menu`:
+// what is chosen in the menu, after which the window is over the others or not.
+struct Step { let name: String; var js = ""; var mouse = ""; var menu: (() -> Void)?; var onTop = true; var width = 624.0; var keys = false; var away = false }
+func press(_ id: String, _ panel: NSPanel, _ page: WKWebView) {
+  page.evaluateJavaScript("(r => [r.x + r.width / 2, r.y + r.height / 2])(document.getElementById('\(id)').getBoundingClientRect())") { at, _ in
+    guard let at = at as? [Double], at.count == 2 else { tell("steady error: no \(id) to click"); return }
+    let spot = page.convert(NSPoint(x: at[0], y: page.isFlipped ? at[1] : page.bounds.height - at[1]), to: nil)
+    func send(_ type: NSEvent.EventType) {
+      guard let e = NSEvent.mouseEvent(with: type, location: spot, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                                       context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) else { return }
+      panel.sendEvent(e)
+    }
+    send(.leftMouseDown)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { send(.leftMouseUp) }
+  }
+}
 let help = Step(name: "? on", js: click("ask"), width: 1184)
 let helpOff = Step(name: "? off", js: click("ask"))
 let fold = Step(name: "fold", js: click("fold"), width: 680)
@@ -39,13 +54,20 @@ let focused = Step(name: "focus on", js: focus(true), keys: true)
 // More than once, as it may go well by chance.
 let beside = [help, fold, unfold, helpOff, edit, cancel]
 let steps = [
-  Step(name: "focus off", js: focus(false)), focused,
+  Step(name: "focus off", js: focus(false), away: true), focused,
   // Ship: the keyboard goes to the app in front for what the deck types, and comes back.
-  Step(name: "a key that types", js: key("KeyA"), keys: true), Step(name: "and another", js: key("KeyA"), keys: true),
-  Step(name: "Escape", js: key("Escape")),
+  Step(name: "a key that types", js: key("KeyA"), keys: true, away: true), Step(name: "and another", js: key("KeyA"), keys: true, away: true),
+  Step(name: "Escape", js: key("Escape"), away: true),
+  // The mouse: a button of the pad leaves the focus where it is, anything else takes it.
+  Step(name: "Ship with the mouse", mouse: "key10"),
+  Step(name: "? on with the mouse", mouse: "ask", width: 1184, keys: true), Step(name: "? off with the mouse", mouse: "ask", keys: true),
+  Step(name: "Ship with the mouse, focused", mouse: "key10", keys: true, away: true),
+  Step(name: "not on top", menu: { delegate.toggleOnTop() }, onTop: false, keys: true), Step(name: "on top", menu: { delegate.toggleOnTop() }, keys: true),
+  Step(name: "Escape again", js: key("Escape"), away: true),
 ] + beside + beside + beside + [help, fold, helpOff, Step(name: "? on, folded", js: click("ask"), width: 680), unfold, helpOff, focused,
   Step(name: "edit with the keyboard", js: click("edit"), width: 1184, keys: true), Step(name: "cancel with the keyboard", js: click("cancel"), keys: true)]
 var first = NSRect.zero
+var away = false
 func step(_ i: Int, _ usual: Double) {
   guard i < steps.count, let panel = delegate.pad?.panel, let page = delegate.pad?.page else {
     let moved = (delegate.pad?.panel?.frame ?? .zero) == first ? "" : " error: the window is not where it was"
@@ -56,7 +78,12 @@ func step(_ i: Int, _ usual: Double) {
   DispatchQueue.global(qos: .userInteractive).async {
     let start = Date()
     var most = 0.0, least = 1.0, looks = 0, gone = 0
-    DispatchQueue.main.async { page.evaluateJavaScript(steps[i].js) { _, e in if let e { tell("steady error \(steps[i].name): \(e)") } } }
+    DispatchQueue.main.async {
+      away = false
+      if let choose = steps[i].menu { choose() } else if !steps[i].mouse.isEmpty { press(steps[i].mouse, panel, page) } else {
+        page.evaluateJavaScript(steps[i].js) { _, e in if let e { tell("steady error \(steps[i].name): \(e)") } }
+      }
+    }
     while Date().timeIntervalSince(start) < 1 {
       let now = look(id)
       looks += 1
@@ -67,7 +94,8 @@ func step(_ i: Int, _ usual: Double) {
     DispatchQueue.main.async {
       let width = (panel.frame.width / panel.frame.height * 1234).rounded()
       let arrived = abs(width - steps[i].width) < 6 && panel.takesKeyboard == steps[i].keys && panel.isKeyWindow == steps[i].keys
-      let said: [String: Any] = ["step": steps[i].name, "of": steps.count, "arrived": arrived, "missing": most.rounded(), "alpha": least, "looks": looks, "gone": gone, "width": width, "keys": panel.isKeyWindow]
+        && away == steps[i].away && (panel.level == .floating) == steps[i].onTop
+      let said: [String: Any] = ["step": steps[i].name, "of": steps.count, "arrived": arrived, "missing": most.rounded(), "alpha": least, "looks": looks, "gone": gone, "width": width, "keys": panel.isKeyWindow, "away": away]
       if let json = try? JSONSerialization.data(withJSONObject: said) { tell("steady \(String(data: json, encoding: .utf8)!)") }
       step(i + 1, usual)
     }
@@ -76,6 +104,7 @@ func step(_ i: Int, _ usual: Double) {
 DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
   guard let panel = delegate.pad?.panel else { tell("steady error: no window"); return }
   first = panel.frame
+  NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: nil) { _ in away = true }
   let usual = look(CGWindowID(panel.windowNumber)).missing
   if usual > 20 { tell("steady error: no picture of the window"); return }
   step(0, usual)
