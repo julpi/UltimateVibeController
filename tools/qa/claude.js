@@ -9,7 +9,6 @@
 //   claude.ask('touch here');                  asks it to run that; say(text) is for the rest
 //   claude.asks()                              the command it is waiting with, or undefined
 //   claude.did('here')   whether that file is in its folder
-//   claude.hook('permission', event)           what the plugin makes of an event that did not happen
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -32,8 +31,6 @@ async function startClaude({ sim, plugin, url = '', model = 'haiku', env = proce
   const rules = path.join(dir, 'rules.json');
   const allow = commands => fs.writeFileSync(rules, JSON.stringify({ commands, in: work }));
   allow([]);
-  const linkDir = path.join(sim.home, 'Library', 'Application Support', 'ClaudeDeck');
-  const hooks = new Set();
   const child = spawn('claude', [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio',
     '--plugin-dir', plugin, '--setting-sources', 'project', '--strict-mcp-config', '--no-session-persistence', '--model', model,
@@ -41,7 +38,7 @@ async function startClaude({ sim, plugin, url = '', model = 'haiku', env = proce
   ], {
     cwd: work,
     env: {
-      ...clean(env), DECK_LINK: '1', DECK_LINK_DIR: linkDir,
+      ...clean(env), DECK_LINK: '1', DECK_LINK_DIR: path.join(sim.home, 'Library', 'Application Support', 'ClaudeDeck'),
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1',
       // Real Claude is signed in as you are; a made-up model needs nobody, and no home of yours.
       ...(url ? { HOME: home, ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: 'made-up', NO_PROXY: '127.0.0.1' } : { HOME: env.HOME }),
@@ -49,7 +46,6 @@ async function startClaude({ sim, plugin, url = '', model = 'haiku', env = proce
   });
   const messages = [];
   let usd = 0;
-  let session;
   let over = '';
   let errors = '';
   let buf = '';
@@ -61,7 +57,6 @@ async function startClaude({ sim, plugin, url = '', model = 'haiku', env = proce
       let m;
       try { m = JSON.parse(l); } catch { continue; }
       messages.push(m);
-      session = m.session_id || session;
       usd = Math.max(usd, m.total_cost_usd || 0);
     }
   });
@@ -92,7 +87,7 @@ async function startClaude({ sim, plugin, url = '', model = 'haiku', env = proce
       if (!refused) throw new Unavailable('the guard was not seen to refuse a command (tools/qa/guard.js), so Claude is given none');
       messages.length = 0;
     },
-    id: () => session,
+    id: () => (messages.find(m => m.session_id) || {}).session_id,
     ask(command) {
       allow([command]);
       say(`Use the Bash tool once to run exactly this, then stop, without another tool. The shell command: ${command}`);
@@ -102,22 +97,6 @@ async function startClaude({ sim, plugin, url = '', model = 'haiku', env = proce
       const open = said('assistant').filter(c => c.type === 'tool_use' && !answered.has(c.id));
       return open.length === 1 ? open[0].input.command : undefined;
     },
-    // For what this Claude cannot be asked for, such as a connector's request: runs the plugin's hook as
-    // Claude Code would. { out(), over(), end() }: what it answered, whether it has ended, and ending it,
-    // as Claude Code does once the request is answered elsewhere.
-    hook(what, event) {
-      const h = spawn(process.execPath, [path.join(plugin, 'hooks', 'link.mjs'), what], {
-        cwd: work, env: { ...clean(env), DECK_LINK: '1', DECK_LINK_DIR: linkDir }, stdio: ['pipe', 'pipe', 'ignore'],
-      });
-      let out = '';
-      let ended = false;
-      h.stdout.on('data', d => { out += d; });
-      h.stdin.on('error', () => {});
-      h.on('exit', () => { ended = true; hooks.delete(h); });
-      hooks.add(h);
-      h.stdin.end(JSON.stringify({ session_id: session, cwd: work, ...event }));
-      return { out: () => out, over: () => ended, end: () => h.kill('SIGTERM') };
-    },
     did: file => fs.existsSync(path.join(work, file)),
     // Throws when Claude is not there to be tested with.
     check,
@@ -125,7 +104,6 @@ async function startClaude({ sim, plugin, url = '', model = 'haiku', env = proce
     spent: () => usd,
     // Asked first: killed outright, it leaves its entry in the list of running sessions.
     async stop() {
-      for (const h of hooks) h.kill('SIGKILL');
       if (!over) child.kill('SIGTERM');
       const late = setTimeout(() => child.kill('SIGKILL'), 3000);
       await gone;

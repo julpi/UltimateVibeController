@@ -4,6 +4,10 @@
 // `kinds`: mock, with made-up sessions; scripted, with the real Claude Code and a made-up model; real,
 // with real Claude. A check gets { sim, claude, press, turn, shows, ready, until }. `beside`: made-up sessions
 // of the Claude app next to the real one; `open`: the one on screen.
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { clean } = require('./claude');
+
 const QUESTION = 'Use the AskUserQuestion tool once, with two choices, Postgres and SQLite. The question: Which database?';
 const SESSIONS = [
   { id: 'login', title: 'Fix the login', project: 'web', state: 'input', ago: 2 },
@@ -21,12 +25,29 @@ async function asked(command, { claude, shows }) {
   await shows('Parcel', /needs you/i, 60000);
   must(claude.asks() === command, `it asks for something else: ${claude.asks()}`);
 }
+// For what this Claude cannot be asked for, such as a connector's request: runs the plugin's hook as Claude
+// Code would. { out(), over(), end() }: what it answered, whether it has ended, and ending it, as Claude Code
+// does once the request is answered elsewhere. It ends with the deck in any case.
+function hook({ sim, claude }, what, event) {
+  const [, session] = sim.log.map(l => /link: session (\S+) connected/.exec(l)).findLast(Boolean);
+  const h = spawn(process.execPath, [path.join(__dirname, '..', '..', 'plugin', 'hooks', 'link.mjs'), what], {
+    cwd: claude.work, stdio: ['pipe', 'pipe', 'ignore'],
+    env: { ...clean(process.env), DECK_LINK: '1', DECK_LINK_DIR: path.join(sim.home, 'Library', 'Application Support', 'ClaudeDeck') },
+  });
+  let out = '';
+  let over = false;
+  h.stdout.on('data', d => { out += d; });
+  h.stdin.on('error', () => {});
+  h.on('exit', () => { over = true; });
+  h.stdin.end(JSON.stringify({ session_id: session, cwd: claude.work, ...event }));
+  return { out: () => out, over: () => over, end: () => h.kill('SIGTERM') };
+}
 // A request of a claude.ai connector. Real Claude has none here, so the plugin is told of one.
 // The turn before must be over for the deck too: a request that is open when a turn ends was answered.
-async function connector({ claude, shows }) {
+async function connector({ sim, claude, shows }) {
   await shows('Parcel', /done/i);
   await rest(1000);
-  const request = claude.hook('permission', {
+  const request = hook({ sim, claude }, 'permission', {
     hook_event_name: 'PermissionRequest', tool_name: 'mcp__mail__send', tool_input: { title: 'Weekly note' }, mcp_server: { name: 'claude.ai Mail', source: 'claudeai' },
   });
   await shows('Parcel', /needs you/i);
@@ -288,10 +309,10 @@ const CHECKS = [
     },
   },
   {
-    name: 'a connector request: the session needs you, and Approve and Reject leave it to the phone', kinds: ['scripted'],
+    name: 'a connector request: the session needs you, and Approve and Reject leave it to the phone', kinds: ['scripted', 'real'],
     async run({ sim, claude, press, shows, ready, until }) {
       await ready();
-      const request = await connector({ claude, shows });
+      const request = await connector({ sim, claude, shows });
       await press('Parcel');
       await rest(READ_MS);
       await press('APPROVE');
@@ -306,9 +327,9 @@ const CHECKS = [
   },
   {
     name: 'a connector request next to a command: Approve answers the command only', kinds: ['scripted', 'real'],
-    async run({ claude, press, shows, ready, until }) {
+    async run({ sim, claude, press, shows, ready, until }) {
       await ready();
-      const request = await connector({ claude, shows });
+      const request = await connector({ sim, claude, shows });
       claude.ask('touch made-by-claude');
       await until(() => claude.asks() === 'touch made-by-claude', 'Claude asks for the command', 60000);
       await press('Parcel');
@@ -320,16 +341,16 @@ const CHECKS = [
     },
   },
   {
-    name: 'a connector request in a hidden session: it comes back when something new happens', kinds: ['scripted'],
+    name: 'a connector request in a hidden session: it comes back when something new happens', kinds: ['scripted', 'real'],
     async run({ sim, claude, shows, ready, until }) {
       await ready();
-      await connector({ claude, shows });
+      await connector({ sim, claude, shows });
       await rest(READ_MS);
       await sim.hold(sim.keyOf('Parcel'));
       await until(() => !sim.keyOf('Parcel'), 'the session is hidden');
       await rest(2000);
       must(!sim.keyOf('Parcel'), 'it came back by itself');
-      claude.hook('event', { hook_event_name: 'PostToolUse', tool_name: 'Bash' });
+      hook({ sim, claude }, 'event', { hook_event_name: 'PostToolUse', tool_name: 'Bash' });
       await shows('Parcel', /needs you/i);
     },
   },
