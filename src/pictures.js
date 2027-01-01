@@ -10,7 +10,7 @@
 // its frame, say) make resvg abort the whole process, which must not take the deck with it.
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 
 const MAX_BYTES = 2 * 1024 * 1024;
 
@@ -21,18 +21,37 @@ function mimeOf(data) {
   return null;
 }
 
-// One file as a data URI at key size, or an error saying what is wrong with it.
-function load(file, kind) {
+// A picture file as it is, or an error saying what is wrong with it.
+function readPicture(file) {
   const size = fs.statSync(file).size;
   if (size > MAX_BYTES) throw new Error(`${(size / 1024 / 1024).toFixed(1)} MB, over the 2 MB limit`);
   const data = fs.readFileSync(file);
   const mime = mimeOf(data);
   if (!mime) throw new Error('not a PNG, JPEG or SVG');
-  const r = spawnSync(process.execPath, [__filename, kind], {
-    input: `data:${mime};base64,${data.toString('base64')}`, timeout: 10000, maxBuffer: 4 << 20, encoding: 'utf8', windowsHide: true,
-  });
-  if (r.status !== 0 || !r.stdout.startsWith('data:')) throw new Error(r.stderr?.startsWith('picture: ') ? r.stderr.trim().slice(9) : 'cannot be read as a picture');
-  return r.stdout;
+  return { data, mime };
+}
+const uriOf = ({ data, mime }) => `data:${mime};base64,${data.toString('base64')}`;
+function answerOf(status, stdout, stderr) {
+  if (status !== 0 || !stdout.startsWith('data:')) throw new Error(stderr?.startsWith('picture: ') ? stderr.trim().slice(9) : 'cannot be read as a picture');
+  return stdout;
+}
+
+// One file as a data URI at key size, or an error saying what is wrong with it.
+function load(file, kind) {
+  const input = uriOf(readPicture(file));
+  const r = spawnSync(process.execPath, [__filename, kind], { input, timeout: 10000, maxBuffer: 4 << 20, encoding: 'utf8', windowsHide: true });
+  return answerOf(r.status, r.stdout, r.stderr);
+}
+// The same, while the deck goes on.
+async function loadLater(file, kind) {
+  const input = uriOf(readPicture(file));
+  const p = spawn(process.execPath, [__filename, kind], { timeout: 10000, windowsHide: true });
+  const out = { stdout: '', stderr: '' };
+  for (const k of Object.keys(out)) p[k].setEncoding('utf8').on('data', d => { out[k] += d; });
+  p.stdin.on('error', () => {});
+  p.stdin.end(input);
+  const status = await new Promise((done, fail) => { p.on('error', fail); p.on('close', done); });
+  return answerOf(status, out.stdout, out.stderr);
 }
 
 // The child: a data URI on stdin, the same picture at key size on stdout.
@@ -55,20 +74,32 @@ function createPictures({ dir, log = () => {}, changed = () => {}, debounceMs = 
     try { const s = fs.statSync(file); return `${s.ino}:${s.size}:${s.mtimeMs}`; } catch { return 'missing'; }
   };
 
-  // Reads the pictures whose file is not the one last read. Returns whether any changed.
+  // Reads the pictures whose file is not the one last read, and only then returns.
   function read() {
-    let any = false;
     for (const [key, p] of loaded) {
       const stamp = stampOf(p.file);
       if (stamp === p.stamp) continue;
       p.stamp = stamp;
-      any = true;
-      try { p.uri = load(p.file, p.kind); } catch (e) {
-        p.uri = null;
-        log(`picture ${key.slice(key.indexOf(':') + 1)}: ${e.code === 'ENOENT' ? 'no such file' : e.message}; the key shows its normal face`);
-      }
+      try { p.uri = load(p.file, p.kind); } catch (e) { failed(key, p, e); }
     }
-    return any;
+  }
+  function failed(key, p, e) {
+    p.uri = null;
+    log(`picture ${key.slice(key.indexOf(':') + 1)}: ${e.code === 'ENOENT' ? 'no such file' : e.message}; the key shows its normal face`);
+  }
+  // The same one after another, while the deck goes on: each is on its key once it is read.
+  async function readLater() {
+    // All are marked before the first is read, so that none is read twice.
+    const stale = [...loaded].map(([key, p]) => [key, p, stampOf(p.file)]).filter(([, p, stamp]) => stamp !== p.stamp);
+    for (const [, p, stamp] of stale) p.stamp = stamp;
+    for (const [key, p, stamp] of stale) {
+      if (loaded.get(key) !== p) continue;
+      try {
+        const uri = await loadLater(p.file, p.kind);
+        if (p.stamp === stamp) p.uri = uri;
+      } catch (e) { if (p.stamp === stamp) failed(key, p, e); }
+      if (loaded.get(key) === p) changed();
+    }
   }
 
   // Watches each picture's folder, or while that does not exist the nearest one above it that
@@ -96,7 +127,7 @@ function createPictures({ dir, log = () => {}, changed = () => {}, debounceMs = 
 
   function schedule() {
     clearTimeout(timer);
-    timer = setTimeout(() => { timer = null; watch(); if (read()) changed(); }, debounceMs);
+    timer = setTimeout(() => { timer = null; watch(); readLater(); }, debounceMs);
   }
 
   // Called by the deck's own refresh: macOS can drop a watch event, so a changed file is also
@@ -105,8 +136,9 @@ function createPictures({ dir, log = () => {}, changed = () => {}, debounceMs = 
     if (!timer && [...loaded.values()].some(p => stampOf(p.file) !== p.stamp)) schedule();
   }
 
-  // The pictures the layout in force uses.
-  function use(controls) {
+  // The pictures the layout in force uses. For those not read yet, changed() says when they are, unless
+  // `wait`: then the deck stops for some tenths of a second for each, so only before there is a pad.
+  function use(controls, { wait = false } = {}) {
     const keep = new Set();
     for (const b of Object.values(controls)) {
       for (const kind of ['image', 'icon']) {
@@ -118,7 +150,7 @@ function createPictures({ dir, log = () => {}, changed = () => {}, debounceMs = 
     }
     for (const key of loaded.keys()) if (!keep.has(key)) loaded.delete(key);
     watch();
-    read();
+    if (wait) read(); else readLater();
   }
 
   const get = (kind, name) => (name && loaded.get(`${kind}:${name}`)?.uri) || null;
@@ -134,4 +166,4 @@ function createPictures({ dir, log = () => {}, changed = () => {}, debounceMs = 
 
 if (require.main === module) child(process.argv[2]);
 
-module.exports = { createPictures, MAX_BYTES };
+module.exports = { createPictures, readPicture, mimeOf, MAX_BYTES };

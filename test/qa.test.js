@@ -7,10 +7,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { qa, choose } = require('../tools/qa');
-const { judge, desk, errand } = require('../tools/qa/tester');
+const { judge, desk, errand, flashes } = require('../tools/qa/tester');
 const { answer } = require('../tools/qa/model');
-const { CHECKS } = require('../tools/qa/checks');
-const { KINDS, hands } = require('../tools/qa/run');
+const { CHECKS, SESSIONS } = require('../tools/qa/checks');
+const { KINDS, hands, faultsOf, runChecks } = require('../tools/qa/run');
 
 let dir;
 let repo;
@@ -164,14 +164,41 @@ test('what only a person can try waits for them, and passes once they have', asy
 });
 
 test('the tester sees what came and went between two commands, and runs out of them', async () => {
-  const at = desk({ tree: path.join(__dirname, '..'), folder: dir, most: 4 });
+  const at = desk({ tree: path.join(__dirname, '..'), folder: dir, most: 6 });
   await at.open();
   try {
     await at.run(['hand', 'window']);
     await at.run(['keyboard', 'on']);
-    assert.match(await at.run(['press', 'key8']), /since the last command: .*the window gave it back/);
-    assert.match(await at.run(['open', 'docs']), /since the last command: .*key8 flashed red/);
+    await at.run(['down', 'key8']);
+    const said = [];
+    // The other chat at once, before the keys go out.
+    for (const c of [['up', 'key8'], ['open', 'docs'], ['wait', '1500']]) said.push(await at.run(c));
+    assert.match(said.join('\n'), /since the last command: [^]*the window gave it back[^]*key8 flashed red/);
     await assert.rejects(at.run(['look']), /Write your report/);
+  } finally { await at.close(); }
+});
+
+test('the tester edits the layout in the window as a person does, and sees what the window says', async () => {
+  const at = desk({ tree: path.join(__dirname, '..'), folder: dir });
+  await at.open();
+  const say = line => at.run(line.split(' '));
+  try {
+    await assert.rejects(say('edit drag key8 key10'), /edit start/);
+    assert.match(await say('edit start'), /key8: Approve\n[^]*key10: Ship\n[^]*nothing changed yet/);
+    const dragged = await say('edit drag key8 key10');
+    assert.match(dragged, /key10: Approve\n[^]*changed, not saved/);
+    assert.match(await say('edit drag key2 round1'), /the window says: Only a key can show this/);
+    assert.match(await say('edit palette'), /button ship: Ship \(on the pad\)/);
+    assert.match(await at.run(['edit', 'set', 'key10', 'label', 'Let it']), /label = Let it/);
+    assert.match(await say('edit set key9 long'), /long = nothing/);
+    assert.match(await say('edit file save'), /Saved to pad\.json/);
+    assert.match(await say('edit save'), /edit mode is over[^]*key8: SHIP/i);
+    await say('edit start');
+    assert.match(await say('edit file load'), /show their usual face/);
+    assert.match(await say('edit cancel'), /edit mode is over/);
+    assert.match(await say('window-help'), /key9: Reject\. Tap: /);
+    assert.match(await say('with shift key9'), /key9/);
+    for (const wrong of ['edit fly', 'edit drag key8', 'edit file /etc/passwd', 'with alt key9']) await assert.rejects(say(wrong), undefined, wrong);
   } finally { await at.close(); }
 });
 
@@ -256,6 +283,47 @@ test('the made-up model does what the checks ask for; every kind has checks', ()
   for (const kind of KINDS) assert.ok(CHECKS.some(c => c.kinds.includes(kind)), kind);
 });
 
+test('flashes on every screen are told apart: done, refused, and a key that turned to another request', () => {
+  const tint = c => `<svg><rect width="100%" height="100%" fill="${c}" opacity="0.28"/></svg>`;
+  const faces = { key8: '<svg></svg>', strip2: '<svg></svg>' };
+  const look = flashes();
+  const seen = () => look(id => faces[id] || '');
+  assert.deepEqual(seen(), []);
+  Object.assign(faces, { key8: tint('#22c55e'), strip2: tint('#ef4444') });
+  // The round buttons and the knob show it on the screen above them.
+  assert.deepEqual(seen(), ['strip2, above round2, flashed red: refused', 'key8 flashed green']);
+  assert.deepEqual(seen(), []);
+  faces.key8 = tint('#f5b014');
+  assert.deepEqual(seen(), ['key8 flashed another colour: it now shows another request']);
+});
+
+test('what the deck does wrong while the tester uses it counts, also before a restart', async () => {
+  const at = desk({ tree: path.join(__dirname, '..'), folder: dir });
+  await at.open();
+  try {
+    assert.deepEqual(await at.faults(), []);
+    await at.run(['config', '{"dimUnavailable": true}']);
+    at.sim().log.push('uncaught: TypeError: x');
+    await at.run(['restart']);
+    assert.deepEqual(await at.faults(), ['uncaught: TypeError: x']);
+  } finally { await at.close(); }
+  const report = { summary: '', tried: [{ what: 'a', saw: 'b', ok: true }], findings: [], not_verified: [] };
+  const bad = judge(report, 20, 5, ['the real pad was lost: gone']);
+  assert.deepEqual([bad.passed, bad.why, bad.faults.length], [false, '1 fault of the deck', 1]);
+});
+
+test('a deck that is stuck is a fault, and holds nothing up', async () => {
+  assert.deepEqual(await faultsOf({ log: [], faults: () => new Promise(() => {}) }, 50), ['the deck does not answer any more']);
+  assert.deepEqual(await faultsOf({ log: ['uncaught: x'], faults: async () => { throw new Error('the deck ended (1)'); } }), ['the deck ended (1)', 'uncaught: x']);
+});
+
+test('a check says its slowest reaction, above all when it was too slow', async () => {
+  const run = answerMs => runChecks({ tree: path.join(__dirname, '..'), kinds: ['mock'], sessions: SESSIONS, answerMs, checks: [{ name: 'x', kinds: ['mock'], open: 'login', async run({ press }) { await press('Tidy the docs'); await press('Add the export'); } }] });
+  const [[good], [bad]] = await Promise.all([run(5000), run(0)]);
+  assert.ok(good.passed && good.slowest > 30, JSON.stringify(good));
+  assert.ok(!bad.passed && bad.slowest > 30, JSON.stringify(bad));
+});
+
 // A deck that answers when it is told to: what `hands` measures of it.
 function slowDeck({ down = 0, up = 0, redraw = false, other = () => {} } = {}) {
   const faces = { key8: '<svg><text >APPROVE</text></svg>' };
@@ -280,15 +348,21 @@ const reactions = async (options, act) => { const slow = []; await act(hands(slo
 test('how long a control takes: from the touch to what answers that control, whatever else happens', async () => {
   const key = h => h.press('APPROVE');
   assert.deepEqual(await reactions({}, key), []);
+  const times = [];
+  await hands(slowDeck({ up: 60 }), [], 150, times).press('APPROVE');
+  assert.ok(times.length === 1 && times[0] >= 80 && times[0] < 150, String(times));
   const late = /reacted after (1[5-9]|2)\d\d? ms/;
   const stops = { does: ({ sent }) => sent.some(c => c.keys === '{ESC}') };
   const other = (sim, faces) => { sim.sent.push({ op: 'open' }); sim.log.push('gesture single on key1'); faces.strip1 = '<svg><text >xhigh</text></svg>'; };
-  const [blocked, redrawn, round, knob] = await Promise.all([
+  // Nor is a key that turns to another request an answer to the press.
+  const turned = (sim, faces) => { faces.key8 = faces.key8.replace('</svg>', '<rect fill="#f5b014" opacity="0.28"/></svg>'); };
+  const [blocked, redrawn, asked, round, knob] = await Promise.all([
     reactions({ down: 200, up: 200 }, key),       // the deck does not even take the press
     reactions({ up: 200, redraw: true }, key),    // the key is redrawn for another reason first
+    reactions({ up: 200, other: turned }, key),
     reactions({ up: 200, other }, h => h.press('round2', stops)),
     reactions({ up: 200, other }, h => h.turn(1, 'xhigh')),
   ]);
   await assert.rejects(reactions({}, h => h.press('round2')), /say what its press does/);
-  for (const slow of [blocked, redrawn, round, knob]) { assert.equal(slow.length, 1); assert.match(slow[0], late); }
+  for (const slow of [blocked, redrawn, asked, round, knob]) { assert.equal(slow.length, 1); assert.match(slow[0], late); }
 });

@@ -26,8 +26,8 @@ function deckRuns(home = os.userInfo().homedir) {
   try { process.kill(Number(fs.readFileSync(path.join(home, 'Library', 'Application Support', 'ClaudeDeck', 'deck.pid'), 'utf8')) || NaN, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 
-// `hid`: what reaches the real pad, for tests of this file.
-async function startSim({ sessions = [], open = null, front = 'claude', config = {}, files = {}, openMs = 0, pad = 'made-up', hid = 'node-hid' } = {}) {
+// `hid`: what reaches the real pad, and `patienceMs`: how long an answer may take, for tests of this file.
+async function startSim({ sessions = [], open = null, front = 'claude', config = {}, files = {}, openMs = 0, pad = 'made-up', hid = 'node-hid', patienceMs = 20000 } = {}) {
   if (pad === 'real' && hid === 'node-hid' && deckRuns()) throw new Error('the deck is running and has the pad: ask whoever uses it before stopping it');
   // Short, because the path of a socket goes in here, and those have to be.
   const home = fs.mkdtempSync('/tmp/sim-');
@@ -51,29 +51,37 @@ async function startSim({ sessions = [], open = null, front = 'claude', config =
     else if (m.apps) apps = m.apps;
     else if (m.window) sim.onWindow(m.window);
     else if (m.answer) {
-      const { yes, no } = answers.get(m.answer);
+      const { yes, no } = answers.get(m.answer) || { yes() {}, no() {} }; // too late: the deck was given up
       answers.delete(m.answer);
       if (m.error) no(new Error(m.error)); else yes(m.value);
     }
     changed();
   });
-  const gone = new Promise(done => child.on('exit', code => {
-    over = `the deck ended (${code})\n${said}${log.slice(-15).join('\n')}`;
+  // Nothing reaches the deck after this; the first reason is the one that stays.
+  const end = why => {
+    over = over || why;
     for (const { no } of answers.values()) no(new Error(over));
+    answers.clear();
     changed();
+  };
+  const gone = new Promise(done => child.on('exit', code => {
+    end(`the deck ended (${code})\n${said}${log.slice(-15).join('\n')}`);
     done();
   }));
   let n = 0;
   // One thing for the deck's process to do; resolves with what came of it.
   const ask = (what, ...args) => new Promise((yes, no) => {
     if (over) { no(new Error(over)); return; }
-    answers.set(++n, { yes, no });
+    const me = ++n;
+    // A deck that is stuck must not hold up who uses it. It is ended, or what it was told would still happen later.
+    const late = setTimeout(() => { child.kill('SIGKILL'); end(`the deck does not answer any more (${what})`); }, patienceMs);
+    answers.set(me, { yes: v => { clearTimeout(late); yes(v); }, no: e => { clearTimeout(late); no(e); } });
     child.send({ n, what, args });
   });
 
   const texts = id => [...(faces[id] || '').matchAll(/<text [^>]*>([^<]*)<\/text>/g)].map(m => unescape(m[1]));
   const sim = {
-    home, sent, log, texts,
+    home, sent, log, texts, pid: child.pid,
     // ---------- the pad ----------
     svg: id => faces[id] || '',
     image: async id => Buffer.from(await ask('image', id), 'base64'),
@@ -126,7 +134,7 @@ async function startSim({ sessions = [], open = null, front = 'claude', config =
       look();
     }),
     async stop() {
-      if (!over) child.kill('SIGKILL');
+      child.kill('SIGKILL'); // nothing happens if it is gone
       await gone;
       fs.rmSync(home, { recursive: true, force: true });
     },

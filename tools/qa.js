@@ -115,7 +115,7 @@ async function qa({ repo, number, pull, reviewed, status, work, feature = '', wo
     const untried = tree !== git('rev-parse', `${head}^{tree}`);
     const parts = only || (full ? PARTS : PARTS.filter(k => k !== 'scripted' && (k !== 'tests' || untried)));
     const checks = [];
-    const told = c => { checks.push(c); log(`${c.passed ? 'ok  ' : 'FAIL'} ${c.kind}: ${c.name} (${(c.ms / 1000).toFixed(1)} s)`); };
+    const told = c => { checks.push(c); log(`${c.passed ? 'ok  ' : 'FAIL'} ${c.kind}: ${c.name} (${(c.ms / 1000).toFixed(1)} s${c.slowest ? `, slowest answer ${c.slowest} ms` : ''})`); };
     work.prepare(copy);
     if (parts.includes('tests')) told(await work.tests(copy));
     const kinds = parts.filter(k => ['mock', 'scripted', 'real'].includes(k));
@@ -138,9 +138,10 @@ async function qa({ repo, number, pull, reviewed, status, work, feature = '', wo
 function report({ checks, tester }, log) {
   for (const c of checks.filter(x => !x.passed)) log(`\nFAILED ${c.kind}: ${c.name}\n${c.why}`);
   const usd = checks.reduce((n, c) => n + (c.usd || 0), 0);
-  if (usd) log(`The checks with real Claude used $${usd.toFixed(2)}.`);
+  if (usd) log(`The checks with real Claude used ${usd < 0.01 ? 'less than $0.01' : `$${usd.toFixed(2)}`}.`);
   if (!tester) return;
   log(`\nThe tester${tester.cost ? ` (${tester.cost})` : ''}: ${tester.summary}`);
+  for (const f of tester.faults || []) log(`FAULT ${f}`);
   for (const t of tester.tried) log(`${t.ok ? 'ok  ' : 'FAIL'} ${t.what}: ${t.saw}`);
   for (const f of tester.findings) log(`\n[${f.severity}] ${f.title}\n  steps: ${f.steps}\n  expected: ${f.expected}\n  saw: ${f.saw}`);
   if ((tester.untried || []).length) log(`\nNot tried:\n${tester.untried.map(t => `- ${t.what}${t.claimed ? ' (THE FEATURE SAYS SO ITSELF)' : ''}`).join('\n')}`);

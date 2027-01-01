@@ -4,6 +4,10 @@
 // `kinds`: mock, with made-up sessions; scripted, with the real Claude Code and a made-up model; real,
 // with real Claude. A check gets { sim, claude, press, turn, shows, ready, until }. `beside`: made-up sessions
 // of the Claude app next to the real one; `open`: the one on screen.
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { clean } = require('./claude');
+
 const QUESTION = 'Use the AskUserQuestion tool once, with two choices, Postgres and SQLite. The question: Which database?';
 const SESSIONS = [
   { id: 'login', title: 'Fix the login', project: 'web', state: 'input', ago: 2 },
@@ -22,6 +26,41 @@ async function asked(command, { claude, shows }) {
   claude.ask(command);
   await shows('Parcel', /needs you/i, 60000);
   must(claude.asks() === command, `it asks for something else: ${claude.asks()}`);
+}
+// For what this Claude cannot be asked for, such as a connector's request: runs the plugin's hook as Claude
+// Code would. { out(), over(), end() }: what it answered, whether it has ended, and ending it, as Claude Code
+// does once the request is answered elsewhere. It ends with the deck in any case.
+function hook({ sim, claude }, what, event) {
+  const [, session] = sim.log.map(l => /link: session (\S+) connected/.exec(l)).findLast(Boolean);
+  const h = spawn(process.execPath, [path.join(__dirname, '..', '..', 'plugin', 'hooks', 'link.mjs'), what], {
+    cwd: claude.work, stdio: ['pipe', 'pipe', 'ignore'],
+    env: { ...clean(process.env), DECK_LINK: '1', DECK_LINK_DIR: path.join(sim.home, 'Library', 'Application Support', 'ClaudeDeck') },
+  });
+  let out = '';
+  let over = false;
+  h.stdout.on('data', d => { out += d; });
+  h.stdin.on('error', () => {});
+  h.on('exit', () => { over = true; });
+  h.stdin.end(JSON.stringify({ session_id: session, cwd: claude.work, ...event }));
+  return { out: () => out, over: () => over, end: () => h.kill('SIGTERM') };
+}
+// A request of a claude.ai connector. Real Claude has none here, so the plugin is told of one.
+// The turn before must be over for the deck too: a request that is open when a turn ends was answered.
+async function connector({ sim, claude, shows }) {
+  await shows('Parcel', /done/i);
+  await rest(1000);
+  const request = hook({ sim, claude }, 'permission', {
+    hook_event_name: 'PermissionRequest', tool_name: 'mcp__mail__send', tool_input: { title: 'Weekly note' }, mcp_server: { name: 'claude.ai Mail', source: 'claudeai' },
+  });
+  await shows('Parcel', /needs you/i);
+  return request;
+}
+
+// Steps of edit mode in the window: each waits until `test` holds for what the window is told.
+function editing(sim, until) {
+  let told = null;
+  sim.onWindow = m => { if (m.op === 'edit' && 'on' in m) told = m; };
+  return async (m, test, what) => { told = null; await sim.window({ op: 'edit', ...m }); await until(() => told && test(told), what); };
 }
 
 const CHECKS = [
@@ -146,6 +185,64 @@ const CHECKS = [
     },
   },
   {
+    name: 'edit mode: a button dropped on another changes places on the pad with Save, and not before', kinds: ['mock'],
+    async run({ sim, press, shows, until }) {
+      const step = editing(sim, until);
+      const drop = () => step({ do: 'move', from: 'key8', to: 'key10' }, m => m.controls.key10.name === 'Approve', 'the window shows Approve on the new place');
+      await sim.window({ op: 'open' });
+      await step({ do: 'start' }, m => m.on, 'edit mode');
+      await drop();
+      await rest(500);
+      must(/ship/i.test(sim.texts('key10').join(' ')), 'the pad changed before Save');
+      await step({ do: 'cancel' }, m => !m.on, 'Cancel ends it');
+      await rest(500);
+      must(/ship/i.test(sim.texts('key10').join(' ')), 'Cancel changed the pad');
+      await step({ do: 'start' }, m => m.on && m.controls.key10.name === 'Ship', 'the old places again');
+      await drop();
+      await step({ do: 'save' }, m => !m.on, 'Save ends it');
+      await shows('key8', /ship/i);
+      await rest(READ_MS);
+      await press('key10');
+      await until(() => sim.session('login').state === 'working', 'Approve acts from its new place');
+    },
+  },
+  {
+    name: 'edit mode: a configuration goes to a file and comes back', kinds: ['mock'],
+    async run({ sim, shows, until }) {
+      const step = editing(sim, until);
+      const file = `${sim.home}/mine.json`;
+      await sim.window({ op: 'open' });
+      await step({ do: 'start' }, m => m.on, 'edit mode');
+      await step({ do: 'set', id: 'key10', field: 'label', value: 'Push' }, m => m.on && !m.said, 'the new name is taken');
+      await step({ do: 'saveFile', path: file }, m => m.fine, 'it is saved to the file');
+      await step({ do: 'cancel' }, m => !m.on, 'Cancel ends it');
+      await step({ do: 'start' }, m => m.on && !m.dirty, 'nothing was kept');
+      await step({ do: 'loadFile', path: file }, m => m.fine && m.dirty, 'the file is loaded');
+      await step({ do: 'save' }, m => !m.on, 'Save ends it');
+      await shows('key10', /push/i);
+    },
+  },
+  {
+    name: 'the window: "?" says what each press does, and a modifier makes that press', kinds: ['mock'],
+    async run({ sim, until }) {
+      let help = null;
+      sim.onWindow = m => { if (m.op === 'help') help = m; };
+      await sim.window({ op: 'open' });
+      await sim.window({ op: 'help', on: true });
+      await until(() => help, 'what the buttons do');
+      const row = help.rows.find(r => r.controls.includes('key9'));
+      must(row.name === 'Reject' && row.does.map(d => d.gesture).join() === 'single,long', `Reject is told as ${JSON.stringify(row)}`);
+      await rest(READ_MS);
+      // Held, Reject empties the message box. It must not answer the request on screen.
+      await sim.window({ op: 'press', control: 'key9', as: 'long' });
+      await until(() => sim.sent.length > 0, 'the hold acts');
+      must(sim.session('login').state === 'input', 'a held Reject answered the request');
+      await sim.window({ op: 'press', control: 'key8', as: 'double' });
+      await rest(800);
+      must(sim.session('login').state === 'input', 'a double press of Approve, which is set to nothing, answered the request');
+    },
+  },
+  {
     name: 'Approve runs the command Claude asks for', kinds: ['scripted', 'real'],
     async run({ claude, press, shows, until, ready }) {
       await ready();
@@ -245,6 +342,52 @@ const CHECKS = [
       await rest(2000);
       must(!answers(claude).length && !sim.sent.length, 'the press was acted on');
       await shows('Parcel', /question/i);
+    },
+  },
+  {
+    name: 'a connector request: the session needs you, and Approve and Reject leave it to the phone', kinds: ['scripted', 'real'],
+    async run({ sim, claude, press, shows, ready, until }) {
+      await ready();
+      const request = await connector({ sim, claude, shows });
+      await press('Parcel');
+      await rest(READ_MS);
+      await press('APPROVE');
+      await press('REJECT');
+      await rest(500);
+      must(!request.out() && !request.over(), `the pad answered it: ${request.out()}`);
+      await shows('Parcel', /needs you/i);
+      request.end();
+      await until(() => request.over(), 'the phone answers it');
+      await until(() => !sim.texts(sim.keyOf('Parcel')).join(' ').match(/needs you/i), 'the session no longer needs you');
+    },
+  },
+  {
+    name: 'a connector request next to a command: Approve answers the command only', kinds: ['scripted', 'real'],
+    async run({ sim, claude, press, shows, ready, until }) {
+      await ready();
+      const request = await connector({ sim, claude, shows });
+      claude.ask('touch made-by-claude');
+      await until(() => claude.asks() === 'touch made-by-claude', 'Claude asks for the command', 60000);
+      await press('Parcel');
+      await rest(READ_MS);
+      await press('APPROVE');
+      await until(() => claude.did('made-by-claude'), 'the command runs', 20000);
+      must(!request.out(), `the connector got an answer too: ${request.out()}`);
+      await shows('Parcel', /done/i, 60000);
+    },
+  },
+  {
+    name: 'a connector request in a hidden session: it comes back when something new happens', kinds: ['scripted', 'real'],
+    async run({ sim, claude, shows, ready, until }) {
+      await ready();
+      await connector({ sim, claude, shows });
+      await rest(READ_MS);
+      await sim.hold(sim.keyOf('Parcel'));
+      await until(() => !sim.keyOf('Parcel'), 'the session is hidden');
+      await rest(2000);
+      must(!sim.keyOf('Parcel'), 'it came back by itself');
+      hook({ sim, claude }, 'event', { hook_event_name: 'PostToolUse', tool_name: 'Bash' });
+      await shows('Parcel', /needs you/i);
     },
   },
 ];

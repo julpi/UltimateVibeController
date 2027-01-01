@@ -18,6 +18,7 @@
 // Prints "pad <json>" for what the virtual pad's page says (src/virtual-pad/index.js), and
 // "system changed" when the Mac's own language or region changes.
 import AppKit
+import UniformTypeIdentifiers
 import WebKit
 
 let args = CommandLine.arguments
@@ -124,6 +125,100 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
 
   init(file: URL) { self.file = file }
 
+  // Edit mode needs room beside the pad (page/edit.js): the window grows to the right, or to the left
+  // where the screen ends, and is as it was afterwards. That size is not the one to remember.
+  var narrow: (height: CGFloat, shift: CGFloat)?
+  func reshape(_ shape: NSSize) {
+    guard let panel else { return }
+    let wide = shape.width > Self.shape.width
+    if wide == (narrow != nil) { return }
+    let now = panel.frame
+    var size = NSSize(width: now.height * shape.width / shape.height, height: now.height)
+    var x = now.minX
+    if wide {
+      let screen = (panel.screen ?? NSScreen.main)?.visibleFrame ?? now
+      if size.width > screen.width { size = NSSize(width: screen.width, height: screen.width * shape.height / shape.width) }
+      x = max(screen.minX, min(x, screen.maxX - size.width))
+      narrow = (now.height, now.minX - x)
+      panel.setFrameAutosaveName("")
+    } else if let was = narrow {
+      size = NSSize(width: was.height * shape.width / shape.height, height: was.height)
+      x += was.shift
+      narrow = nil
+      panel.setFrameAutosaveName("VirtualPad")
+    }
+    panel.contentAspectRatio = shape
+    panel.contentMinSize = NSSize(width: 200 * shape.width / Self.shape.width, height: 200 * Self.shape.height / Self.shape.width)
+    panel.setFrame(NSRect(x: x, y: now.maxY - size.height, width: size.width, height: size.height), display: true)
+    panel.invalidateShadow()
+  }
+
+  // A picture for a key: the page gets its path.
+  func choose(control: String, field: String) {
+    let open = NSOpenPanel()
+    open.allowedContentTypes = [.png, .jpeg, .svg]
+    ask(with: open) { [weak self] path in
+      if let json = Self.json(["op": "chosen", "control": control, "field": field, "path": path]) { self?.toPage(json) }
+    }
+  }
+
+  // A file to save a configuration in, or to load one from. The deck reads and writes it.
+  func chooseFile(_ what: String, name: String) {
+    let panel: NSSavePanel
+    if what == "saveFile" {
+      panel = NSSavePanel()
+      panel.nameFieldStringValue = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+    } else {
+      panel = NSOpenPanel()
+    }
+    panel.allowedContentTypes = [.json]
+    ask(with: panel) { path in
+      if let json = Self.json(["op": "edit", "do": what, "path": path]) { tell("pad \(json)") }
+    }
+  }
+
+  static func json(_ message: [String: String]) -> String? {
+    (try? JSONSerialization.data(withJSONObject: message)).flatMap { String(data: $0, encoding: .utf8) }
+  }
+
+  // A dialog needs this helper in front while it is open. The app that was there comes back after it.
+  var asking = false
+  func ask(with dialog: NSSavePanel, then done: @escaping (String) -> Void) {
+    if asking { return }
+    asking = true
+    let front = NSWorkspace.shared.frontmostApplication
+    dialog.level = .modalPanel
+    if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+    dialog.begin { [weak self] answer in
+      self?.asking = false
+      front?.activate()
+      if answer == .OK, let path = dialog.url?.path { done(path) }
+    }
+  }
+
+  // A press with a modifier runs once the modifier is let go: what the deck then types in the app would
+  // be another shortcut with it. Held for long, it is given up. The deck hears of the press at once, to
+  // know what it was for when its end comes.
+  var presses = 0
+  func press(_ message: [String: Any]) {
+    func up() -> Bool { CGEventSource.flagsState(.combinedSessionState).isDisjoint(with: [.maskShift, .maskAlternate]) }
+    let now = up()
+    var message = message
+    presses += 1
+    let n = presses
+    if !now { message["wait"] = n }
+    guard let data = try? JSONSerialization.data(withJSONObject: message), let json = String(data: data, encoding: .utf8) else { return }
+    tell("pad \(json)")
+    if now { return }
+    let start = Date()
+    Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] timer in
+      let late = self?.isOpen != true || Date().timeIntervalSince(start) > 5
+      guard late || up() else { return }
+      timer.invalidate()
+      tell("pad {\"op\":\"pressed\",\"wait\":\(n),\"on\":\(!late)}")
+    }
+  }
+
   func open() {
     if let panel { panel.orderFrontRegardless(); return }
     let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
@@ -162,6 +257,7 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
 
   func close() {
     guard let panel else { return }
+    reshape(Self.shape)
     self.panel = nil
     page?.configuration.userContentController.removeScriptMessageHandler(forName: "pad")
     page = nil
@@ -209,6 +305,10 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
     case "keyboard": keyboard(m["on"] as? Bool ?? false)
     case "watch": if let control = m["control"] as? String, let key = m["key"] as? Int { watch(control: control, key: CGKeyCode(key)) }
     case "close": close()
+    case "shape": if let w = m["width"] as? Double, let h = m["height"] as? Double, w > 0, h > 0 { reshape(NSSize(width: w, height: h)) }
+    case "press": press(m)
+    case "file": if let what = m["do"] as? String { chooseFile(what, name: m["name"] as? String ?? "") }
+    case "choose": if let control = m["control"] as? String, let field = m["field"] as? String { choose(control: control, field: field) }
     default:
       if let data = try? JSONSerialization.data(withJSONObject: m), let json = String(data: data, encoding: .utf8) { tell("pad \(json)") }
     }
@@ -216,7 +316,7 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
 
   func webView(_ page: WKWebView, didFinish navigation: WKNavigation!) { panel?.invalidateShadow() }
   // It says "open" again once it is loaded, and gets its faces anew.
-  func webViewWebContentProcessDidTerminate(_ page: WKWebView) { page.loadFileURL(file, allowingReadAccessTo: file) }
+  func webViewWebContentProcessDidTerminate(_ page: WKWebView) { reshape(Self.shape); page.loadFileURL(file, allowingReadAccessTo: file) }
   func webView(_ page: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
     decisionHandler(action.request.url == file ? .allow : .cancel)
   }

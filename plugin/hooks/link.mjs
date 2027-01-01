@@ -37,6 +37,13 @@ const settles = ev => !ev.agent_id && (ev.tool_name ? ev.tool_name === ASK && ev
 // to review only shows as waiting there, and its answer is left to the app.
 const WAITING_TOOLS = new Set([ASK, 'ExitPlanMode']);
 
+// Tools served through claude.ai: its connectors, and the servers Remote Control hands a session.
+// claude.ai can hold such a call for an approval of its own, which a hook's allow does not give: the
+// call is refused after a press that looked fine. A hook cannot tell a held call from another one,
+// so all of them are left to the app.
+const APP_SOURCES = new Set(['claudeai', 'dynamic']);
+const appOnly = ev => APP_SOURCES.has(ev.mcp_server && ev.mcp_server.source);
+
 export function stateFor(ev) {
   switch (ev.hook_event_name) {
     case 'SessionStart': return { state: 'idle' };
@@ -138,6 +145,16 @@ function askDeck(ev, questions, chat) {
   });
 }
 
+// Tells the deck that a request waits on the phone, for as long as it does: Claude Code ends this hook
+// when the request is answered, and the deck hangs up when the session works again. It never decides.
+function holdOpen(ev) {
+  const sock = net.connect(SOCKET);
+  sock.on('error', () => process.exit(0));
+  sock.on('close', () => process.exit(0));
+  sock.on('connect', () => sock.write(JSON.stringify({ type: 'elsewhere', session: ev.session_id, tool: ev.tool_name || 'tool' }) + '\n'));
+  sock.resume();
+}
+
 // One line to the deck for the session's life, reopened when the deck restarts. Ends with its parent.
 function bridge(session) {
   const parent = process.ppid;
@@ -177,6 +194,7 @@ function main() {
   const next = stateFor(input);
   if (next) writeState(input, next);
   if (mode !== 'permission') return;
+  if (appOnly(input)) return holdOpen(input);
   const questions = input.tool_name === ASK ? questionsOf(input) : null;
   if (questions || !WAITING_TOOLS.has(input.tool_name)) askDeck(input, questions);
 }

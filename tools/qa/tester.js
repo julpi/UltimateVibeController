@@ -14,7 +14,8 @@ const { spawn } = require('node:child_process');
 const { startClaude, Unavailable, clean } = require('./claude');
 const { guarded } = require('./guard');
 const { SESSIONS, QUESTION } = require('./checks');
-const { simOf, flashOf } = require('./run');
+const { simOf, flashOf, faultsOf } = require('./run');
+const { KEYS, STRIPS } = require('../../src/controls');
 
 // How thorough: one feature is a few minutes, everything is for a release. `dollars`: where it is stopped, at
 // the price without a plan. Fewer steps than `least` is no test,
@@ -35,6 +36,19 @@ const HELP = `./pad look                     a picture of the whole pad (read th
 ./pad wait MS                  let time pass
 ./pad hand window | usb        from now on presses are made in the pad's window, or on the pad on the cable (at first)
 ./pad keyboard on | off        the window takes the Mac's keyboard, or gives it back
+./pad with shift|option|both CONTROL     a click in the window with that key held: a hold, a double, a triple press
+./pad window-help              what the window's ? shows: every button and what each press does
+./pad edit start | save | cancel         the window's edit mode, and its two ways out
+./pad edit drag FROM TO        drag what is on one control onto another
+./pad edit palette             what can be dragged in
+./pad edit place button|widget NAME TO   drag one of those onto a control
+./pad edit remove CONTROL      drag a button off the pad
+./pad edit show CONTROL        click a control: what can be set on it
+./pad edit set CONTROL FIELD 'VALUE'     set one of those; without a value, empty it
+./pad edit profile new | NAME | rename 'NAME' | delete      a new profile, another one, or the one in use
+./pad edit pages N             how many pages there are
+./pad edit file save | load    the configuration to a file, or from it: always the same file, no dialog
+./pad edit undo                undo the last load
 ./pad unplug, ./pad plug       the cable
 ./pad apps                     the made-up apps: which is in front, the chat on screen, every session
 ./pad set ID KEY=VALUE ...     change a session: state=working|input|question|done|error|idle, title=, effort=, model=
@@ -101,6 +115,20 @@ const SCHEMA = {
   },
 };
 
+// What flashed since the last look, on the strip and the keys. `svg(id)`: what is on a screen.
+function flashes() {
+  const faces = new Map();
+  const SAYS = { ok: 'flashed green', refused: 'flashed red: refused', changed: 'flashed another colour: it now shows another request' };
+  const screens = [...STRIPS.map(s => [s.id, `${s.id}, above ${s.below},`]), ...KEYS.map(k => [k.id, k.id])];
+  return svg => screens.flatMap(([id, name]) => {
+    const face = svg(id);
+    if (face === faces.get(id)) return [];
+    faces.set(id, face);
+    const flash = flashOf(face);
+    return flash ? [`${name} ${SAYS[flash]}`] : [];
+  });
+}
+
 // The deck behind ./pad. Every command gives back the text to print.
 function desk({ tree, folder, realModel, pad, most = Infinity, start = startClaude }) {
   const startSim = simOf(tree, pad);
@@ -115,25 +143,27 @@ function desk({ tree, folder, realModel, pad, most = Infinity, start = startClau
   let spent = 0;
   // What came and went between two commands, in order. A key's flash lasts less than half a second.
   let passed = [];
+  // What the window was last told: of edit mode, with how often, and of its ?.
+  let edit = null;
+  let answers = 0;
+  let help = null;
   const note = what => { if (passed.at(-1) !== what) passed.push(what); };
   function watch() {
-    const faces = new Map();
+    const look = flashes();
     let typed = sim.sent.length;
     return sim.watch(() => {
-      for (let i = 1; i <= 15; i++) {
-        const svg = sim.svg(`key${i}`);
-        if (svg === faces.get(i)) continue;
-        faces.set(i, svg);
-        const flash = flashOf(svg);
-        if (flash) note(`key${i} flashed ${flash === 'refused' ? 'red: refused' : 'green'}`);
-      }
+      look(sim.svg).forEach(note);
       for (; typed < sim.sent.length; typed++) note(`the deck sent ${sim.sent[typed].op} to the app`);
     });
   }
   const open = async () => {
     sim = await startSim({ pad, sessions: SESSIONS, open: 'login' });
     // As the window does: asked for the keyboard, it lets go of it.
+    edit = null;
+    help = null;
     sim.onWindow = m => {
+      if (m.op === 'edit' && 'on' in m && !m.busy) { edit = m; answers++; }
+      if (m.op === 'help') help = m.rows;
       if (m.op !== 'giveBack') return;
       note('the deck asked for the keyboard and the window gave it back');
       sim.window({ op: 'keyboard', on: false }).catch(() => {});
@@ -143,7 +173,17 @@ function desk({ tree, folder, realModel, pad, most = Infinity, start = startClau
     sent = 0;
     inWindow = false;
   };
-  const close = async () => { if (claude) { spent += claude.spent(); await claude.stop(); } claude = null; if (sim) await sim.stop(); sim = null; };
+  // Of the decks before this one: ./pad restart starts another.
+  const past = [];
+  const faults = async () => [...past, ...(sim ? await faultsOf(sim) : [])];
+  const close = async () => {
+    if (claude) { spent += claude.spent(); await claude.stop(); }
+    claude = null;
+    if (!sim) return;
+    past.splice(0, Infinity, ...await faults());
+    await sim.stop();
+    sim = null;
+  };
   // Nobody can talk to it, or ever will, unless it was seen to be guarded.
   let unfit = null;
   const begin = async () => {
@@ -161,7 +201,69 @@ function desk({ tree, folder, realModel, pad, most = Infinity, start = startClau
   const CONTROL = /^(key([1-9]|1[0-5])|round[12]|knob)$/;
   const control = c => { if (!CONTROL.test(c)) throw new Error(`no control called ${c}`); return c; };
   const ms = (v, most = 20000) => { const n = Number(v); if (!(n >= 0 && n <= most)) throw new Error(`0 to ${most} ms`); return n; };
+  // One step of edit mode, and what the window shows after it.
+  const step = async m => {
+    const before = answers;
+    await sim.window({ op: 'edit', ...m });
+    await sim.until(() => answers > before);
+  };
+  const editing = () => {
+    if (!edit.on) return `edit mode is over${edit.said ? `\nthe window says: ${edit.said}` : ''}`;
+    const { selected: on } = edit;
+    return [
+      ...Object.entries(edit.controls).map(([id, c]) => `${id}: ${c.name}${c.covered ? ` (under ${c.covered})` : ''}`),
+      `profile: ${edit.profiles.map(p => (p.on ? `[${p.name}]` : p.name)).join(', ')}; pages: ${edit.pages}`,
+      ...(on ? [`selected: ${on.id}, ${on.name}`, ...on.options.map(o => `  ${o.field} = ${o.value ?? 'nothing'}${o.values ? ` (one of ${o.values.map(v => v.value ?? 'nothing').join(', ')})` : ''}`)] : []),
+      edit.dirty ? 'changed, not saved' : 'nothing changed yet',
+      ...(edit.said ? [`the window says: ${edit.said}`] : []),
+    ].join('\n');
+  };
+  const some = v => { if (!v) throw new Error('something is missing: ./pad lists the commands'); return v; };
+  const EDIT = {
+    start: () => ({ do: 'start' }), save: () => ({ do: 'save' }), cancel: () => ({ do: 'cancel' }),
+    drag: (from, to) => ({ do: 'move', from: some(from), to: some(to) }),
+    place: (kind, face, to) => ({ do: 'place', item: { kind: some(kind), face: some(face) }, to: some(to) }),
+    remove: id => ({ do: 'remove', id: some(id) }),
+    show: id => ({ do: 'select', id: some(id) }),
+    set: (id, field, value) => ({ do: 'set', id: some(id), field: some(field), value: value === undefined ? null : field === 'span' ? Number(value) : value }),
+    pages: n => ({ do: 'pages', pages: Number(n) }),
+    undo: () => ({ do: 'undoCopy' }),
+    file: what => { if (!['save', 'load'].includes(what)) throw new Error('save or load'); return { do: `${what}File`, path: path.join(sim.home, 'pad.json') }; },
+    profile(what, name) {
+      if (what === 'new') return { do: 'create' };
+      if (what === 'delete') return { do: 'delete' };
+      if (what === 'rename') return { do: 'rename', name: some(name) };
+      const one = edit.profiles.find(p => p.name === what);
+      if (!one) throw new Error(`no profile called ${what}`);
+      return { do: 'profile', id: one.id };
+    },
+  };
+  const MODIFIERS = { shift: 'long', option: 'double', both: 'triple' };
   const DO = {
+    async edit(what, ...args) {
+      if (what !== 'start' && !edit?.on) throw new Error('first ./pad edit start');
+      if (what === 'palette') return edit.palette.map(p => `${p.kind} ${p.face}: ${p.name}${p.many ? ' (as many as you like)' : p.used ? ' (on the pad)' : ''}`).join('\n');
+      if (!Object.hasOwn(EDIT, String(what))) throw new Error(`no edit ${what}`);
+      const m = EDIT[what](...args);
+      if (what === 'set') await step({ do: 'select', id: m.id });
+      await step(m);
+      if (edit.on) return editing();
+      await wait(600);
+      return `${editing()}\n${screens()}`;
+    },
+    async with(key, c) {
+      if (!Object.hasOwn(MODIFIERS, String(key))) throw new Error('shift, option or both');
+      await sim.window({ op: 'press', control: control(c), as: MODIFIERS[key] });
+      await wait(450);
+      return screens();
+    },
+    async 'window-help'() {
+      help = null;
+      await sim.window({ op: 'help', on: true });
+      await sim.until(() => help);
+      await sim.window({ op: 'help', on: false });
+      return help.map(r => `${r.controls.join(', ')}: ${r.name}. ${r.does.map(d => `${d.how}: ${d.what}`).join('; ') || 'nothing'}`).join('\n');
+    },
     async look() {
       const file = path.join(folder, `look-${++pictures}.png`);
       fs.writeFileSync(file, await sim.picture(624));
@@ -208,7 +310,7 @@ function desk({ tree, folder, realModel, pad, most = Infinity, start = startClau
     },
   };
   return {
-    open, close, steps: () => steps, spent: () => spent + (claude ? claude.spent() : 0),
+    open, close, faults, sim: () => sim, steps: () => steps, spent: () => spent + (claude ? claude.spent() : 0),
     async run([name = 'help', ...args]) {
       if (!Object.hasOwn(DO, name)) return HELP;
       if (++commands > most) throw new Error('that was the last command. Write your report now');
@@ -216,7 +318,7 @@ function desk({ tree, folder, realModel, pad, most = Infinity, start = startClau
       const said = await DO[name](...args);
       const since = passed.length ? `\nsince the last command: ${passed.join('; ')}` : '';
       passed = [];
-      return `${said}${since}${most - commands === 10 ? '\n(ten commands left)' : ''}`;
+      return `${said}${since}${[30, 10].includes(most - commands) ? `\n(${most - commands} commands left: first what the feature says)` : ''}`;
     },
   };
 }
@@ -279,7 +381,7 @@ async function startTester({ tree, pull, covered = [], feature = '', diff = '', 
     try { result = JSON.parse(out); } catch { throw new Unavailable(`the tester ended (${code}) without a report: ${errors.slice(-300)}`); }
     if (result.is_error || !result.structured_output) throw new Unavailable(`the tester gave no report: ${String(result.result || result.terminal_reason).slice(0, 300)}`);
     if (unavailable) throw unavailable;
-    return { ...judge(result.structured_output, at.steps(), size.least), cost: costOf(result, at.spent()) };
+    return { ...judge(result.structured_output, at.steps(), size.least, await at.faults()), cost: costOf(result, at.spent()) };
   } finally {
     server.closeAllConnections();
     server.close();
@@ -295,19 +397,21 @@ function costOf({ duration_ms: ms = 0, usage: u = {}, total_cost_usd: usd = 0 },
 }
 
 // What the report amounts to. `waiting`: points nobody has verified that could send an answer to the
-// wrong place. Those keep the change from passing until a person has tried them.
-function judge(report, steps, least = SIZES.full.least) {
+// wrong place. Those keep the change from passing until a person has tried them. `faults`: what the deck did
+// wrong meanwhile, which the tester cannot see.
+function judge(report, steps, least = SIZES.full.least, faults = []) {
   const blocking = report.findings.filter(f => f.severity !== 'low');
   const waiting = report.not_verified.filter(n => n.wrong_place);
   const failed = report.tried.filter(t => !t.ok);
   const missed = (report.untried || []).filter(u => u.claimed);
   const why = [
     steps < least && `only ${steps} steps were taken, which is not a test`,
+    faults.length && `${faults.length} fault${faults.length > 1 ? 's' : ''} of the deck`,
     blocking.length && `${blocking.length} finding${blocking.length > 1 ? 's' : ''}`,
     !blocking.length && failed.length && `${failed.length} thing${failed.length > 1 ? 's' : ''} did not work, with no finding to say why`,
     missed.length && `${missed.length} part${missed.length > 1 ? 's' : ''} of the feature not tried`,
   ].filter(Boolean);
-  return { ...report, steps, waiting, passed: !why.length && !waiting.length, why: why.join('; ') };
+  return { ...report, steps, waiting, faults, passed: !why.length && !waiting.length, why: why.join('; ') };
 }
 
-module.exports = { startTester, desk, errand, judge, HELP };
+module.exports = { startTester, desk, flashes, errand, judge, HELP };

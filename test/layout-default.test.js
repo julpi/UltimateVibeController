@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { resolve, DEFAULT } = require('../src/layout');
 const { ACTIONS, LEGACY } = require('../src/actions');
 const C = require('../src/controls');
+const { TEXTS } = require('../src/locale');
 
 // src/keymap.js as of a9974d6 (2026-12-21).
 const GRID = [
@@ -75,8 +76,8 @@ test('every control in the default layout exists on the pad', () => {
 
 test('every action has a label, a description and a face', () => {
   for (const [name, a] of Object.entries(ACTIONS)) {
-    assert.ok(a.label, `${name} label`);
-    assert.ok(a.description, `${name} description`);
+    assert.ok(TEXTS.en[`action.${name}`], `${name} label`);
+    assert.ok(TEXTS.en[`about.${name}`], `${name} description`);
     assert.ok(a.face, `${name} face`);
     assert.equal(typeof a.run, 'function', `${name} run`);
   }
