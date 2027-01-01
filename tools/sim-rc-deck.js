@@ -251,6 +251,41 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await opened('session_01B');
   await sleep(3000);
   out.inApp.instead = await ship();
+  // a is not connected, so its key only asks the app to show it, and this time the app does not go.
+  // Nothing may reach the chat still there, which has a request, until you choose one yourself.
+  const local = path.join(STATE, 'local_c.json');
+  const asks = () => fs.writeFileSync(local, JSON.stringify({
+    agent: 'claude', key: 'local_c', hostSessionId: 'local_c', cliSessionId: 'c', cwd: '/w/c', entrypoint: 'claude-desktop', state: 'input', event: 'PermissionRequest', detail: 'Allow Bash?', firstPrompt: 'Task c', at: Date.now(),
+  }));
+  showsInApp(true, 'a');
+  write('a', 'idle');
+  asks();
+  await opened('local_c');
+  await sleep(1800);
+  await key(slotKey('b'));
+  await opened('session_01B');
+  await opened('local_c');
+  typed.length = 0;
+  const toB = got.b.length;
+  await key(slotKey('a'));
+  await front('Claude');
+  for (const ms of [3200, 0]) { // at once, and when the app has had its time
+    for (const n of [8, 9, 10, 13, 14]) await key(n);
+    pad.emit('knob', 1);
+    await sleep(1200);
+    pad.emit('up', 'round', 0);
+    await sleep(ms);
+  }
+  out.ignored = { typed: typed.map(c => c.url || c.op), b: got.b.length - toB, dim: dim() };
+  typed.length = 0;
+  await opened('local_d');
+  await opened('local_c'); // you go there yourself
+  asks();
+  await sleep(1800);
+  await key(8);
+  out.ignored.yours = typed.length > 0;
+  showsInApp(false, 'a');
+  await sleep(1800);
   // With the app closed the key only turns the keys to b: it must not start the app.
   watcher.write(`apps ${JSON.stringify({ names: [], bundles: [] })}\n`);
   await sleep(300);

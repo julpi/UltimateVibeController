@@ -226,6 +226,28 @@ test('a chat asked for before the keys were turned elsewhere comes too late to t
   assert.equal(a.lands('local_b'), 'asked');
 });
 
+test('a chat that must be seen to be there: the wait ends with it, or with a chat you choose yourself', () => {
+  let t = 0;
+  const a = createArrival({ now: () => t });
+  const go = () => { a.go('session_1', { sure: true }); t += 20e3; };
+  assert.equal(a.unsure('local_a'), false);
+  for (const there of ['local_a', null, undefined]) {
+    go();
+    assert.equal(a.unsure(there), true, `${there}`);
+    assert.equal(a.pending(there), true, `${there}`);
+  }
+  assert.equal(a.pending('session_1'), false);
+  go();
+  assert.equal(a.lands('local_b'), 'yours');
+  assert.equal(a.unsure('local_b'), false);
+  go();
+  a.chosen(); // New, for one
+  assert.equal(a.unsure('local_a'), false);
+  go();
+  a.go('local_a');
+  assert.equal(a.unsure('local_b'), false);
+});
+
 test('the app coming to the front is the pad\'s doing just after it asked for that chat, known to be there or not', () => {
   let t = 0;
   const a = createArrival({ now: () => t });

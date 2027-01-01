@@ -296,7 +296,15 @@ function exec(cmd, pid = activeProviderId(), host = activeHost()) {
   request(r, 'POST', '/cmd', payload).catch(e => log(`remote ${host} cmd failed: ${e.message}`));
 }
 
+// The pad asked the Claude app for an rc session it has no line to, and the app does not show it: what
+// is typed now would reach the chat that was open before.
+const unsure = () => !aimed() && activeProviderId() === 'claude' && activeHost() === 'local' && arrival.unsure(openChat());
+
 function runAction(cmds, pid = activeProviderId(), host = activeHost()) {
+  if (pid === 'claude' && host === 'local' && unsure()) {
+    if (cmds.some(c => c.op === 'open')) arrival.chosen(); // it goes elsewhere, such as to a new session
+    else { log('not sent: the app does not show the chosen session yet'); return; }
+  }
   for (const c of cmds) exec(c, pid, host);
 }
 
@@ -804,7 +812,7 @@ function jump(s, i) {
     // if it did not go there, they would reach the chat that was open before.
     if (!reached && (!url || openChat() === undefined)) return showAlert(i);
     if (reached) aim.set(s.cliSessionId); else aim.clear();
-    if (url) { arrival.go(s.remoteId); openUrl(url); } else arrival.drop();
+    if (url) { arrival.go(s.remoteId, { sure: !reached }); openUrl(url); } else arrival.drop();
     checkActiveTarget();
     return showOk(i);
   }
@@ -966,7 +974,7 @@ function cycleMode() {
 function voicePress(i, long) {
   const pid = activeProviderId();
   if (listeningByProvider[pid] && !opening.has(pid) && !appClosed(pid)) voiceStop({ pid, host: activeHost() }, { long });
-  else if (!voiceStart() && aimed()) { showAlert(i); return; }
+  else if (!voiceStart() && (aimed() || unsure())) { showAlert(i); return; }
   showOk(i);
   draw();
 }
@@ -980,6 +988,7 @@ function voiceStart() {
   if (opening.has(pid) || launching.has(pid)) { log(`voice: ${pid} is still opening`); return null; }
   // Dictation types into the app in front, which is not the session the keys drive.
   if (aimed()) { log(`voice: not available on ${targetKey()}`); return null; }
+  if (unsure()) { log('voice: the app does not show the chosen session yet'); return null; }
   if (appClosed(pid, host)) {
     // Closed (it may have quit mid-dictation): one press opens it on a new session with the
     // stored model and effort, and starts dictation once it is ready.
@@ -1047,7 +1056,7 @@ function voiceCall(i, id) {
   const pid = prov.id;
   if (busyOpening(pid, i)) return;
   if (id && bind(id).single === 'voice.call' && (isListening() || !canCall(prov))) { voicePress(i, false); return; }
-  const no = aimed() ? 'the keys drive an rc session' : !canCall(prov) ? 'not available here' : appClosed(pid) ? 'the app is closed' : dictating(pid) ? 'dictation is on' : '';
+  const no = aimed() ? 'the keys drive an rc session' : unsure() ? 'the app does not show the chosen session yet' : !canCall(prov) ? 'not available here' : appClosed(pid) ? 'the app is closed' : dictating(pid) ? 'dictation is on' : '';
   if (no) { log(`voice call on ${targetKey()}: ${no}`); showAlert(i); return; }
   const cmds = prov.actions.voiceCall();
   const last = cmds.length - 1;
@@ -1101,6 +1110,7 @@ const D = {
   ask: () => aimedAsk(),
   // Read again at the press: you may have left the chat a moment ago.
   arriving: () => active() === getStore('claude', 'local') && (arrival.pending(active().openChat) || openChat() !== active().openChat),
+  unsure: () => unsure(),
   // On the way to a page that is no session's chat: the app then says none is open.
   leaveChat: () => { if (activeHost() === 'local') arrival.go(null); },
   answer: (s, behavior, i) => answerAsk(s, behavior, i),

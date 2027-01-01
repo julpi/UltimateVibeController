@@ -74,11 +74,17 @@ function createOpenChat(dirs) {
 const ARRIVE_MS = 3000;
 const MINE_MS = 10e3;
 function createArrival({ now = Date.now } = {}) {
-  let to = null; // { id, at, there }
+  let to = null; // { id, at, there, sure }
+  const unsure = openChat => !!to && to.sure && openChat !== to.id;
   return {
-    go: id => { to = { id, at: now(), there: false }; },
+    // `sure`: for a chat the keys can only reach on screen. However long it takes, they wait until the
+    // app says it is there, or you choose another.
+    go: (id, { sure = false } = {}) => { to = { id, at: now(), there: false, sure }; },
+    unsure,
+    chosen() { if (to) to.sure = false; },
     pending(openChat) {
       if (!to || to.there) return false;
+      if (unsure(openChat)) return true;
       if (openChat === undefined || openChat === to.id || now() - to.at > ARRIVE_MS) to.there = true;
       return !to.there;
     },
@@ -92,9 +98,11 @@ function createArrival({ now = Date.now } = {}) {
     // 'between': another one is still to come, so this may be one the pad asked for just before.
     // 'yours': you opened it in the app.
     lands(id) {
-      if (!to || now() - to.at >= MINE_MS) return 'yours';
-      if (to.id === id) { const { dropped } = to; to = null; return dropped ? 'late' : 'asked'; }
-      return to.dropped || to.there || now() - to.at > ARRIVE_MS ? 'yours' : 'between';
+      if (!to) return 'yours';
+      if (to.id === id) { const { dropped, at } = to; to = null; return now() - at >= MINE_MS ? 'yours' : dropped ? 'late' : 'asked'; }
+      if (!to.dropped && !to.there && now() - to.at <= ARRIVE_MS) return 'between';
+      to.sure = false;
+      return 'yours';
     },
   };
 }

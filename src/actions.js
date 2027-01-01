@@ -63,11 +63,11 @@ const canAnswer = d => (d.assistantWaiting && d.assistantWaiting()) ?? here(d, h
 const ELSEWHERE = 'it is for a chat that is not on screen';
 // What Ship, Plan and Review need: some chat to type into. A chat the deck does not list will do.
 const NO_CHAT = 'no chat is open';
-const noChat = d => (closed(d) || (d.store().openChat === null && !arriving(d)) ? NO_CHAT : null);
+const noChat = d => (d.unsure && d.unsure() ? 'the app does not show the chosen session yet' : closed(d) || (d.store().openChat === null && !arriving(d)) ? NO_CHAT : null);
 const hasChat = d => !!aimed(d) || !noChat(d);
 function noAnswer(d) {
   if ((d.assistantWaiting && d.assistantWaiting()) !== undefined || here(d, hasCard)) return null;
-  if (noChat(d)) return NO_CHAT;
+  if (noChat(d)) return noChat(d);
   if (here(d, hasQuestion)) return 'the chat on screen has a question open, not a request';
   return away(d, s => s.card || s.question) ? ELSEWHERE : null;
 }
