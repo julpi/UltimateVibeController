@@ -21,7 +21,7 @@ const windows = []; // the windows opened for "Other"
 let watcher;
 cp.spawn = (cmd, args) => {
   if (args.some(a => String(a).includes('ask-text'))) { // the window for "Other"
-    const w = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill() {} });
+    const w = Object.assign(new EventEmitter(), { pid: 7000, stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill() {} });
     windows.push(w);
     return w;
   }
@@ -81,7 +81,7 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   require('../src/main');
   await sleep(300);
   watcher.write(`apps ${JSON.stringify({ names: [], bundles: [] })}\n`); // Claude Desktop is closed
-  const front = (proc, bundle = '') => watcher.write(`fg ${JSON.stringify({ proc, title: '', bundle })}\n`);
+  const front = (proc, bundle = '', pid = 1) => watcher.write(`fg ${JSON.stringify({ proc, title: '', bundle, pid })}\n`);
   const claudeFront = () => front('Claude', 'com.anthropic.claudefordesktop');
   claudeFront();
   const a = session('a');
@@ -141,7 +141,7 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await key(2);
   pad.emit('knob', 1);
   await key(4);
-  front('osascript'); // the window comes up, over the app that was in front
+  front('osascript', '', windows[0].pid); // the window comes up, over the app that was in front
   windows[0].stdout.end(JSON.stringify({ text: 'A smoke test' }));
   await sleep(50);
   windows[0].emit('close', 0);

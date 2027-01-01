@@ -11,7 +11,7 @@ const ASK = { title: 'Set up the API', question: 'Which "checks"?', ticked: ['Li
 function rig() {
   const r = { spawned: [], killed: 0, got: [] };
   const spawn = (cmd, args) => {
-    const p = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill() { r.killed++; } });
+    const p = Object.assign(new EventEmitter(), { pid: 700 + r.spawned.length, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill() { r.killed++; } });
     p.said = '';
     p.stdin.on('data', d => { p.said += d; });
     r.spawned.push({ cmd, args, p });
@@ -66,12 +66,12 @@ test('the window speaks the language of the deck', async () => {
 
 // macOS brings the app from before back when the window closes. That is not you going to it; anything else is.
 test('only the return to the Claude app that the closing window causes is not you going there', () => {
-  const CLAUDE = { proc: 'Claude' }; const WINDOW = { proc: 'osascript' }; const OTHER = { proc: 'Safari' };
+  const CLAUDE = { proc: 'Claude', pid: 1 }; const WINDOW = { proc: 'osascript', pid: 7 }; const OTHER = { proc: 'Safari', pid: 3 };
   const start = (...before) => {
     const r = { t: 0 };
     r.back = createReturn({ isApp: i => i.proc === 'Claude', now: () => r.t });
     before.forEach(i => r.back.front(i));
-    r.back.opened();
+    r.back.opened(7);
     return r;
   };
   let r = start(CLAUDE);
@@ -95,6 +95,25 @@ test('only the return to the Claude app that the closing window causes is not yo
   r = start(CLAUDE); r.back.front(WINDOW); r.back.closed(); r.t = 2000;
   assert.equal(r.back.front(CLAUDE), true, 'long after');
 
-  r = start(CLAUDE); r.back.front(WINDOW); r.back.closed(); r.back.opened(); r.back.front(WINDOW); r.back.closed();
+  r = start(CLAUDE); r.back.front(WINDOW); r.back.closed(); r.back.opened(8); r.back.front({ proc: 'osascript', pid: 8 }); r.back.closed();
   assert.equal(r.back.front(CLAUDE), false, 'a second window right after the first');
+
+  r = start(CLAUDE); r.back.front(OTHER); r.back.closed();
+  assert.equal(r.back.front(CLAUDE), true, 'you went elsewhere before the window came up, and it never did');
+
+  r = start(CLAUDE); r.back.closed();
+  assert.equal(r.back.front(CLAUDE), true, 'the window never came up');
+
+  r = start(CLAUDE); r.back.front(OTHER); r.back.front(WINDOW); r.back.closed();
+  assert.equal(r.back.front(CLAUDE), true, 'what the window came up over was another app');
+
+  r = start(CLAUDE); r.back.front({ proc: 'Safari' }); r.back.closed();
+  assert.equal(r.back.front(CLAUDE), true, 'an app the watcher gave no process for');
+});
+
+test('the window says which process it is, so the deck can tell it from other apps', () => {
+  const r = rig();
+  const close = r.ask(ASK, () => {});
+  assert.equal(close.pid, r.spawned[0].p.pid);
+  assert.ok(close.pid);
 });

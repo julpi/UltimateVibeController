@@ -472,8 +472,8 @@ const askText = createAskText({ spawn: (...a) => spawn(...a), log });
 const appReturn = createReturn({ isApp: info => matchProvider(info) === 'claude' });
 function typeAnswer(opts, done) {
   const over = () => appReturn.closed();
-  appReturn.opened();
   const shut = askText(opts, text => { over(); done(text); });
+  appReturn.opened(shut.pid);
   return () => { over(); shut(); };
 }
 function updateAssistant() {
