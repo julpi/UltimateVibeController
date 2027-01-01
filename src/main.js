@@ -44,7 +44,7 @@ const { createGestures } = require('./gestures');
 const { createLink } = require('./link');
 const { readyHelper } = require('./menubar-build');
 const { createAim } = require('./aim');
-const { targetOf } = require('./target');
+const { targetOf, requestOn } = require('./target');
 const { createArrival } = require('./open-chat');
 const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
 const { createProjectPage, canGroup } = require('./project-page');
@@ -135,36 +135,43 @@ function onDone(cb, timeoutMs = 60000) {
 }
 // What a command that has to wait (virtual-pad/) is meant for: the chat on screen, and for an answer
 // the request in it. By the time it can go out you may be in another chat, or at another request.
-// `null`: an answer with no telling which request it is for.
+// `null`: an answer with no telling which request it is for, as in an app that does not say which chat
+// is on screen.
 const ANSWERS = ['approve', 'reject'];
 function meantFor(answers) {
-  const st = active();
-  const chat = activeProviderId() === 'claude' ? openChat() : st.focused && st.focused.id;
-  const place = `${targetKey()}/${chat}`;
-  if (!answers) return place;
-  const cards = [...st.all.values()].filter(s => s.inApp && s.onScreen !== false && s.card);
-  return st.online && cards.length === 1 ? `${place}/${cards[0].key}@${cards[0].since}` : null;
+  const store = active();
+  if (answers) return requestOn({ store, arriving: D.arriving(), closed: appClosed(activeProviderId()) });
+  // What is typed may end in Enter, which would answer a request that has come up since.
+  const requests = [...store.all.values()].filter(s => s.inApp && s.onScreen !== false && s.card).map(s => `${s.key}@${s.since}`);
+  return [targetKey(), activeProviderId() === 'claude' ? openChat() : store.focused && store.focused.id, ...requests].join(' ');
 }
 // `anyChat`: it goes out whichever chat is on screen, as one that opens or starts something does.
 // `refused()`: it was not sent.
-let pressing = null; // the press being carried out: { name, index }
+let pressing = null; // the press being carried out: { name, index, meant }
 function sendLocal({ anyChat = false, refused = () => {}, ...cmd }) {
   const write = () => { try { sender().stdin.write(JSON.stringify(cmd) + '\n'); } catch (e) { log(`send failed: ${e.message}`); } };
   if (cmd.op === 'fg' || !virtual.holdsKeys()) { write(); return; }
   const press = pressing;
   const free = anyChat || cmd.launch || ['open', 'focus'].includes(cmd.op);
   const answers = !!press && ANSWERS.includes(press.name);
-  const meant = free ? '' : meantFor(answers);
   const refuse = why => {
     log(`${cmd.op} not sent: ${why}`);
     const cb = doneCallbacks.get(cmd.id);
     if (cb) cb(false);
     refused();
-    if (press) showAlert(press.index);
+    if (press) setImmediate(showAlert, press.index); // after the press's own green flash
   };
+  const unsure = 'the request on screen is not surely the one it was for';
+  let meant = free ? '' : meantFor(answers);
+  if (answers) {
+    // Nor behind another press: that one may open another chat, or answer this request.
+    if (press.meant === undefined) press.meant = virtual.waiting() ? null : meant;
+    meant = press.meant;
+    if (meant === null) { virtual.giveBack(); refuse(unsure); return; }
+  }
   virtual.beforeTyping(() => {
-    if (free || (meant !== null && meantFor(answers) === meant)) write();
-    else refuse(answers ? 'the request on screen is not surely the one it was for' : 'another chat is on screen');
+    if (free || meantFor(answers) === meant) write();
+    else refuse(answers ? unsure : 'another chat or request is on screen');
   }, () => refuse('the virtual pad kept the keyboard'));
 }
 

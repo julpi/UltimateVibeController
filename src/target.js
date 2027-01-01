@@ -9,4 +9,11 @@ function targetOf({ aimed = null, store, arriving = false, closed = false }) {
   return [...store.all.values()].find(s => s.onScreen === true) || null;
 }
 
-module.exports = { targetOf };
+// Which request is open in the chat on screen: its chat and when it was asked, or null when that is not
+// certain. An answer that has to wait is sent only to the request it was for.
+function requestOn({ store, arriving, closed }) {
+  const s = store.online === false ? null : targetOf({ store, arriving, closed });
+  return s && s.inApp && s.card ? `${s.key}@${s.since}` : null;
+}
+
+module.exports = { targetOf, requestOn };

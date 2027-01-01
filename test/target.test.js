@@ -31,6 +31,22 @@ test('no target once the Claude app is closed, though its log still names the la
   assert.equal(T.targetOf({ store: store([chat('b', { onScreen: true })]), closed: true }), null);
 });
 
+test('the request on screen: only one that is surely in the chat on screen', () => {
+  const card = over => chat('a', { state: 'input', card: true, since: 7, ...over });
+  const on = { onScreen: true };
+  const request = (list, rest) => T.requestOn({ store: store(list), ...rest });
+  assert.equal(request([card(on)]), 'a@7');
+  assert.notEqual(request([card({ ...on, since: 8 })]), 'a@7');
+  assert.equal(request([card(on), chat('b', { card: true })]), 'a@7');
+  // Codex: one thread has the focus, another has the request, and nothing says which is on screen.
+  assert.equal(request([card({ onScreen: undefined }), chat('b', { onScreen: undefined, focused: true })]), null);
+  assert.equal(request([card(), chat('b', on)]), null);
+  assert.equal(request([chat('a', { ...on, state: 'input', question: true })]), null);
+  assert.equal(request([card(on)], { arriving: true }), null);
+  assert.equal(request([card(on)], { closed: true }), null);
+  assert.equal(T.requestOn({ store: { ...store([card(on)]), online: false } }), null);
+});
+
 test('markTarget draws a white border around the face, which keeps its content', () => {
   const face = R.slotFace(chat('a', { index: 1 }), 0);
   const svg = R.markTarget(face);

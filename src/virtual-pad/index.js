@@ -97,12 +97,14 @@ function createVirtualPad({ send, texts, fresh = null, log = () => {}, timers = 
   }
   // Whether keys typed now would have to wait.
   pad.holdsKeys = () => keyboard || waiting.length > 0;
+  pad.waiting = () => waiting.length > 0;
+  pad.giveBack = () => { if (keyboard && !waiting.length) send({ op: 'giveBack' }); };
   // `type` runs at once when it can, `refuse` when the window keeps the keyboard.
   pad.beforeTyping = (type, refuse = () => {}) => {
     if (!pad.holdsKeys()) { type(); return; }
+    pad.giveBack();
     waiting.push({ type, refuse });
     if (waiting.length > 1) return;
-    send({ op: 'giveBack' });
     after(GIVE_BACK_MS, () => stopWaiting('refuse'));
   };
   function setKeyboard(on) {

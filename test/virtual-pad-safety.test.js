@@ -63,6 +63,57 @@ test('the chat has another request by then: the approval was not for that one', 
   assert.deepEqual(approvals(), []);
 });
 
+test('a request comes up while a key that types waits: its Enter must not answer it', async () => {
+  await sim.set('login', { state: 'done' });
+  await wait(1700);
+  await sim.window({ op: 'keyboard', on: true });
+  await press('key10');
+  await sim.window({ op: 'keyboard', on: false });
+  await sim.set('login', { state: 'input' });
+  await sim.until(() => red('key10'));
+  await wait(300);
+  assert.equal(sim.sent.length, from);
+});
+
+test('a session key and then Approve: nothing is approved in the chat that key opens', async () => {
+  await sim.window({ op: 'keyboard', on: true });
+  await press(sim.keyOf('Tidy the docs'));
+  await press('key8');
+  await sim.until(() => red('key8'));
+  await sim.window({ op: 'keyboard', on: false });
+  await sim.until(() => sim.app().open === 'docs');
+  await wait(300);
+  assert.deepEqual(approvals(), []);
+});
+
+test('Approve on both pads at once approves once', async () => {
+  await sim.window({ op: 'keyboard', on: true });
+  await press('key8');
+  await sim.down('key8');
+  await sim.up('key8');
+  await sim.window({ op: 'keyboard', on: false });
+  await sim.until(() => red('key8'));
+  await sim.until(() => approvals().length === 1);
+  await wait(300);
+  assert.equal(approvals().length, 1);
+});
+
+test('an app that does not say which chat is on screen: no approval waits, and the next press works', async () => {
+  await sim.front('codex');
+  await sim.until(() => sim.log.some(l => /deck target -> codex/.test(l)));
+  await sim.window({ op: 'keyboard', on: true });
+  told.length = 0;
+  await press('key8');
+  await sim.until(() => red('key8') && told.some(m => m.op === 'giveBack'));
+  await sim.window({ op: 'keyboard', on: false });
+  await wait(700);
+  assert.deepEqual(approvals(), []);
+  await press('key8');
+  await sim.until(() => approvals().length === 1);
+  await sim.front('claude');
+  await sim.until(() => /deck target -> claude/.test(sim.log.filter(l => /deck target/.test(l)).at(-1)));
+});
+
 test('the keys answer within 200 ms while the keyboard is on its way back, on either pad', async () => {
   for (const on of [() => press('key8'), async () => { await sim.down('key8'); await sim.up('key8'); }]) {
     await sim.window({ op: 'keyboard', on: true });
