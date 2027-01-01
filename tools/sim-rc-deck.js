@@ -260,6 +260,14 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   typed.length = typedBefore; // the link that opens c
   await key(8);
   await wait();
+  // You go to another chat and Send is pressed before the deck has looked again.
+  log8('local_c'); pad.emit('down', 'key', 7); pad.emit('up', 'key', 7);
+  await sleep(600);
+  out.app.switched = inApp.length;
+  chat('d', 6);
+  await sleep(1800);
+  await key(8);
+  await wait();
   await key(8);
   await wait();
   out.app.answered = inApp;

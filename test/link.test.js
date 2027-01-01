@@ -35,6 +35,7 @@ function hook(dir, mode, input, env = { DECK_LINK: '1' }) {
   const p = spawn(process.execPath, [HOOK, mode], { env: { ...base, DECK_LINK_DIR: dir, ...env } });
   let out = '';
   p.stdout.on('data', d => { out += d; });
+  p.stdin.on('error', () => {}); // a hook with nothing to do can end before it has read its input
   p.stdin.end(JSON.stringify(input));
   return new Promise(r => p.on('close', () => r(out)));
 }
