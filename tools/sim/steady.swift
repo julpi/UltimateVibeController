@@ -24,15 +24,20 @@ func look(_ id: CGWindowID) -> (missing: Double, alpha: Double, wide: Bool) {
 }
 
 func click(_ id: String) -> String { "document.getElementById('\(id)').click()" }
-let steps: [(String, String)] = [
+let keyboard: [(String, String)] = [
   ("keyboard on", click("keyboard")), ("keyboard off", click("keyboard")),
   ("keyboard on", click("keyboard")), ("Escape", "window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }))"),
-  ("? on", click("ask")), ("? off", click("ask")),
-  ("edit", click("edit")), ("cancel", click("cancel")),
-  ("keyboard on", click("keyboard")), ("edit with the keyboard", click("edit")), ("cancel", click("cancel")),
 ]
+// More than once, as it may go well by chance.
+let wide: [(String, String)] = [("? on", click("ask")), ("? off", click("ask")), ("edit", click("edit")), ("cancel", click("cancel"))]
+let steps = keyboard + wide + wide + wide + [("keyboard on", click("keyboard")), ("edit with the keyboard", click("edit")), ("cancel", click("cancel"))]
+var first = NSRect.zero
 func step(_ i: Int, _ usual: Double) {
-  guard i < steps.count, let panel = delegate.pad?.panel, let page = delegate.pad?.page else { tell("steady done"); return }
+  guard i < steps.count, let panel = delegate.pad?.panel, let page = delegate.pad?.page else {
+    let moved = (delegate.pad?.panel?.frame ?? .zero) == first ? "" : " error: the window is not where it was"
+    tell("steady\(moved.isEmpty ? " done" : moved)")
+    return
+  }
   let id = CGWindowID(panel.windowNumber)
   DispatchQueue.global(qos: .userInteractive).async {
     let start = Date()
@@ -53,5 +58,8 @@ func step(_ i: Int, _ usual: Double) {
 }
 DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
   guard let panel = delegate.pad?.panel else { tell("steady error: no window"); return }
-  step(0, look(CGWindowID(panel.windowNumber)).missing)
+  first = panel.frame
+  let usual = look(CGWindowID(panel.windowNumber)).missing
+  if usual > 20 { tell("steady error: no picture of the window"); return }
+  step(0, usual)
 }

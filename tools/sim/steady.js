@@ -1,6 +1,6 @@
 // node tools/sim/steady.js            on a Mac: does the pad's window stay whole, whatever is clicked?
 //
-// The simulator in the Mac's own window, which clicks its own buttons for about 15 seconds and takes a
+// The simulator in the Mac's own window, which clicks its own buttons for about 25 seconds and takes a
 // picture of itself after each some hundred times. Exit code 1 when a part of the pad was not there for
 // even one of them. It takes the keyboard for a second now and then, so leave the Mac alone meanwhile.
 const fs = require('node:fs');
