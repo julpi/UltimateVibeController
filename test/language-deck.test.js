@@ -33,6 +33,9 @@ test('picking a language and a region from the menu', async t => {
   assert.deepEqual(out.system.approve, ['APPROVE']);
   assert.deepEqual(out.systemChanged.approve, ['APPROVA']);
   assert.match(out.systemChanged.example, /31\/12\/2026.*1\.234,56/);
+  assert.deepEqual(out.profiles, {
+    none: ['language', 'region'], menu: [['Standard', true], ['Più veloce', false]], before: ['NUOVA'], after: ['PUBBLICA'], ticked: [false, true], file: 'Più veloce',
+  });
   assert.deepEqual(out.broken.approve, ['APPROVA']);
   assert.match(out.broken.line, /^error config\.json non si legge/);
   assert.equal(out.broken.file, '{ "language": "en"');

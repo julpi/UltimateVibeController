@@ -9,8 +9,9 @@ const ANSWER_MS = 200;
 const KINDS = ['mock', 'scripted', 'real'];
 const WRONG = /uncaught|unhandled|(Type|Reference|Range)Error|render key/;
 const now = () => performance.now();
-// The tint a pressed key gets: 'ok', 'refused', or '' without one.
-const flashOf = svg => { const [, colour] = /fill="(#\w+)" opacity="0\.28"\/><\/svg>$/.exec(svg) || []; return !colour ? '' : colour === '#ef4444' ? 'refused' : 'ok'; };
+// The tint on a screen: 'ok' or 'refused' answer a press, 'changed' (any other) says that the key turned to
+// another request, and '' is none.
+const flashOf = svg => { const [, colour] = /fill="(#\w+)" opacity="0\.28"\/><\/svg>$/.exec(svg) || []; return !colour ? '' : { '#22c55e': 'ok', '#ef4444': 'refused' }[colour] || 'changed'; };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // The control a person means: by its name, by a word on it, or by the session it shows. `places`: where
@@ -55,7 +56,7 @@ function hands(sim, slow, answerMs = ANSWER_MS) {
       down.catch(() => {});
       await wait(30); // the finger does not wait for the deck either
       await Promise.all([down, touch('up')]);
-    }, () => (key ? flashOf(sim.svg(id)) : does({ sent: sim.sent.slice(sent), log: sim.log.slice(said) })));
+    }, () => (key ? ['ok', 'refused'].includes(flashOf(sim.svg(id))) : does({ sent: sim.sent.slice(sent), log: sim.log.slice(said) })));
   };
   // `level`: the effort the strip should then show.
   const turn = (by, level) => {

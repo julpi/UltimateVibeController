@@ -98,6 +98,19 @@ const seen = () => ({
   menubar.write('system changed\n');
   await sleep(300);
   out.systemChanged = seen();
+  // Profiles: a menu once there are two, and a choice is on the pad at once.
+  out.profiles = { none: menu().menus.map(m => m.key) };
+  const key7 = () => words(faces[6]);
+  fs.writeFileSync(CONFIG, JSON.stringify({ language: 'it', region: 'system', profiles: { 'Più veloce': { version: 1, controls: { key7: { single: 'ship' } } } } }));
+  await sleep(600);
+  out.profiles.menu = menu().menus[0].items.map(i => [i.title, i.on]);
+  out.profiles.before = key7();
+  await pick('profile', menu().menus[0].items[1].value);
+  out.profiles.after = key7();
+  out.profiles.ticked = menu().menus[0].items.map(i => i.on);
+  out.profiles.file = JSON.parse(fs.readFileSync(CONFIG, 'utf8')).profile;
+  fs.writeFileSync(CONFIG, JSON.stringify({ language: 'it', region: 'system' }));
+  await sleep(600);
   // A broken file keeps the language and says why in it; a choice made then is not written over it.
   fs.writeFileSync(CONFIG, '{ "language": "en"');
   await sleep(2200);

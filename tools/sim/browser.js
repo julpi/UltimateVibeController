@@ -57,7 +57,9 @@ function serve(sim) {
       for await (const d of req) { body += d; if (body.length > MOST) return end(413); }
       try {
         const m = JSON.parse(body);
-        if (what === 'pad') await sim.window(m);
+        // The Mac's dialogs for a file: here it is always the same one.
+        if (what === 'pad' && m.op === 'file') await sim.window({ op: 'edit', do: m.do, path: path.join(sim.home, 'pad.json') });
+        else if (what === 'pad') await sim.window(m);
         else if (Object.hasOwn(DO, m.do)) await DO[m.do](m);
         return end(204);
       } catch (e) { return end(400, 'text/plain', e.message); }

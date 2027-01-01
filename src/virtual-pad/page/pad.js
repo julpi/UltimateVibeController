@@ -6,13 +6,15 @@
   const app = window.webkit && webkit.messageHandlers && webkit.messageHandlers.pad;
   let keyboard = false;
   let giving = false; // the keyboard is on its way back to the app
+  let edit = null; // edit mode (edit.js)
+  let help = null; // the "?" (help.js)
   let held = new Map(); // control id -> 'mouse' or the code of a key
 
   // The menu bar helper keeps some messages for itself: keyboard, drag and watch. In a browser the
   // page answers those on its own.
   const post = m => (app ? app.postMessage(m) : browser(m));
   function browser(m) {
-    if (m.op === 'drag' || m.op === 'watch') return;
+    if (['drag', 'watch', 'shape', 'choose'].includes(m.op)) return;
     fetch('to', { method: 'POST', body: JSON.stringify(m) }).catch(() => {});
     if (m.op === 'keyboard') receive(m);
   }
@@ -30,6 +32,14 @@
     buttons[id].classList.remove('down');
     post({ op, control: id });
   }
+  // With a modifier a press is a long, a double or a triple one, at once. Command and Control are left
+  // to the system.
+  const asOf = e => (e.metaKey || e.ctrlKey ? null : e.altKey ? (e.shiftKey ? 'triple' : 'double') : e.shiftKey ? 'long' : null);
+  function press(id, as) {
+    post({ op: 'press', control: id, as });
+    buttons[id].classList.add('down');
+    setTimeout(() => { if (!held.has(id)) buttons[id].classList.remove('down'); }, 200);
+  }
   let angle = 0;
   function turn(by) {
     if (!by) return;
@@ -39,7 +49,9 @@
   }
 
   const add = (parent, tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; parent.append(e); return e; };
-  const place = (e, at) => { for (const k of Object.keys(at)) e.style[k] = `${at[k]}%`; };
+  // In units of the drawing, not of the window, which is wider while it shows something beside the pad.
+  const ACROSS = { left: 624, width: 624, top: 1234, height: 1234 };
+  const place = (e, at) => { for (const k of Object.keys(at)) e.style[k] = `calc(${at[k] * ACROSS[k] / 100} * var(--u))`; };
   const faces = {}; // screen id -> its <img>
   const hint = (e, text) => { add(e, 'kbd').textContent = text; };
 
@@ -51,10 +63,16 @@
       buttons[c.id] = b;
       if (c.kind === 'knob') knob(b);
       else {
-        b.addEventListener('pointerdown', e => { if (e.button === 0) { b.setPointerCapture(e.pointerId); down(c.id, 'mouse'); } });
+        b.addEventListener('pointerdown', e => {
+          if (e.button !== 0) return;
+          if (asOf(e)) { press(c.id, asOf(e)); return; }
+          b.setPointerCapture(e.pointerId);
+          down(c.id, 'mouse');
+        });
         b.addEventListener('pointerup', () => up(c.id));
         b.addEventListener('pointercancel', () => up(c.id, 'cancel'));
       }
+      b.addEventListener('pointerenter', () => help.point(c.id));
       // Pressed by a screen reader: a click with no finger behind it.
       b.addEventListener('click', e => { if (e.detail === 0 && !held.has(c.id)) { down(c.id, 'click'); up(c.id); } });
     }
@@ -74,6 +92,7 @@
     const at = e => { const r = b.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) * 180 / Math.PI; };
     b.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
+      if (asOf(e)) { press('knob', asOf(e)); return; }
       b.setPointerCapture(e.pointerId);
       // A moment to see whether it is a press or the start of a turn.
       from = { x: e.clientX, y: e.clientY, angle: at(e), turned: false, timer: setTimeout(() => down('knob', 'mouse'), 120) };
@@ -123,22 +142,41 @@
   arrow('right', 1, 'M9.5 5l7 7-7 7');
 
   // ---------- the keyboard ----------
-  const toggle = add(root, 'button');
+  const bar = add(root, 'div');
+  bar.id = 'bar';
+  const toggle = add(bar, 'button');
   toggle.id = 'keyboard';
   toggle.innerHTML = '<svg viewBox="0 0 30 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="1.5" y="4" width="27" height="16" rx="3.5"/><path d="M7 9.5h.1M12.3 9.5h.1M17.6 9.5h.1M23 9.5h.1M9.5 15h11"/></svg>';
   const toggleText = add(toggle, 'span');
   toggle.addEventListener('click', () => post({ op: 'keyboard', on: !keyboard }));
 
+  const start = add(bar, 'button');
+  start.id = 'edit';
+  start.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-5L16.5 3.5a2.1 2.1 0 0 1 3 0l1 1a2.1 2.1 0 0 1 0 3L9 19z"/></svg>';
+  const editText = add(start, 'span');
+  start.addEventListener('click', () => post({ op: 'edit', do: 'start' }));
+  const query = add(bar, 'button');
+  query.id = 'ask';
+  query.textContent = '?';
+  query.addEventListener('click', () => help.show(!help.on()));
+  help = createHelp({ root, post, add, shape: wide => post({ op: 'shape', width: wide ? 1184 : 624, height: 1234 }) });
+  edit = createEdit({ root, post, add, place, faces, app: !!app });
+
   const ARROWS = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
   const focused = () => Object.keys(buttons).find(id => buttons[id] === document.activeElement && !buttons[id].classList.contains('turn'));
   addEventListener('keydown', e => {
-    if (!keyboard || giving || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (edit.on() || e.metaKey || e.ctrlKey) return;
+    // By what it writes: "?" is on another key in every language.
+    if (e.key === '?') { e.preventDefault(); help.show(!help.on()); return; }
+    if (help.on() && e.code === 'Escape') { e.preventDefault(); help.show(false); return; }
+    if (!keyboard || giving) return;
     if (e.code === 'Escape') { e.preventDefault(); post({ op: 'keyboard', on: false }); return; }
     if (ARROWS[e.code]) { e.preventDefault(); turn(ARROWS[e.code]); return; }
     const id = (DATA.keyboard[e.code] || [])[0] || (['Space', 'Enter'].includes(e.code) && focused());
     if (!id) return;
     e.preventDefault();
-    if (!e.repeat) down(id, e.code);
+    if (e.repeat) return;
+    if (asOf(e)) press(id, asOf(e)); else down(id, e.code);
   });
   addEventListener('keyup', e => {
     for (const [id, by] of [...held]) if (by === e.code) { e.preventDefault(); up(id); }
@@ -171,13 +209,19 @@
   }
   function label() {
     document.title = texts.title || '';
+    editText.textContent = texts.editButton || '';
+    query.title = (texts.help || {}).title || '';
+    query.setAttribute('aria-label', query.title);
     toggleText.textContent = (keyboard ? texts.keyboardOn : texts.keyboardOff) || '';
     if (close) close.setAttribute('aria-label', texts.close || '');
     for (const [id, b] of Object.entries(buttons)) if ((texts.controls || {})[id]) b.setAttribute('aria-label', texts.controls[id]);
   }
   function receive(m) {
-    if (m.op === 'screens') { for (const [id, svg] of Object.entries(m.screens)) if (faces[id]) show(id, svg); }
-    else if (m.op === 'texts') { texts = m.texts; label(); }
+    if (m.op === 'edit') { if (m.on) help.show(false, true); edit.receive(m); }
+    else if (m.op === 'help') help.receive(m);
+    else if (m.op === 'chosen') edit.chosen(m);
+    else if (m.op === 'screens') { for (const [id, svg] of Object.entries(m.screens)) if (faces[id]) show(id, svg); }
+    else if (m.op === 'texts') { texts = m.texts; edit.texts(texts); help.texts(texts.help); label(); }
     else if (m.op === 'giveBack') {
       giving = true;
       // The window hears no more keys from here on: the helper says when these are let go.
@@ -187,7 +231,7 @@
     else if (m.op === 'keyboard') {
       keyboard = m.on;
       giving = false;
-      root.classList.toggle('keys', keyboard);
+      root.classList.toggle('keys', keyboard && !edit.on());
       label();
     }
   }

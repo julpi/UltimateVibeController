@@ -83,7 +83,10 @@ const TAKES = {
   },
   menu(l) { if (l.startsWith('pad ')) say({ window: JSON.parse(l.slice(4)) }); },
 };
-cp.spawn = (cmd, args) => {
+const { spawn } = cp;
+cp.spawn = (cmd, args, opts) => {
+  // The deck's own process for a picture (pictures.js) reaches nothing outside: the real one.
+  if (String(args[0]).endsWith('pictures.js')) return spawn(cmd, args, opts);
   const kind = String(cmd).endsWith('DeckMenu') ? 'menu' : args.some(a => String(a).includes('frontmost')) ? 'front' : 'keys';
   const p = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, killed: false, kill() {} });
   let buf = '';
