@@ -22,18 +22,25 @@ test('a tap counted before the layout changed is no part of a press on what came
   assert.ok(!sim.log.some(l => /-> approve/.test(l)));
 });
 
-test('an answer does not wait to see whether a second tap follows', async t => {
-  const sim = await startSim({ sessions, open: 'login', config: { tapWindowMs: 4000, layout: controls({ single: 'approve', double: 'ship' }) } });
+test('a tap that already acted does not swallow the first press on what came after', async t => {
+  const sim = await startSim({
+    sessions, open: 'login',
+    config: { tapWindowMs: 4000, profile: 'A', profiles: { A: controls({ single: 'page.toggle' }), B: controls({ single: 'reject' }) } },
+  });
   t.after(() => sim.stop());
   await wait(1500);
-  const at = Date.now();
   await sim.tap('key10');
-  await sim.until(() => sim.session('login').state === 'working');
-  assert.ok(Date.now() - at < 2000, `${Date.now() - at} ms`);
-  // With nothing to answer, two taps are a double press again.
-  await wait(4200);
-  const sent = sim.sent.length;
-  await sim.double('key10');
-  await sim.until(() => sim.log.some(l => /gesture double on key10 -> ship/.test(l)));
-  assert.ok(sim.sent.length >= sent);
+  await sim.config({ profile: 'B' });
+  await sim.until(() => sim.log.some(l => /layout reloaded/.test(l)));
+  await sim.tap('key10');
+  await sim.until(() => sim.session('login').state === 'done', 2000);
+});
+
+test('an answer neither waits for a second tap nor is given by one meant for something else', async t => {
+  const sim = await startSim({ sessions, open: 'login', config: { tapWindowMs: 4000, layout: controls({ single: 'approve', double: 'stop' }) } });
+  t.after(() => sim.stop());
+  assert.ok(sim.log.some(l => /key10\.double: .*ignored/.test(l)));
+  await wait(1500);
+  await sim.tap('key10');
+  await sim.until(() => sim.session('login').state === 'working', 2000);
 });

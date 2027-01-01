@@ -172,8 +172,8 @@ function options(d, id) {
   if (!kind) return [];
   const at = kind === 'strip' ? owner(d, id) : id;
   const e = d.controls[at];
-  // The knob has no face: one that rejects is offered what a Reject button is.
-  return B.optionsOf(kind, kind === 'knob' && B.refuses(e) ? 'reject' : e.face, C.spansFor(C.BY_ID[at])).map(o => ({ ...o, value: e[o.field] ?? (o.field === 'span' ? 1 : null) }));
+  // The knob has no face: one that answers is offered what such a button is.
+  return B.optionsOf(kind, kind === 'knob' && B.ANSWERS.includes(e.single) ? e.single : e.face, C.spansFor(C.BY_ID[at])).map(o => ({ ...o, value: e[o.field] ?? (o.field === 'span' ? 1 : null) }));
 }
 
 // Sets one of them; null clears it.
@@ -186,7 +186,7 @@ function set(d, id, field, value) {
   if (kindOf(id) === 'strip') return setWidget(d, owner(d, id), field, value);
   const { [field]: _, ...e } = d.controls[id];
   if (!empty) e[field] = value;
-  if (field === 'single' && B.refuses({ single: value })) for (const g of PRESSES) if (e[g] === 'approve') delete e[g];
+  if (field === 'single') for (const g of Object.keys(B.unsafe({ ...e, face: undefined }))) delete e[g];
   if (field !== 'single' || kindOf(id) === 'knob') return done(d, { [id]: e });
   // The tap decides which button it is, and that what else it can have. Your own name and pictures went
   // with what it did: a key that says Deny must not approve.

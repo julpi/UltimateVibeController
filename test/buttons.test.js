@@ -50,7 +50,8 @@ test('every action a menu offers is one the deck runs there', () => {
       assert.ok(o.values.length, `${kind} ${face} ${o.field}`);
       for (const action of o.values) {
         const entry = { ...(face ? B.fresh(face, 1) : {}), [o.field]: action };
-        if (o.field === 'single') delete entry.face; // it follows the tap
+        // The face follows the tap, and an answer takes no double or triple (layout-edit.js, set).
+        if (o.field === 'single') { delete entry.face; for (const g of Object.keys(B.unsafe(entry))) delete entry[g]; }
         const r = read(at[kind], entry);
         assert.deepEqual(r.problems, [], `${kind} ${face} ${o.field} ${action}`);
         if (action !== 'assistant.open') assert.equal(r.own[o.field], action);
@@ -70,7 +71,7 @@ test('the menus are what the deck takes: gestures, and pictures only where they 
   const fields = (kind, face) => B.optionsOf(kind, face).map(o => o.field);
   for (const face of Object.keys(B.BUTTONS)) {
     const live = B.BUTTONS[face].live;
-    assert.deepEqual(fields('key', face), [...C.GESTURES, ...(live ? [] : ['label', 'icon']), 'image'], face);
+    assert.deepEqual(fields('key', face), [...(B.ANSWERS.includes(face) ? ['single', 'long'] : C.GESTURES), ...(live ? [] : ['label', 'icon']), 'image'], face);
     const r = read('key7', { ...B.fresh(face, 1), label: 'x', image: 'a.png' });
     assert.equal(r.problems.length, live ? 1 : 0, face);
   }

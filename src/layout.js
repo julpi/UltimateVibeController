@@ -71,13 +71,11 @@ function foldGestures(controls, gestures, skip, problems) {
   }
 }
 
-// What says Reject never approves, whatever the layout asks for: you would allow what you meant to refuse.
-function neverApprove(controls, setBy, problems) {
+// Presses that could give an answer nobody meant to give are left out (buttons.js, unsafe).
+function safeAnswers(controls, setBy, problems) {
   for (const [id, b] of Object.entries(controls)) {
-    if (!B.refuses(b)) continue;
-    for (const g of C.fieldsFor(id)) {
-      if (b[g] !== 'approve') continue;
-      problems.push(`${setBy.get(id)?.where || `layout.controls.${id}`}.${g}: a control that says Reject cannot approve; ignored`);
+    for (const [g, why] of Object.entries(B.unsafe(b))) {
+      problems.push(`${setBy.get(id)?.where || `layout.controls.${id}`}.${g}: ${why}; ignored`);
       delete b[g];
     }
   }
@@ -249,7 +247,7 @@ function assemble(sections, gestures) {
   const { controls, own, setBy, maxPages } = into;
   placeAssistant(controls, setBy, problems);
   foldGestures(controls, gestures, own, problems);
-  neverApprove(controls, setBy, problems);
+  safeAnswers(controls, setBy, problems);
   dropDuplicates(controls, problems);
   placeStrips(controls, own, problems);
   const slotsPerPage = numberSlots(controls);

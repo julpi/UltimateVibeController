@@ -55,9 +55,17 @@ const decorations = face => (BUTTONS[face].live ? ['image'] : ['label', 'icon', 
 // A button as it comes out of the palette. `slot`: the number of a session's key.
 const fresh = (face, slot) => ({ face, ...(BUTTONS[face].slot ? { slot } : {}), ...BUTTONS[face].presses });
 
-// Whether a control says Reject, by its face or, without a screen, by its tap. Then no press of it approves
-// (layout.js).
-const refuses = b => b.face === 'reject' || b.single === 'reject';
+// The presses a control may not have next to its others, with the reason: { <gesture>: why }. What says
+// Reject, by its face or its tap, never approves. And where the tap answers a request, a double or triple
+// press would either hold up the answer or give it, when its first tap comes.
+const ANSWERS = ['approve', 'reject'];
+const PRESSES = [...C.GESTURES, ...C.TURNS];
+function unsafe(b) {
+  const out = {};
+  if (b.face === 'reject' || b.single === 'reject') for (const g of PRESSES) if (b[g] === 'approve') out[g] = 'a control that says Reject cannot approve';
+  if (ANSWERS.includes(b.single)) for (const g of ['double', 'triple']) if (b[g] && b[g] !== 'none') out[g] ??= `a control whose tap is ${b.single} has no ${g} press`;
+  return out;
+}
 
 // The actions worth offering for one gesture. "Nothing" is no action: the gesture is left out.
 function actionsFor(kind, gesture, face) {
@@ -76,9 +84,9 @@ function actionsFor(kind, gesture, face) {
 function optionsOf(kind, face, spans = [1, 2, 3]) {
   if (kind === 'strip') return [{ field: 'face', type: 'choice', values: facesOn(kind) }, { field: 'span', type: 'choice', values: spans }];
   const gestures = kind === 'knob' ? [...C.GESTURES, ...C.TURNS] : C.GESTURES;
-  const presses = gestures.map(field => ({ field, type: 'action', values: actionsFor(kind, field, face) }));
+  const presses = gestures.filter(g => !(ANSWERS.includes(face) && ['double', 'triple'].includes(g))).map(field => ({ field, type: 'action', values: actionsFor(kind, field, face) }));
   if (kind !== 'key') return presses;
   return [...presses, ...decorations(face).map(field => ({ field, type: field === 'label' ? 'text' : 'file' }))];
 }
 
-module.exports = { BUTTONS, WIDGETS, nameOf, EXTRAS, refuses, facesOn, goesOn, decorations, fresh, actionsFor, optionsOf };
+module.exports = { BUTTONS, WIDGETS, nameOf, EXTRAS, ANSWERS, unsafe, facesOn, goesOn, decorations, fresh, actionsFor, optionsOf };

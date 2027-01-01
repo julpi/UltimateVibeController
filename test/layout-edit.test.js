@@ -137,7 +137,7 @@ test('a key that does something else keeps nothing that says what it did', () =>
     assert.equal(d.controls.key9.face, 'reject');
     const changed = ok(E.set(d, 'key9', 'single', 'approve'));
     assert.equal(saved(changed).r.controls.key9[look[0]], undefined, look[0]);
-    assert.equal(saved(ok(E.set(d, 'key9', 'double', 'ship'))).r.controls.key9[look[0]], look[1], 'the tap is the same');
+    assert.equal(saved(ok(E.set(d, 'key9', 'long', 'ship'))).r.controls.key9[look[0]], look[1], 'the tap is the same');
     assert.equal(saved(ok(E.set(d, 'key9', 'single', null))).r.controls.key9[look[0]], undefined, `${look[0]}, no tap`);
   }
 });
@@ -151,6 +151,17 @@ test('Approve is not offered on the other presses of a control that says Reject'
     d = ok(E.set(d, id, 'single', 'reject'));
     assert.equal(d.controls[id].long, undefined, id);
     assert.deepEqual(offered(d, id), ['single'], id);
+    saved(d);
+  }
+});
+
+test('a button that answers a request is offered no double or triple press, and loses those it had', () => {
+  for (const id of ['key10', 'knob', 'round1']) for (const answer of ['approve', 'reject']) {
+    let d = ok(E.set(start(), id, 'double', 'stop'));
+    d = ok(E.set(d, id, 'single', answer));
+    assert.deepEqual([d.controls[id].double, d.controls[id].triple], [undefined, undefined], id);
+    assert.deepEqual(E.options(d, id).map(o => o.field).filter(f => ['double', 'triple'].includes(f)), [], id);
+    assert.equal(E.set(d, id, 'double', 'stop').why, 'notHere');
     saved(d);
   }
 });
