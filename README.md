@@ -49,11 +49,17 @@ nine controls.
 
 <img src="docs/cheatsheet.png" width="600" alt="Cheat sheet: what a press and a hold do on every key, round button and the knob, in the default layout">
 
+A thick white border marks the session the keys act on: the chat on screen in the Claude app, or the
+`claude rc` session you chose. No key has it when that session is on another page or not listed, when
+no chat is open, while the app is still opening one, or when the app does not tell which one is on
+screen (always so in Codex and Antigravity).
+A session inside a project has it on its own key, so you see it once you open the project.
+
 The same, with each app's keystrokes (regenerate the picture with `node tools/cheatsheet.js`):
 
 | Key | Tap | Hold |
 |---|---|---|
-| **Slots 1-6** (in Codex, key 1 on the first page is your Dot) | Jump to that session (`claude://`, `codex://`, or Antigravity `Ctrl+K`) | Hide it until it does something new |
+| **Slots 1-6** (in Codex, key 1 on the first page is your Dot) | Jump to that session (`claude://`, `codex://`, or Antigravity `Ctrl+K`), or go inside a Claude project | Hide it until it does something new |
 | **New** | New session in the current project's folder | |
 | **Approve** | Approve the open card (Claude: `Ctrl+Enter`, Codex: `Enter`, Antigravity: `Alt+Enter`) | |
 | **Reject** | Deny it (Claude/Codex: `Esc`, Antigravity: `Alt+Shift+Backspace`) | Clear the message box |
@@ -180,7 +186,7 @@ folder without the plugin, has an outlined **RC** tag: you see whether it works,
 but its keys only flash an alert. Restart `claude rc` to drive it.
 
 - An rc session takes a slot like any other, with an **RC** tag. Tap it and the action keys drive
-  it: the tag and a ring turn white. Tap a desktop session, or bring the Claude app to the front, to
+  it: the tag turns white. Tap a desktop session, or bring the Claude app to the front, to
   go back. With Claude Desktop closed, a single rc session is picked for you; with several, tap one.
 - **Approve** and **Reject** show the tool, what it wants to do, and the session. They answer
   that one request, and you can still answer it on the phone instead: the first answer counts. Long
@@ -363,6 +369,7 @@ changing a setting.
   "windowHours": 12,
   "projectCount": 5,
   "environmentPeek": true,
+  "groupProjects": true,
   "effortApplyMs": 700,
   "voiceSendMs": 1000,
   "voiceHoldSendMs": 2500,
@@ -380,7 +387,7 @@ changing a setting.
   again past this time (default `5000`); releasing after that does nothing, so a long press
   is a way to change your mind.
 - **`dimUnavailable`**: draw keys that can do nothing right now under a black veil of this
-  opacity, from 0 to 1 (try `0.6`); 0 or unset turns it off. They follow what
+  opacity, from 0 to 1 (default `0.6`); 0 turns it off. They follow what
   the keys act on, and change with it, whether you move on the pad or in the app:
   - Approve and Reject light while the chat on screen in the Claude app has an open card (a
     permission or a plan), and Stop while that chat is working. A question with choices lights only
@@ -390,6 +397,8 @@ changing a setting.
   - Once the keys drive a `claude rc` session (you tapped it, Needs you took you there, or it is the
     only one and the Claude app is closed), its own permission request or turn decides. Opening a
     chat in the app, or going to the app, hands the keys back to the chat on screen.
+  - Ship, Plan and Review dim with Approve, Reject and Stop when no chat is open in the Claude app,
+    or the app is closed, and no `claude rc` session is chosen. Then none of them sends anything.
   - Needs you dims when nothing needs you, and Project when there are no projects.
 
   Which chat is on screen comes from the Claude app's log (`main.log`). When that does not tell, and
@@ -543,6 +552,20 @@ The deck picks up a saved change at once; no restart.
   **There is no real data behind the page yet**, so for now the key opens the Dot's own chat. Set
   `"assistantSample": true` next to `layout` to try the page in Codex with made-up subthreads, marked
   SAMPLE.
+- **Claude projects**: a project with a coordinator chat and two or more sessions on this computer
+  takes one session key, on all and in every folder it has a session in, next to the loose sessions.
+  The key shows the project's name, how many sessions it has, the most urgent state and how many
+  need you; a hold on it does nothing. Pressing it goes inside: that key is Back, the other session
+  keys are the project's sessions (tap to jump, hold to hide) and Page turns them. New becomes Chat,
+  which opens the project's own chat, and Needs you goes through that project only. Everything else
+  works as always. The Project key peeks from here too: the sessions stay, New and Needs you follow
+  the place it is on, and the project is one more place, after the one you came from. Held, it
+  leaves to all. With `"environmentPeek": false` it leaves the project instead of peeking.
+  `"groupProjects": false`, next to `layout`, gives every session its own key again, and so does a
+  layout with fewer than three session keys. A session set on a round button or the knob does nothing
+  while you are inside. Which project a session belongs to is read from files of the Claude app that
+  it does not document: when that fails, the session is an ordinary key. Projects without a coordinator chat, sessions of
+  `claude rc`, and threads that run only in the cloud are not grouped.
 - **`null`** for a control leaves it dark and doing nothing.
 - **Mistakes never stop the deck**: a control with an unknown action or face, or a missing slot
   number, is turned off and named in `deck.log`; the rest of the layout applies. When `config.json`
@@ -555,7 +578,7 @@ The old names from the `gestures` setting, such as `model` or `page`, still work
 
 | Action | What it does | Face |
 |---|---|---|
-| `slot.jump` | Jump to the session in this slot. Needs `slot`. | slot |
+| `slot.jump` | Jump to the session in this slot, or open the Claude project it stands for. Needs `slot`. | slot |
 | `slot.hide` | Hide the session in this slot until it does something new. Needs `slot`. | slot |
 | `new` | New session, in the chosen project's folder; opens the app if it is closed. | new |
 | `approve` | Approve the open card. | approve |

@@ -120,6 +120,15 @@ function holdMark(svg, color = HOLD_GREY, lit = false, rest = HOLD_REST.key) {
   return svg.replace(/<\/svg>$/, `${mark}</svg>`);
 }
 
+// The white border of the session the keys act on, around its whole face. The face shrinks a little
+// to make room.
+const TARGET_RING = `<rect x="7" y="7" width="${U - 14}" height="${U - 14}" rx="17" fill="none" stroke="#ffffff" stroke-width="12"/>`;
+function markTarget(svg) {
+  const k = 0.88;
+  const at = (U / 2) * (1 - k);
+  return svg.replace(/(<svg [^>]*><rect [^>]*\/>)([\s\S]*)<\/svg>$/, (_, ground, face) => `${ground}<g transform="translate(${at} ${at}) scale(${k})">${face}</g>${TARGET_RING}</svg>`);
+}
+
 // Light keycap face for command keys, like the white Codex Micro keys.
 function commandFace(name, label, opts = {}) {
   const { accent = null, badge = null, dim = false, inactive = false, symbol = null } = opts;
@@ -253,8 +262,40 @@ function ago(ms) {
   return h < 48 ? t('ago.hours', { n: h }) : t('ago.days', { n: Math.round(h / 24) });
 }
 
+// Roughly how wide a bold text is, in font sizes.
+const lettersWide = text => [...text].reduce((w, c) => w + (/[MW@%]/.test(c) ? 0.95 : /[A-Z]/.test(c) ? 0.7 : 0.57), 0);
+// The key of a Claude project: a session key's box and glow, with a second edge behind it, the name,
+// how many sessions there are and the most urgent of their states.
+const LIT = ['input', 'error', 'working', 'done'];
+function groupFace(g, tick) {
+  const st = LIT.includes(g.state) ? g.state : 'idle';
+  const c = COLORS[st];
+  const lit = st !== 'idle';
+  const pulse = st === 'working' ? (tick % 2 ? 0.5 : 0.26) : lit ? 0.5 : 0.12;
+  const box = 'x="3" y="9" width="138" height="132" rx="16"';
+  let inner = `<defs><radialGradient id="g" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${c}" stop-opacity="${pulse}"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient></defs>` +
+    `<rect x="9" y="3" width="126" height="20" rx="10" fill="none" stroke="${c}" stroke-opacity="0.5" stroke-width="3"/>` +
+    `<rect ${box} fill="#0d0e10"/><rect ${box} fill="url(#g)" stroke="${c}" stroke-opacity="${lit ? 0.95 : 0.35}" stroke-width="5"/>`;
+  inner += icon('folder', 12, 20, 38, '#fff', 1.9);
+  const needs = g.waiting + g.failed;
+  if (needs) inner += `<circle cx="116" cy="38" r="18" fill="${c}"/><text x="116" y="45" text-anchor="middle" font-size="${needs > 9 ? 17 : 21}" font-weight="700" fill="#111">${needs > 99 ? '99+' : needs}</text>`;
+  // At most 13 letters, and no wider than the key at the smallest size.
+  let name = g.title;
+  if (name.length > 13 || lettersWide(name) * 15 > 116) {
+    let kept = name.slice(0, 12);
+    while (lettersWide(`${kept}\u2026`) * 15 > 116) kept = kept.slice(0, -1);
+    name = `${kept.trimEnd()}\u2026`;
+  }
+  const size = Math.max(15, Math.min(24, Math.floor(116 / lettersWide(name))));
+  inner += `<text x="14" y="84" font-size="${size}" font-weight="700" fill="#fff">${esc(name)}</text>`;
+  inner += `<text x="14" y="106" font-size="16" font-weight="600" fill="#b9bcc5">${t('group.count', { n: g.count })}</text>`;
+  inner += `<text x="14" y="131" font-size="16" font-weight="600" fill="${lit ? c : '#8b8f99'}">${lit ? stateName(st) : t('group.quiet')}</text>`;
+  return frame(inner);
+}
+
 // One agent slot: dark face with a state-colored glow, title and age.
 function slotFace(slot, tick) {
+  if (slot && slot.group) return groupFace(slot, tick);
   if (!slot) {
     return frame(`<rect x="10" y="10" width="${U - 20}" height="${U - 20}" rx="18" fill="none" stroke="${COLORS.empty}" stroke-width="3" stroke-dasharray="7 7"/>`);
   }
@@ -272,13 +313,12 @@ function slotFace(slot, tick) {
   lines.forEach((ln, i) => {
     inner += `<text x="14" y="${70 + i * 22}" font-size="19" font-weight="600" fill="${titleColor}">${esc(ln)}</text>`;
   });
-  // A `claude rc` session: tagged, and ringed in white while the action keys drive it.
+  // A `claude rc` session: tagged, in white while the action keys drive it.
   // Only an outline: it runs without the deck-link plugin, so the keys cannot reach it.
   if (slot.linked) {
     inner += `<rect x="52" y="19" width="34" height="22" rx="11" ${slot.connected === false ? 'fill="none" stroke="#6f7380" stroke-width="1.5"' : `fill="${slot.aimed ? '#ffffff' : '#3a3d46'}"`}/>` +
       `<text x="69" y="35" text-anchor="middle" font-size="14" font-weight="700" fill="${slot.aimed ? '#0d0e10' : '#d5d7de'}">RC</text>`;
   }
-  if (slot.aimed) inner += `<rect x="8" y="8" width="${U - 16}" height="${U - 16}" rx="12" fill="none" stroke="#ffffff" stroke-width="3"/>`;
   const foot = st === 'idle' || st === 'seen' ? slot.project : stateName(st);
   inner += `<text x="14" y="${U - 12}" font-size="16" font-weight="600" fill="${st === 'idle' || st === 'seen' ? '#6f7380' : c}">${esc(String(foot || '').slice(0, 16))}</text>`;
   if (slot.index !== undefined) {
@@ -663,7 +703,7 @@ function assistantPageFace(b, view, tick) {
 module.exports = {
   assistantFace, assistantPageFace, faceName, nextFace,
   pictureFace, behindFace, shrinkPicture, stripWidget,
-  slotFace, commandFace, askFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
+  markTarget, slotFace, commandFace, askFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
   toRgba, toPng, toJpeg, encodeJpeg, toDataUrl,
   setKeySize, keySize, icon, frame,
   EFFORTS, effortColor, MODELS, COLORS, ICONS, KEY_BORDERS, HOLD_GREY, HOLD_REST, holdMark, modelFamily, modelLabel,

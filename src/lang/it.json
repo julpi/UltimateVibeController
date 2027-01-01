@@ -80,5 +80,9 @@
   "assistant.active": "{n} al lavoro",
   "session.untitled": "Sessione",
   "session.cli": "Sessione CLI",
-  "session.thread": "Senza titolo"
+  "session.thread": "Senza titolo",
+  "project.inside": "DENTRO",
+  "project.unnamed": "Progetto",
+  "group.count": "{n} sessioni",
+  "group.quiet": "tutto calmo"
 }
