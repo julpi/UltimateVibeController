@@ -10,6 +10,7 @@
 // layout section. The steps below return the settings to save, and change nothing themselves.
 const { t } = require('./locale');
 const { readSettings, saveSettings } = require('./config-edit');
+const Pads = require('./pad-configs');
 
 const MAX_NAME = 40;
 const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -24,8 +25,12 @@ function problem(cfg) {
   if (profile === undefined || profile === null || (typeof profile === 'string' && has(cfg, profile))) return null;
   return `profile: there is no ${JSON.stringify(profile)}; the layout section is used`;
 }
-// The settings as the layout reads them: with the profile in use as the layout section.
-const inForce = cfg => (chosen(cfg) === '' ? cfg : { ...cfg, layout: sectionOf(cfg, chosen(cfg)) });
+// The settings as the layout reads them: with the profile in use as the layout section. `pad`: as that
+// pad sees them (pad-configs.js).
+function inForce(all, pad) {
+  const cfg = Pads.seenBy(all, pad);
+  return chosen(cfg) === '' ? cfg : { ...cfg, layout: sectionOf(cfg, chosen(cfg)) };
+}
 
 const nameOf = (cfg, id) => id || (typeof cfg.layout?.name === 'string' && cfg.layout.name.trim()) || t('profile.standard');
 const list = cfg => ['', ...Object.keys(others(cfg))].map(id => ({ id, name: nameOf(cfg, id), on: id === chosen(cfg) }));
@@ -72,16 +77,25 @@ function withLayout(cfg, layout) {
   return id === '' ? { ...cfg, layout } : { ...cfg, profiles: { ...others(cfg), [id]: layout } };
 }
 
-// Everything the edit mode can change in config.json.
+// Everything the edit mode can change in config.json, at the top and in each pad's own part.
 const KEYS = ['layout', 'profiles', 'profile'];
-const changes = (before, after) => Object.fromEntries(KEYS.filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k])).map(k => [k, after[k]]));
+function changes(before, after) {
+  const top = Object.fromEntries(KEYS.filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k])).map(k => [k, after[k]]));
+  const pads = Pads.changed(before, after);
+  return pads.length ? { ...top, pads: Pads.take(before, after, pads).pads } : top;
+}
 // Writes what the editing changed, in one go. `before`: the settings it began with. If the file has
-// other layouts by now, someone changed them meanwhile: it is left alone, with the error CHANGED.
+// another layout by now where this one goes, someone changed it meanwhile: it is left alone, with the
+// error CHANGED.
 function save(file, before, after) {
-  if (Object.keys(changes(before, readSettings(file))).length) {
+  const now = readSettings(file);
+  const { pads, ...top } = changes(before, after);
+  const { pads: _, ...elsewhere } = changes(before, now);
+  const ids = Pads.changed(before, after);
+  if (Object.keys(elsewhere).length || Pads.changed(before, now).some(id => ids.includes(id))) {
     throw Object.assign(new Error('the layout was changed in config.json meanwhile'), { code: 'CHANGED' });
   }
-  saveSettings(file, changes(before, after));
+  saveSettings(file, pads ? { ...top, pads: Pads.take(now, after, ids).pads } : top);
 }
 
 // The menu bar's Profile menu, like those of locale.js, once there is something to choose. Its values

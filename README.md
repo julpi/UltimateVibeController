@@ -577,6 +577,27 @@ A profile holds the buttons and what is set on them, the strip widgets, `pages`,
 the menu is its `name` ("Standard" without one). A `profile` that is not there is named in `deck.log`,
 and the first one is used.
 
+#### A configuration for each pad
+
+Under `pads`, each pad can have `layout`, `profiles` and `profile` of its own, by its id. They mean what
+they do at the top of the file, and come together: a pad with any of the three uses none of the top's,
+and a pad without them uses the top's. It can also have its own `brightness`, `dimUnavailable`,
+`easterEgg` and press timings:
+
+```json
+{
+  "pads": {
+    "n1-0123456789ab": { "name": "Desk", "brightness": 40, "layout": { "version": 1 } },
+    "virtual": { "layout": { "version": 1, "controls": { "key10": { "single": "code-review" } } } }
+  }
+}
+```
+
+The deck drives one pad as yet and uses the top's: this is the format that several will use. A
+configuration copied from one pad onto another replaces the buttons, the profiles and these settings,
+but not the name or what goes with the hardware (`brightness`, `keyPx`, `stripPx`, `slotScheme`). The one
+it replaced is kept under `previous`, so the copy can be undone.
+
 #### Edit mode
 
 **Edit**, in the virtual pad's window, changes the layout without the file. Drag a button onto another
@@ -757,6 +778,7 @@ buttons.js      every button: where it goes, how many, what can be set on it
 default-layout.json  which action each control runs, and what each key shows
 layout.js       resolves the layout in force
 profiles.js     several layouts, one in use
+pad-configs.js  a configuration for each pad, and copying one onto another
 virtual-pad/editor.js, draft-faces.js  edit mode, the deck's side of it
 layout-edit.js  a draft of the layout: swap, place, remove, set, and what to save
 editor-files.js writes actions.json and layout.schema.json for layout editors

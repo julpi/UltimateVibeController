@@ -169,7 +169,7 @@ const menuTexts = () => ({
 
 // The words of the virtual pad's window: its title, its button for the keyboard, and what a screen
 // reader calls each control.
-const EDIT = ['save', 'cancel', 'buttons', 'widgets', 'profile', 'newProfile', 'rename', 'delete', 'back', 'remove', 'pages', 'choose', 'standard', 'swap', 'replace', 'off'];
+const EDIT = ['save', 'cancel', 'buttons', 'widgets', 'profile', 'newProfile', 'rename', 'delete', 'back', 'remove', 'pages', 'choose', 'standard', 'swap', 'replace', 'off', 'copyFrom', 'undoCopy'];
 const padTexts = () => ({
   title: t('pad.title'), keyboardOn: t('pad.keyboardOn'), keyboardOff: t('pad.keyboardOff'), close: t('pad.close'),
   // The edit mode's own (page/edit.js), under the last part of their names.

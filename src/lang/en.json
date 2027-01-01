@@ -55,6 +55,8 @@
   "edit.newProfile": "New profile, a copy of this one",
   "edit.rename": "Rename the profile",
   "edit.delete": "Delete the profile",
+  "edit.copyFrom": "Copy from another pad…",
+  "edit.undoCopy": "Undo the copy",
   "edit.nothing": "Nothing",
   "edit.back": "All buttons",
   "edit.remove": "Remove from the pad",

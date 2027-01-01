@@ -31,6 +31,8 @@
 #side :focus-visible { box-shadow: 0 0 0 2px #7ab7ff; }
 #side button:disabled { opacity: .35; cursor: default; }
 #side button.main { background: #7ab7ff; color: #06121f; font-weight: 700; }
+#side .copy { display: flex; flex-wrap: wrap; align-items: center; gap: calc(8 * var(--u)); }
+#side .copy select { flex: 1; }
 #side .profile { display: flex; gap: calc(8 * var(--u)); }
 #side .profile > :first-child { flex: 1; }
 #side .profile svg { display: block; width: calc(24 * var(--u)); height: calc(24 * var(--u)); }

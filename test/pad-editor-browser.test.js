@@ -24,6 +24,11 @@ before(async () => {
   browser = await chromium.launch();
   view = await browser.newPage({ viewport: { width: 760, height: 808 } });
   view.setDefaultTimeout(5000);
+  // What the deck last told edit mode.
+  await view.addInitScript(() => {
+    const { parse } = JSON;
+    JSON.parse = (...a) => { const m = parse(...a); if (m?.op === 'edit' && m.on) window.lastEdit = m; return m; };
+  });
   await view.goto(`${server.url}pad/`);
 });
 after(async () => { if (browser) await browser.close(); if (server) await server.close(); if (sim) await sim.stop(); });
@@ -119,6 +124,27 @@ test('a new profile, named, is in use after Save', { skip }, async () => {
   await sim.until(() => sim.texts('key9').includes('FRESH'));
   assert.equal(config().profile, 'Reviews');
   assert.equal(config().layout.controls.key9, undefined);
+});
+
+// The deck has one pad as yet: the second is only told to the window.
+test('copying from another pad, and undoing it', { skip }, async () => {
+  await edit();
+  const asked = [];
+  const listen = r => { if (r.method() === 'POST') asked.push(r.postData()); };
+  view.on('request', listen);
+  const pad = undo => view.evaluate(u => window.pad.receive({ ...window.lastEdit, pad: { name: 'Virtual Pad', others: [{ id: 'n1-a', name: 'Desk' }], undo: u } }), undo);
+  await pad(false);
+  assert.equal(await view.locator('.copy .undo').count(), 0);
+  await view.selectOption('.copy select', { label: 'Desk' });
+  await sim.until(() => asked.some(a => a?.includes('"copyFrom"') && a.includes('"n1-a"')));
+  await view.locator('.copy').waitFor({ state: 'hidden' });
+  await pad(true);
+  assert.ok(await view.evaluate(() => { const e = document.getElementById('side'); return e.scrollWidth <= e.clientWidth + 1; }));
+  await view.click('.copy .undo');
+  await sim.until(() => asked.some(a => a?.includes('"undoCopy"')));
+  view.off('request', listen);
+  await view.click('#cancel');
+  await view.locator('#side').waitFor({ state: 'hidden' });
 });
 
 test('it all fits, in both languages', { skip }, async () => {

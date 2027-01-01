@@ -7,7 +7,7 @@ const path = require('node:path');
 const L = require('../src/locale');
 const { createEditor } = require('../src/virtual-pad/editor');
 
-function setup(t, config = {}) {
+function setup(t, config = {}, more = {}) {
   L.apply({ language: 'en' });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deck-edit-'));
   t.after(() => fs.rmSync(dir, { recursive: true }));
@@ -16,7 +16,7 @@ function setup(t, config = {}) {
   write(config);
   const told = [];
   let ended = 0;
-  const editor = createEditor({ file, send: m => told.push(m), faces: d => ({ key10: d.controls.key10.face }), saved: () => { ended++; }, log: () => {} });
+  const editor = createEditor({ file, send: m => told.push(m), faces: d => ({ key10: d.controls.key10.face }), saved: () => { ended++; }, log: () => {}, ...more });
   const say = m => { editor.receive({ op: 'edit', ...m }); return told.at(-1); };
   return { editor, say, told, write, read: () => JSON.parse(fs.readFileSync(file, 'utf8')), ended: () => ended };
 }
@@ -151,4 +151,44 @@ test('what makes no sense is ignored', t => {
     assert.equal(say(m).dirty, false, JSON.stringify(m));
   }
   assert.ok(editor.on());
+});
+
+test('with several pads, editing changes the one it is for', t => {
+  const ship = { version: 1, controls: { key7: { single: 'ship' } } };
+  const first = { pads: { 'n1-a': { name: 'Desk', layout: ship } } };
+  const { say, read } = setup(t, first, { pad: () => 'virtual', pads: () => [{ id: 'n1-a', name: 'Desk' }, { id: 'virtual', name: 'Virtual Pad' }] });
+  const s = say({ do: 'start' });
+  assert.equal(s.pad.name, 'Virtual Pad');
+  assert.deepEqual(s.pad.others, [{ id: 'n1-a', name: 'Desk' }]);
+  assert.equal(s.pad.undo, false);
+  say({ do: 'move', from: 'key10', to: 'key8' });
+  say({ do: 'save' });
+  assert.deepEqual(read().pads['n1-a'], first.pads['n1-a']);
+  assert.equal(read().layout, undefined);
+  assert.equal(read().pads.virtual.layout.controls.key8.single, 'ship');
+});
+
+test('copying another pad is part of the draft, and can be undone after Save too', t => {
+  const at = single => ({ version: 1, controls: { key8: { face: single, single } } });
+  const { say, read } = setup(t, { pads: { a: { layout: at('ship') }, b: { layout: at('stop') } } }, { pad: () => 'b', pads: () => [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] });
+  const was = read();
+  assert.equal(face(say({ do: 'start' }), 'key8'), 'Stop');
+  let s = say({ do: 'copyFrom', id: 'a' });
+  assert.deepEqual([face(s, 'key8'), s.dirty, s.pad.undo], ['Ship', true, true]);
+  assert.deepEqual(read(), was);
+  say({ do: 'save' });
+  assert.equal(read().pads.b.layout.controls.key8.single, 'ship');
+  say({ do: 'start' });
+  s = say({ do: 'undoCopy' });
+  assert.equal(face(s, 'key8'), 'Stop');
+  say({ do: 'save' });
+  assert.equal(read().pads.b.layout.controls.key8.single, 'stop');
+  say({ do: 'start' });
+  assert.equal(say({ do: 'copyFrom', id: 'nope' }).dirty, false);
+  assert.equal(say({ do: 'copyFrom', id: 'b' }).dirty, false);
+});
+
+test('with one pad there is nothing to copy', t => {
+  const { say } = setup(t);
+  assert.equal(say({ do: 'start' }).pad, null);
 });

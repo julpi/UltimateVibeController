@@ -6,6 +6,7 @@
 //                    { do: 'move', from, to }   { do: 'place', item: { kind, face }, to }   { do: 'remove', id }
 //                    { do: 'select', id }   { do: 'set', id, field, value }   { do: 'pages', pages }
 //                    { do: 'profile', id }   { do: 'create' }   { do: 'rename', name }   { do: 'delete' }
+//                    { do: 'copyFrom', id }   another pad's configuration onto this one   { do: 'undoCopy' }
 //   deck to window   { op: 'edit', on: true, ...everything the window shows: see tell() }
 //                    { op: 'edit', on: false }   it is over. `said` in either: a sentence for the user.
 //                    { op: 'edit', faces: { <control id> | "<kind> <face>": '<svg …>' } }   those that changed
@@ -13,6 +14,7 @@ const C = require('../controls');
 const B = require('../buttons');
 const E = require('../layout-edit');
 const P = require('../profiles');
+const Pads = require('../pad-configs');
 const { MAX_PAGES } = require('../layout');
 const { labelOf, aboutOf } = require('../actions');
 const { readSettings } = require('../config-edit');
@@ -21,16 +23,18 @@ const { t } = require('../locale');
 const APP_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
 
 // file: config.json. send(message). faces(draft): every face of edit mode for this draft, by control id
-// and by "<kind> <face>" for the palette. saved(): the file has changed.
-function createEditor({ file, send, faces, saved, log = () => {} }) {
-  let s = null; // { base, work, draft, selected }: the settings it began with, those to save, and the draft of the profile in `work`
+// and by "<kind> <face>" for the palette. saved(): the file has changed. pad(): the id of the pad the
+// editing is for, asked when it starts; none for the top of the file. pads(): all there are, { id, name }.
+function createEditor({ file, send, faces, saved, pad = () => undefined, pads = () => [], log = () => {} }) {
+  let s = null; // { base, work, pad, draft, selected }: the settings it began with, those to save, and the draft of the profile in use in `work`
   let shown = {}; // the faces the window has
 
-  const load = () => { s.draft = E.draftOf(P.inForce(s.work)); s.selected = null; };
+  const seen = () => Pads.seenBy(s.work, s.pad);
+  const load = () => { s.draft = E.draftOf(P.inForce(seen())); s.selected = null; };
   // The settings with the draft in them.
   function worked() {
-    const { layout, changed } = E.layoutOf(s.draft, P.inForce(s.work));
-    return changed ? P.withLayout(s.work, layout) : s.work;
+    const { layout, changed } = E.layoutOf(s.draft, P.inForce(seen()));
+    return changed ? Pads.withSeen(s.work, s.pad, P.withLayout(seen(), layout)) : s.work;
   }
 
   // ---------- what the window shows ----------
@@ -50,16 +54,22 @@ function createEditor({ file, send, faces, saved, log = () => {} }) {
   }
   // Apps with a part of their own show other buttons than the ones here.
   function note() {
-    const { layout } = P.inForce(s.work);
+    const { layout } = P.inForce(seen());
     const own = Object.keys(APP_NAMES).filter(a => Object.keys(layout?.apps?.[a]?.controls || {}).length);
     return own.length ? t('edit.apps', { apps: own.map(a => APP_NAMES[a]).join(', ') }) : '';
+  }
+  // The pad this is for and those to copy from, or null when there is no other.
+  function padShown() {
+    const others = pads().filter(p => p.id !== s.pad);
+    if (s.pad === undefined || !others.length) return null;
+    return { name: pads().find(p => p.id === s.pad)?.name || '', others: others.map(({ id, name }) => ({ id, name })), undo: Pads.canUndo(s.work, s.pad) };
   }
   function tell(said) {
     refresh();
     send({
       op: 'edit', on: true, ...(said ? { said } : {}),
       dirty: Object.keys(P.changes(s.base, worked())).length > 0,
-      profiles: P.list(s.work), note: note(),
+      pad: padShown(), profiles: P.list(seen()), note: note(),
       controls: Object.fromEntries(C.ALL.map(({ id }) => [id, { name: nameOf(id), covered: s.draft.controls[id].covered || null }])),
       palette: E.palette(s.draft).map(p => ({ ...p, name: B.nameOf(p.face) })),
       targets: E.targets(s.draft), refused: Object.fromEntries(E.WHY.map(w => [w, E.whyText(w)])),
@@ -87,10 +97,9 @@ function createEditor({ file, send, faces, saved, log = () => {} }) {
     then();
     return undefined;
   }
-  // A step on the profiles: the draft goes into its own first.
-  function profile(change) {
-    const work = worked();
-    try { s.work = { ...work, ...change(work) }; } catch (e) {
+  // A step on all the settings: the draft goes into its profile first.
+  function whole(change) {
+    try { s.work = change(worked()); } catch (e) {
       if (['NAME', 'TAKEN'].includes(e.code)) return t('edit.name');
       log(`edit: ${e.message}`);
       return undefined;
@@ -98,6 +107,10 @@ function createEditor({ file, send, faces, saved, log = () => {} }) {
     load();
     return undefined;
   }
+  const profile = change => whole(work => {
+    const cfg = Pads.seenBy(work, s.pad);
+    return Pads.withSeen(work, s.pad, { ...cfg, ...change(cfg) });
+  });
   function freeName(cfg) {
     const names = P.list(cfg).map(p => p.name.toLowerCase());
     const from = P.list(cfg).find(p => p.on).name.replace(/ \d+$/, '').slice(0, 34);
@@ -120,13 +133,15 @@ function createEditor({ file, send, faces, saved, log = () => {} }) {
     create: () => profile(cfg => P.create(cfg, P.chosen(cfg), freeName(cfg))),
     rename: m => profile(cfg => P.rename(cfg, P.chosen(cfg), m.name)),
     delete: () => profile(cfg => P.remove(cfg, P.chosen(cfg))),
+    copyFrom: m => (pads().some(p => p.id === m.id) ? whole(cfg => Pads.copy(cfg, m.id, s.pad)) : undefined),
+    undoCopy: () => whole(cfg => Pads.undo(cfg, s.pad)),
   };
 
   function start() {
     try {
       const base = readSettings(file);
       if (!base || typeof base !== 'object' || Array.isArray(base)) throw new Error('not an object');
-      s = { base, work: base };
+      s = { base, work: base, pad: pad() };
     } catch (e) { stop(t('error.unreadable', { why: e.message })); return; }
     shown = {};
     load();
