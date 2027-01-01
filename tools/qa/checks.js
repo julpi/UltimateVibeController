@@ -1,0 +1,187 @@
+// What a person does with the deck, from beginning to end, on a made-up pad. Keys are found by what
+// they show, as a person finds them, and every check reads the result off the pad or from the app.
+//
+// `kinds`: mock, with made-up sessions; scripted, with the real Claude Code and a made-up model; real,
+// with real Claude. A check gets { sim, claude, press, shows, ready, until }.
+const PROMPT = {
+  command: c => `Use the Bash tool once to run exactly this, then stop, without another tool. The shell command: ${c}`,
+  question: 'Use the AskUserQuestion tool once, with two choices, Postgres and SQLite. The question: Which database?',
+};
+const SESSIONS = [
+  { id: 'login', title: 'Fix the login', project: 'web', state: 'input', ago: 2 },
+  { id: 'docs', title: 'Tidy the docs', project: 'web', state: 'working', ago: 4 },
+  { id: 'export', title: 'Add the export', project: 'api', state: 'done', ago: 9 },
+];
+const must = (ok, why) => { if (!ok) throw new Error(why); };
+const typed = (sim, test) => sim.sent.filter(c => test(JSON.stringify(c)));
+// A person reads a request first; the deck takes no answer to one that has only just appeared.
+const READ_MS = 1500;
+const rest = ms => new Promise(r => setTimeout(r, ms));
+
+const CHECKS = [
+  {
+    name: 'every session shows what it is doing', kinds: ['mock'],
+    async run({ sim, shows }) {
+      await shows('Fix the login', /needs you/i);
+      await shows('Tidy the docs', /working/i);
+      await shows('Add the export', /done/i);
+      await sim.set('docs', { state: 'error' });
+      await shows('Tidy the docs', /error/i);
+    },
+  },
+  {
+    name: 'Approve lets the open request through', kinds: ['mock'],
+    async run({ sim, press, until }) {
+      await press('APPROVE');
+      await until(() => sim.session('login').state === 'working', 'the session goes on');
+    },
+  },
+  {
+    name: 'Reject turns it down', kinds: ['mock'],
+    async run({ sim, press, until }) {
+      await press('REJECT');
+      await until(() => sim.session('login').state === 'done', 'the session ends its turn');
+    },
+  },
+  {
+    name: 'a request in another chat waits until you open that chat', kinds: ['mock'], open: 'export',
+    async run({ sim, press, until }) {
+      await press('APPROVE');
+      await rest(500);
+      must(sim.session('login').state === 'input' && !typed(sim, s => s.includes('ENTER')).length, 'Approve acted on a chat that is not on screen');
+      await press('Fix the login');
+      await until(() => sim.app().open === 'login', 'the chat opens');
+      await rest(600);
+      await press('APPROVE');
+      await until(() => sim.session('login').state === 'working', 'and Approve acts there');
+    },
+  },
+  {
+    name: 'Stop ends a turn', kinds: ['mock'], open: 'docs',
+    async run({ sim, press, until }) {
+      await press('round2');
+      await until(() => sim.session('docs').state === 'done', 'the session stops');
+    },
+  },
+  {
+    name: 'New, and then a message', kinds: ['mock'],
+    async run({ sim, press, until }) {
+      await press('NEW');
+      await until(() => /^new-/.test(sim.app().open), 'a new chat opens');
+      await rest(900);
+      await press('SHIP');
+      await until(() => sim.app().sessions[sim.app().open].state === 'working', 'and works on the message');
+    },
+  },
+  {
+    name: 'dictation: one press starts it, the next sends it', kinds: ['mock'], open: 'export',
+    async run({ sim, press, until }) {
+      await press('round1');
+      await until(() => sim.sent.length === 1, 'it starts');
+      await rest(900);
+      must(sim.sent.length === 1, 'something was sent before the second press');
+      await press('round1');
+      await until(() => typed(sim, s => s.includes('ENTER')).length === 1, 'it is sent');
+    },
+  },
+  {
+    name: 'the knob sets the effort of the chat on screen', kinds: ['mock'], open: 'export',
+    async run({ sim, until }) {
+      await sim.turn(1);
+      await until(() => sim.session('export').effort === 'xhigh', 'one step up');
+      must(sim.session('login').effort === 'high', 'another session changed too');
+    },
+  },
+  {
+    name: 'pulled out and plugged in again, it goes on', kinds: ['mock'],
+    async run({ sim, press, shows, until }) {
+      await sim.unplug();
+      await rest(300);
+      await sim.plug();
+      await shows('Fix the login', /needs you/i, 15000);
+      await press('APPROVE');
+      await until(() => sim.session('login').state === 'working', 'and the keys work');
+    },
+  },
+  {
+    name: 'many presses in a row are all answered in time', kinds: ['mock'],
+    async run({ sim, press }) {
+      // Two presses of one key within a third of a second are a double press.
+      for (let i = 0; i < 12; i++) { await press(['Tidy the docs', 'Add the export'][i % 2]); await rest(160); }
+      must(sim.sent.filter(c => c.op === 'open').length === 12, `12 presses opened ${sim.sent.filter(c => c.op === 'open').length} chats`);
+    },
+  },
+  {
+    name: 'Approve runs the command Claude asks for', kinds: ['scripted', 'real'],
+    async run({ claude, press, shows, until, ready }) {
+      await ready();
+      claude.say(PROMPT.command('touch made-by-claude'));
+      await shows('Parcel', /needs you/i, 60000);
+      await rest(300);
+      must(!claude.did('made-by-claude'), 'it ran before anyone approved it');
+      await press('Parcel');
+      await rest(READ_MS);
+      await press('APPROVE');
+      await until(() => claude.did('made-by-claude'), 'the command runs', 20000);
+      await shows('Parcel', /done/i, 60000);
+    },
+  },
+  {
+    name: 'Reject keeps it from running, and Claude is told', kinds: ['scripted', 'real'],
+    async run({ claude, press, shows, until, ready }) {
+      await ready();
+      claude.say(PROMPT.command('touch made-by-claude'));
+      await shows('Parcel', /needs you/i, 60000);
+      await press('Parcel');
+      await rest(READ_MS);
+      await press('REJECT');
+      await until(() => claude.said('user').some(c => c.type === 'tool_result' && c.is_error), 'Claude hears no', 20000);
+      await rest(1000);
+      must(!claude.did('made-by-claude'), 'the command ran all the same');
+    },
+  },
+  {
+    name: 'Stop ends a command that is running', kinds: ['scripted', 'real'],
+    async run({ claude, press, shows, until, ready }) {
+      await ready();
+      claude.say(PROMPT.command('touch started; sleep 45; touch finished'));
+      await shows('Parcel', /needs you/i, 60000);
+      await press('Parcel');
+      await rest(READ_MS);
+      await press('APPROVE');
+      await until(() => claude.did('started'), 'it starts', 20000);
+      const turns = () => claude.messages.filter(m => m.type === 'result').length;
+      await rest(600);
+      await press('round2');
+      await until(() => turns() > 0, 'the turn ends', 15000);
+      must(!claude.did('finished'), 'it went on to the end');
+    },
+  },
+  {
+    name: 'a message sent from the pad reaches Claude, which answers', kinds: ['scripted', 'real'],
+    async run({ claude, press, until, ready }) {
+      await ready();
+      claude.say('Say hello in one word, without a tool.');
+      await until(() => claude.messages.some(m => m.type === 'result'), 'the first answer', 60000);
+      const before = claude.said('assistant').length;
+      await press('Parcel');
+      await press('SHIP');
+      await until(() => claude.said('assistant').length > before, 'an answer to what the key sent', 60000);
+    },
+  },
+  {
+    name: 'a question is shown as waiting for you, and Approve does not answer it', kinds: ['scripted', 'real'],
+    async run({ claude, press, shows, ready }) {
+      await ready();
+      claude.say(PROMPT.question);
+      await shows('Parcel', /needs you/i, 60000);
+      await press('Parcel');
+      await rest(READ_MS);
+      await press('APPROVE');
+      await rest(1500);
+      must(!claude.said('user').some(c => c.type === 'tool_result'), 'Approve answered a question with choices');
+    },
+  },
+];
+
+module.exports = { CHECKS, SESSIONS };

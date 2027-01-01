@@ -717,6 +717,28 @@ would have sent. It touches no real app, session or pad, and can run beside the 
 
 Tests use the same one: `startSim()` in `tools/sim/index.js`, with examples in `test/sim.test.js`.
 
+### QA of a change
+
+`npm run qa -- 24` tests pull request 24 as a person would use it: merged into today's `main`, on a
+simulated pad of its own. It can run beside the real deck, and reaches no real app or session.
+
+| Part | What happens |
+|---|---|
+| `tests` | `npm test` |
+| `mock` | whole tasks at the pad, such as answering a request in another chat, with made-up sessions |
+| `scripted` | the same with the real Claude Code, the plugin in this repository and a made-up model |
+| `real` | the same with real Claude |
+| `tester` | a Claude that did not write the change reads what it should do, looks at the screens, presses the keys and tries to break it |
+
+The result is the status `qa` on the pull request's last commit. It passes only if all five did, every
+pressed key reacted within 200 ms, and nothing is left unseen that could send an answer to the wrong
+place: such a point has to be tried by a person. A pass holds while the merged result stays the same.
+Exit code 0 passed, 2 failed, 1 it broke.
+
+`real` and `tester` need Claude Code signed in on the computer it runs on, and use a little of its plan.
+While you work on a change, `-- 24 --only mock,scripted` runs some parts and tells GitHub nothing. The
+tasks are in `tools/qa/checks.js`; a change to what the deck does brings its own.
+
 ### Tools
 
 | | |

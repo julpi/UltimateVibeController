@@ -1,0 +1,139 @@
+// What QA tells GitHub about a pull request, and when it has to test again. Its parts are made up here;
+// they run for real with `node tools/qa.js`.
+const { test, beforeEach, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { qa } = require('../tools/qa');
+const { judge } = require('../tools/qa/tester');
+const { answer } = require('../tools/qa/model');
+const { CHECKS } = require('../tools/qa/checks');
+const { KINDS } = require('../tools/qa/run');
+
+let dir;
+let repo;
+let told;
+let ran;
+let results;
+let tester;
+const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const commit = (file, text) => { fs.writeFileSync(path.join(repo, file), text); git('add', '-A'); git('commit', '-qm', file); return git('rev-parse', 'HEAD'); };
+// Another commit on main, or on the pull request.
+const onMain = (file, text) => { git('checkout', '-q', 'main'); commit(file, text); git('push', '-q', 'origin', 'main'); };
+const onPull = (file, text) => { git('checkout', '-q', 'change'); const sha = commit(file, text); git('push', '-q', 'origin', 'change', 'change:refs/pull/7/head'); return sha; };
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-test-'));
+  repo = path.join(dir, 'repo');
+  execFileSync('git', ['init', '-q', '--bare', path.join(dir, 'origin')]);
+  execFileSync('git', ['init', '-q', '-b', 'main', repo]);
+  git('remote', 'add', 'origin', path.join(dir, 'origin'));
+  onMainFirst();
+  git('checkout', '-q', '-b', 'change');
+  onPull('new', 'one');
+  told = [];
+  ran = [];
+  results = { tests: true, mock: true, scripted: true, real: true };
+  tester = { passed: true, steps: 30, why: '', summary: '', tried: [], findings: [], not_verified: [], waiting: [] };
+});
+function onMainFirst() { commit('a', 'a'); git('push', '-q', 'origin', 'main'); }
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+const check = kind => ({ name: kind, kind, passed: results[kind], ms: 1, ...(results[kind] ? {} : { why: 'because' }) });
+const run = (more = {}) => qa({
+  repo, number: 7, log: () => {},
+  pull: () => ({ title: 'A change', body: '', head: { sha: git('rev-parse', 'change'), repo: { full_name: 'me/it' } }, base: { ref: 'main', repo: { full_name: 'me/it' } } }),
+  status: (sha, state, text, context) => told.push({ sha, state, text, context }),
+  work: {
+    prepare() {},
+    async tests(tree) { ran.push(fs.readdirSync(tree).filter(f => f !== '.git').sort().join()); return check('tests'); },
+    async checks({ kinds, told: t }) { kinds.forEach(k => t(check(k))); },
+    async tester({ diff }) { ran.push(`tester ${/\+one/.test(diff)}`); return tester; },
+  },
+  ...more,
+});
+const states = () => told.map(t => t.state);
+
+test('it tests the change merged into today\'s main, and says so on the last commit', async () => {
+  onMain('b', 'b');
+  const head = git('rev-parse', 'change');
+  assert.equal((await run()).passed, true);
+  assert.deepEqual(ran, ['a,b,new', 'tester true']);
+  assert.deepEqual(states(), ['pending', 'success']);
+  assert.ok(told.every(t => t.sha === head && t.context === 'qa' && t.text.length <= 140));
+  assert.match(told[1].text, /4 of 4 checks, tester: passed, 30 steps, merged with main [0-9a-f]{7}/);
+  assert.equal(git('worktree', 'list').split('\n').length, 1);
+});
+
+test('a pass holds while the merged tree is the same, and no longer', async () => {
+  await run();
+  told.length = ran.length = 0;
+  await run();
+  assert.deepEqual([states(), ran], [['success'], []]);
+  onMain('b', 'b');
+  await run();
+  assert.deepEqual(states(), ['success', 'pending', 'success']);
+  onPull('new', 'two');
+  results.mock = false;
+  assert.equal((await run()).passed, false);
+  assert.deepEqual(states().slice(3), ['pending', 'failure']);
+});
+
+test('a failure is tested again when asked again', async () => {
+  results.real = false;
+  assert.equal((await run()).passed, false);
+  assert.ok(!ran.some(r => r.startsWith('tester')), 'the tester is not sent to a deck that fails the basics');
+  results.real = true;
+  assert.equal((await run()).passed, true);
+});
+
+test('what the tester finds, or could not see and matters, keeps it from passing', async () => {
+  tester = { ...tester, passed: false, why: '1 finding', findings: [{ severity: 'high', title: 't', steps: 's', expected: 'e', saw: 'w' }] };
+  assert.equal((await run()).passed, false);
+  assert.equal(told.at(-1).state, 'failure');
+});
+
+test('it broke: an error, never a pass or a failure', async () => {
+  await assert.rejects(run({ work: { prepare() {}, tests: async () => check('tests'), checks: async () => { throw new Error('not signed in'); } } }), /not signed in/);
+  assert.deepEqual(states(), ['pending', 'error']);
+  assert.equal(git('worktree', 'list').split('\n').length, 1);
+});
+
+test('some parts only: GitHub is told nothing, and it does not count', async () => {
+  await run({ only: ['mock'] });
+  assert.deepEqual(told, []);
+  await run();
+  assert.deepEqual(states(), ['pending', 'success']);
+});
+
+test('a conflict with main fails; a pull request from elsewhere is not run', async () => {
+  onMain('new', 'other');
+  assert.equal((await run()).passed, false);
+  assert.match(told.at(-1).text, /conflicts with main/);
+  const pull = () => ({ head: { sha: 'x', repo: { full_name: 'you/it' } }, base: { ref: 'main', repo: { full_name: 'me/it' } } });
+  await assert.rejects(run({ pull }), /another repository/);
+});
+
+test('the tester\'s report: what passes and what does not', () => {
+  const report = { summary: '', tried: [{ what: 'a', saw: 'b', ok: true }], findings: [], not_verified: [] };
+  const finding = severity => ({ severity, title: 't', steps: 's', expected: 'e', saw: 'w' });
+  assert.equal(judge(report, 20).passed, true);
+  assert.equal(judge({ ...report, findings: [finding('low')] }, 20).passed, true);
+  assert.equal(judge({ ...report, findings: [finding('medium')] }, 20).passed, false);
+  assert.match(judge(report, 3).why, /only 3 steps/);
+  assert.equal(judge({ ...report, tried: [{ what: 'a', saw: 'b', ok: false }] }, 20).passed, false);
+  const unseen = wrong_place => ({ ...report, not_verified: [{ what: 'w', why: 'y', wrong_place }] });
+  assert.equal(judge(unseen(false), 20).passed, true);
+  const waits = judge(unseen(true), 20);
+  assert.deepEqual([waits.passed, waits.waiting.length], [false, 1]);
+});
+
+test('the made-up model does what the checks ask for; every kind has checks', () => {
+  const tools = [{ name: 'Bash' }, { name: 'AskUserQuestion' }];
+  const said = text => answer({ tools, messages: [{ role: 'user', content: text }] })[0];
+  assert.equal(said('The shell command: touch x').input.command, 'touch x');
+  assert.equal(said('The question: Which one?').name, 'AskUserQuestion');
+  assert.equal(said('push').type, 'text');
+  for (const kind of KINDS) assert.ok(CHECKS.some(c => c.kinds.includes(kind)), kind);
+});
