@@ -96,6 +96,7 @@ function createOpenChat(dirs) {
   function certain() {
     if (!sure()) return false;
     const fresh = createOpenChat(dirs);
+    fresh.read(); // takes a moment: then also what came meanwhile
     if (fresh.read() === chat && fresh.sure()) return true;
     at = null;
     gap = true;

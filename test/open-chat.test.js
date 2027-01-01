@@ -134,6 +134,16 @@ test('certain() reads the log anew, so it also sees a chat named between two pla
   }
 });
 
+test('certain() sees a chat opened while it reads, and is not put off by another line', () => {
+  for (const [line, yes] of [[FOCUS('local_b'), false], [`${T}something else\n`, true]]) {
+    const l = log(FOCUS('local_a'));
+    l.read();
+    const { fstatSync } = fs;
+    fs.fstatSync = fd => { const st = fstatSync(fd); fs.fstatSync = fstatSync; l.add(line); return st; };
+    try { assert.equal(l.certain(), yes, line); } finally { fs.fstatSync = fstatSync; }
+  }
+});
+
 test('a log rewritten in place with the same end is told by the line that named the chat', () => {
   const END = `2026-12-31 20:00:00 [info] ${'the same '.repeat(40)}\n`;
   for (const more of ['', END]) {
