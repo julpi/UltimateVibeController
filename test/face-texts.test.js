@@ -6,6 +6,8 @@ const path = require('node:path');
 const { Resvg } = require('@resvg/resvg-js');
 const L = require('../src/locale');
 const R = require('../src/render');
+const { createQuestionPage } = require('../src/question-page');
+const DEFAULT = require('../src/default-layout.json').controls;
 const { FONT_FILES, FONT_FAMILY } = require('../src/platform');
 
 const SRC = path.join(__dirname, '..', 'src');
@@ -36,7 +38,50 @@ function faces() {
   const data = { level: '#', efforts: ['#'], providerLabel: '#', overflow: 3, page: 9, pages: 10 };
   const states = { voice: [{}, { listening: true }, { opening: true }], stop: [{}, { working: 12 }], effort: [{}], model: [{ model: '#' }], next: [{}, { waiting: 2 }], project: [{}, { project: '#' }], page: [{}], sessions: [{}] };
   for (const [face, list] of Object.entries(states)) for (const [i, o] of list.entries()) for (const span of [1, 2, 3]) R.stripWidget(face, { ...data, ...o }, span).forEach((svg, n) => { out[`strip ${face} ${i} ${span}/${n}`] = svg; });
+  for (const questions of [1, 12]) out[`slot asks ${questions}`] = slot({ state: 'input', questions });
   for (const state of ['working', 'done', 'input', 'error', 'idle']) out[`group ${state}`] = R.slotFace({ group: '#', title: '#', count: 12, waiting: 0, failed: 0, state }, 0);
+  Object.assign(out, questionFaces());
+  return out;
+}
+
+// A page over the whole default layout, drawn as the deck draws it: every key, and the strip.
+const pageOf = (create, more) => { const c = { now: 0 }; return { c, page: create({ base: id => DEFAULT[id] || {}, controls: () => DEFAULT, now: () => (c.now += 1000), ...more }) }; };
+function draw(out, name, page, face) {
+  for (const id of Object.keys(DEFAULT)) {
+    const b = page.bind(id);
+    const svg = face(b, page.show(b));
+    if (svg) out[`${name} ${b.face} ${id}`] = svg;
+    else if (b.label) out[`${name} label ${id}`] = R.commandFace(b.face, b.label);
+  }
+  const question = page.strip();
+  if (question) for (const f of ['voice', 'effort']) for (const span of [1, 2]) R.stripWidget(f, { question, efforts: ['#'], level: '#' }, span).forEach((svg, n) => { out[`strip ${name} ${f} ${span}/${n}`] = svg; });
+}
+const press = (page, action, more = {}) => {
+  const d = { ok() {}, alert() {}, log() {}, repaintAll() {}, draw() {}, typeAnswer: (opts, done) => { d.done = done; return () => {}; } };
+  const id = Object.keys(DEFAULT).find(k => Object.values(page.bind(k)).includes(action));
+  assert.ok(id, `no key does ${action}`);
+  page.perform(d, action, { ...page.bind(id), index: 0, ...more });
+  return d;
+};
+function questionFaces() {
+  const out = {};
+  const q = multiSelect => ({ question: '#', header: '', multiSelect, options: [{ label: '#', description: '#' }, { label: '# (Recommended)', description: '#' }] });
+  const go = (name, questions, steps) => {
+    const { page } = pageOf(createQuestionPage);
+    const look = n => draw(out, `${name} ${n}`, page, R.questionFace);
+    page.update({ questions }, { title: '#' });
+    look('closed');
+    press(page, 'question.open');
+    look('open');
+    steps(page, look);
+  };
+  go('one', [q(false)], (page, look) => {
+    press(page, 'question.read-next'); look('reading');
+    const d = press(page, 'question.other'); look('typing');
+    d.done('#'); look('typed');
+  });
+  go('many', [q(true)], (page, look) => { press(page, 'question.pick'); look('ticked'); });
+  go('several', [q(false), q(false)], (page, look) => { press(page, 'question.pick'); press(page, 'question.send'); look('second'); });
   return out;
 }
 const textsOf = svg => [...svg.matchAll(/<text [^>]*>([^<]*)<\/text>/g)];
@@ -47,7 +92,8 @@ test('no face shows a word that is not in the language file', () => {
   try {
     const left = Object.entries(faces()).flatMap(([k, svg]) => textsOf(svg).filter(m => /\p{L}/u.test(m[1].replace(/&\w+;/g, ''))).map(m => `${k}: ${m[1]}`));
     // The "A" of auto mode is a symbol, and the names of effort levels are the app's.
-    assert.deepEqual(left.filter(l => !/^page \d+ #: A$/.test(l) && !/^effort .*: #/.test(l)), []);
+    // So are the letters of a question's choices.
+    assert.deepEqual(left.filter(l => !/: [A-C]$/.test(l) && !/^page \d+ #: A$/.test(l) && !/^effort .*: #/.test(l)), []);
   } finally { L.pretend(null); }
 });
 

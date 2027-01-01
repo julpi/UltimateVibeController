@@ -21,6 +21,7 @@
   "tapWindowMs": 350,
   "dimUnavailable": 0.6,
   "pageCycle": "all",
+  "desktopQuestions": true,
   "effortApplyMs": 700,
   "voiceSendMs": 1000,
   "voiceHoldSendMs": 2500,

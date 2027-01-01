@@ -58,6 +58,8 @@ const ICONS = {
   remote: '<rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/>',
   plugin: '<path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4M18.7 5.3 5.3 18.7"/>',
   back: '<path d="M14.5 5 7.5 12l7 7"/>',
+  question: '<circle cx="12" cy="12" r="9"/><path d="M9.3 9.6a2.75 2.75 0 1 1 4 2.45c-.85.45-1.3.95-1.3 1.95"/><path d="M12 16.8v.1"/>',
+  forward: '<circle cx="12" cy="12" r="9"/><path d="M7.8 12h8.2M12.6 8.4 16.2 12l-3.6 3.6"/>',
   assistant: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.6" fill="currentColor"/>',
   model: '<path d="M12 3 3.5 7.6v8.8L12 21l8.5-4.6V7.6z" stroke-linejoin="round"/><path d="M3.5 7.6 12 12.2l8.5-4.6M12 12.2V21"/>',
 };
@@ -107,6 +109,10 @@ function icon(name, x, y, size, color, strokeW = 1.9) {
 // the session slots' state border, so they read at a glance. A shade darker than pure green
 // and red, which glare on the pad.
 const KEY_BORDERS = { approve: '#16a34a', reject: '#dc2626' };
+// Skip stands on Reject's key but declines nothing, so it is not red.
+const SKIP_GREY = '#7c808b';
+// What leads to a question or through several: only the Send that sends is green.
+const QUESTION_PURPLE = '#7c3aed';
 
 // Hold mark: a short vertical bar inside the right edge, on keys that do something else when
 // held. As wide as a working dot and as long as three of them touching. Faint at rest, bright
@@ -131,9 +137,9 @@ function markTarget(svg) {
 
 // Light keycap face for command keys, like the white Codex Micro keys.
 function commandFace(name, label, opts = {}) {
-  const { accent = null, badge = null, dim = false, inactive = false, symbol = null } = opts;
+  const { accent = null, badge = null, dim = false, inactive = false, symbol = null, own = null } = opts; // own: a border colour in place of the key's
   const bg = dim ? '#9a9ca3' : '#e9eaee';
-  const border = !dim && KEY_BORDERS[name];
+  const border = !dim && (own || KEY_BORDERS[name]);
   // Yes/no keys, while they can act, glow in their colour from the top edge: the same gradient
   // as a session slot's state glow, on a flat cap. Inactive, they keep only the coloured border.
   const glow = border && !inactive;
@@ -162,8 +168,8 @@ function nextFace(n, failed) {
 
 // Approve and Reject while a `claude rc` session waits on a permission: which session, which tool
 // and what it wants to do, since that session is on no screen here.
-function askFace(name, { title, tool, text, more = 0 }) {
-  const c = KEY_BORDERS[name];
+function askFace(name, { title, tool, text, more = 0, own = null }) {
+  const c = own || KEY_BORDERS[name];
   const cut = (s, n) => (String(s).length > n ? `${String(s).slice(0, n - 1)}…` : String(s));
   let inner = `<defs><radialGradient id="g" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${c}" stop-opacity="0.5"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient></defs>` +
     `<rect ${CAP} fill="#e9eaee"/><rect ${CAP} fill="url(#g)"/><rect ${CAP} fill="none" stroke="${c}" stroke-width="6"/>`;
@@ -175,6 +181,80 @@ function askFace(name, { title, tool, text, more = 0 }) {
   });
   inner += `<text x="72" y="133" text-anchor="middle" font-size="13" font-weight="700" fill="#4a4d55">${esc(cut(title, 16))}</text>`;
   return frame(inner);
+}
+
+// ---------- a question with choices ----------
+// The faces of question-page.js. `v`: what that page says the key shows (its show()).
+const PEN = '<path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19z M14 6.5l3.5 3.5"/>';
+const STAR = 'M12 1.5l3.2 6.8 7.3.9-5.4 5.1 1.4 7.3L12 18l-6.5 3.6 1.4-7.3L1.5 9.2l7.3-.9z';
+const cut = (s, n) => (String(s).length > n ? `${String(s).slice(0, n - 1)}…` : String(s));
+const textAt = (x, y, s, size, color, weight = 600, anchor = 'start') => `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${color}" text-anchor="${anchor}">${esc(s)}</text>`;
+
+// Round for pick one, square for pick many: its letter, or a check once chosen.
+function choiceMark({ letter = '', many, on }) {
+  const paint = on ? 'fill="#1c1d21" stroke="#1c1d21"' : 'fill="none" stroke="#8a8e99"';
+  return (many ? `<rect x="13" y="13" width="30" height="30" rx="7" ${paint} stroke-width="3"/>` : `<circle cx="28" cy="28" r="15.5" ${paint} stroke-width="3"/>`) +
+    (on ? '<path d="M20.5 28.5l5.5 5.5 10-11" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>' : textAt(28, 34.5, letter, 18, '#e9eaee', 700, 'middle'));
+}
+const choiceCap = (on, border = '#3a3d46', width = 3, more = '') => (on
+  ? `<rect ${CAP} fill="#e9eaee"/>` : `<rect ${CAP} fill="#1a1c21" stroke="${border}" stroke-width="${width}"${more}/>`);
+
+// What the key with a pen on it is called.
+const penName = s => textAt(14, 68, s, fit(s, 19, 0, 120), '#fff', 700);
+
+function questionFace(b, v) {
+  const amber = COLORS.input;
+  switch (b.face) {
+    case 'question.answer': {
+      const svg = askFace('question', { title: v.title, tool: t('question.answer'), text: v.text, own: QUESTION_PURPLE });
+      return v.count > 1 ? svg.replace(/<\/svg>$/, `${textAt(132, 33, v.count, 17, '#5d6068', 700, 'end')}</svg>`) : svg;
+    }
+    case 'question.skip': return commandFace('reject', t('question.skip'), { own: SKIP_GREY });
+    case 'question.send': return commandFace(v.next ? 'forward' : 'approve', v.label, { inactive: v.inactive, own: v.next ? QUESTION_PURPLE : null });
+    case 'question.card': {
+      let inner = `<defs><radialGradient id="g" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${amber}" stop-opacity="0.35"/><stop offset="1" stop-color="${amber}" stop-opacity="0"/></radialGradient></defs><rect width="${U}" height="${U}" fill="url(#g)"/>` +
+        `<rect ${CAP} fill="none" stroke="${amber}" stroke-width="5"/>` + textAt(14, 32, cut(v.label, v.count ? 11 : 13), 16, amber, 700);
+      if (v.count) inner += textAt(132, 32, v.count, 15, '#c7c9d1', 700, 'end');
+      v.lines.forEach((l, i) => { inner += textAt(14, 54 + i * 17, l, 15, '#fff'); });
+      if (v.more) inner += '<path d="M117 125l5 5 5-5" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>';
+      // Where a press leads: a chip, as on the page key. It makes room for the mark of more text.
+      const w = v.more ? 98 : 124;
+      const mid = 10 + w / 2;
+      inner += `<rect x="10" y="116" width="${w}" height="22" rx="11" fill="#5d6068"/>` + icon('back', mid - 46, 119, 16, '#fff', 3) +
+        `<text x="${mid + 7}" y="132" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" letter-spacing="1">${esc(v.back.toUpperCase())}</text>`;
+      return frame(inner);
+    }
+    case 'question.option': {
+      let inner = choiceCap(v.on, v.reading ? '#fff' : undefined, v.reading ? 4 : 3) + choiceMark(v);
+      if (v.on && v.reading) inner += `<rect ${CAP} fill="none" stroke="#8a8e99" stroke-width="4"/>`;
+      if (v.star) inner += `<path transform="translate(110 17) scale(.92)" d="${STAR}" fill="${v.on ? '#8a5a00' : amber}"/>`;
+      const name = wrap(v.label, 12, 2);
+      name.forEach((l, i) => { inner += textAt(14, 68 + i * 21, l, 19, v.on ? '#1c1d21' : '#fff', 700); });
+      const below = name.length > 1 ? 109 : 89;
+      wrap(v.description, 17, name.length > 1 ? 2 : 3).forEach((l, i) => { inner += textAt(14, below + i * 16, l, 13.5, v.on ? '#4a4d55' : '#9ea2ad'); });
+      return frame(inner);
+    }
+    case 'question.other': {
+      const on = !!v.text && !v.waiting;
+      let inner = v.waiting ? choiceCap(false, amber, 5) : choiceCap(on, undefined, 3, ' stroke-dasharray="7 6"');
+      if (on) {
+        inner += choiceMark({ many: v.many, on }) + textAt(52, 34, t('question.other'), 16, '#5d6068', 700);
+        wrap(`"${v.text}"`, 14, 4).forEach((l, i) => { inner += textAt(14, 66 + i * 19, l, 16, '#1c1d21'); });
+      } else {
+        inner += `<g transform="translate(12 12) scale(1.35)" fill="none" stroke="${v.waiting ? amber : '#e9eaee'}" stroke-width="1.9" stroke-linejoin="round">${PEN}</g>` +
+          penName(v.waiting ? t('question.onMac') : t('question.other'));
+        wrap(v.waiting ? t('question.typing') : t('question.otherHint'), 17, 3).forEach((l, i) => { inner += textAt(14, 89 + i * 16, l, 13.5, '#9ea2ad'); });
+      }
+      return frame(inner);
+    }
+    default: return null;
+  }
+}
+
+// The knob's screen while it reads: what it is on, and how far along that is.
+function readFace({ label, at, of }, bar) {
+  return frame(`${bar}${captionText(72, 40, t('question.read'))}${textAt(72, 92, label, 44, '#fff', 700, 'middle')}` +
+    Array.from({ length: of }, (_, i) => `<circle cx="${72 - (of - 1) * 8 + i * 16}" cy="120" r="5" fill="${i === at ? '#fff' : '#3a3d46'}"/>`).join(''));
 }
 
 // A key's name as its face shows it: capitals, cut to what fits across a key.
@@ -319,7 +399,8 @@ function slotFace(slot, tick) {
     inner += `<rect x="52" y="19" width="34" height="22" rx="11" ${slot.connected === false ? 'fill="none" stroke="#6f7380" stroke-width="1.5"' : `fill="${slot.aimed ? '#ffffff' : '#3a3d46'}"`}/>` +
       `<text x="69" y="35" text-anchor="middle" font-size="14" font-weight="700" fill="${slot.aimed ? '#0d0e10' : '#d5d7de'}">RC</text>`;
   }
-  const foot = st === 'idle' || st === 'seen' ? slot.project : stateName(st);
+  const asks = st === 'input' && slot.questions ? (slot.questions > 1 ? t('question.count', { n: slot.questions }) : t('question.one')) : '';
+  const foot = asks || (st === 'idle' || st === 'seen' ? slot.project : stateName(st));
   inner += `<text x="14" y="${U - 12}" font-size="16" font-weight="600" fill="${st === 'idle' || st === 'seen' ? '#6f7380' : c}">${esc(String(foot || '').slice(0, 16))}</text>`;
   if (slot.index !== undefined) {
     inner += `<text x="${U - 14}" y="${U - 12}" text-anchor="end" font-size="16" font-weight="600" fill="#b9bcc5">${slot.index + 1}</text>`;
@@ -502,7 +583,7 @@ function stripFace(action, data = {}) {
   // While Voice is opening a closed app, before dictation can start.
   const opening = action === 'voice' && !live && data.opening;
   const tint = live ? '#ef4444' : opening ? COLORS.input : ({ voice: '#38bdf8', stop: '#ef4444' }[action] || '#c7c9d1');
-  const label = live ? t('voice.listening') : opening ? t('voice.opening') : faceName(action).toUpperCase();
+  const label = live ? t('voice.listening') : opening ? t('voice.opening') : action === 'voice' && data.question ? upper('question.other') : faceName(action).toUpperCase();
   let inner = bar;
   if (live) inner += `<rect width="144" height="144" fill="${tint}" opacity="${data.tick % 2 ? 0.22 : 0.1}"/>`;
   inner += icon(action, 36, 18, 72, tint, 2.1);
@@ -526,7 +607,7 @@ function readout(face, d) {
   const accent = d.providerAccent || '#c7c9d1';
   switch (face) {
     case 'effort': return { caption: t('effort.title'), value: d.level || '?', color: effortColor(d.level, levelsOf(d), d.effortColors) };
-    case 'voice': return { caption: upper('key.voice'), value: d.listening ? t('voice.listening') : d.opening ? t('voice.opening') : t('widget.voiceReady'), color: d.listening ? COLORS.error : d.opening ? COLORS.input : '#38bdf8' };
+    case 'voice': return { caption: d.question ? upper('question.other') : upper('key.voice'), value: d.listening ? t('voice.listening') : d.opening ? t('voice.opening') : t('widget.voiceReady'), color: d.listening ? COLORS.error : d.opening ? COLORS.input : '#38bdf8' };
     case 'stop': return { caption: upper('key.stop'), value: d.working ? t('widget.working', { n: d.working }) : t('widget.idle'), color: COLORS.error };
     case 'model': return { caption: t('model.title'), value: d.model || '?', color: d.modelPending ? COLORS.input : accent };
     case 'next': return { caption: upper('key.needsYou'), value: d.waiting ? String(d.waiting) : t('widget.noneWaiting'), color: d.waiting ? (d.waitingError ? COLORS.error : COLORS.input) : '#8a8e99', detail: d.waitingTitle };
@@ -567,6 +648,11 @@ function sessionDots(x, states, tick, hidden) {
 // The widget as one picture per screen it covers.
 function stripWidget(face, data = {}, span = 1) {
   if (face === 'blank' || !face) return Array.from({ length: span }, () => frame(''));
+  // While a question's choices are open, the knob reads and Voice is Other.
+  if (data.question && (face === 'effort' || (face === 'voice' && !data.question.other))) {
+    const bar = data.providerAccent ? `<rect width="${U}" height="6" fill="${data.providerAccent}"/>` : '';
+    return Array.from({ length: span }, (_, i) => (face === 'effort' && i === span - 1 ? readFace(data.question, bar) : frame(bar)));
+  }
   if (span === 1 && ['voice', 'stop', 'effort'].includes(face)) return [stripFace(face, data)];
   const width = cellX(span - 1) + U;
   let inner = data.providerAccent ? `<rect width="${width}" height="6" fill="${data.providerAccent}"/>` : '';
@@ -701,10 +787,10 @@ function assistantPageFace(b, view, tick) {
 }
 
 module.exports = {
-  assistantFace, assistantPageFace, faceName, nextFace,
+  assistantFace, assistantPageFace, questionFace, faceName, nextFace,
   pictureFace, behindFace, shrinkPicture, stripWidget,
   markTarget, slotFace, commandFace, askFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
   toRgba, toPng, toJpeg, encodeJpeg, toDataUrl,
   setKeySize, keySize, icon, frame,
-  EFFORTS, effortColor, MODELS, COLORS, ICONS, KEY_BORDERS, HOLD_GREY, HOLD_REST, holdMark, modelFamily, modelLabel,
+  EFFORTS, effortColor, MODELS, COLORS, ICONS, KEY_BORDERS, SKIP_GREY, QUESTION_PURPLE, HOLD_GREY, HOLD_REST, holdMark, modelFamily, modelLabel,
 };

@@ -26,7 +26,7 @@ function log(text, old) {
   if (text !== undefined) fs.writeFileSync(file, text);
   if (old !== undefined) fs.writeFileSync(path.join(dir, 'main1.log'), old);
   const chat = createOpenChat([dir]);
-  return { dir, file, read: chat.read, add: t => fs.appendFileSync(file, t) };
+  return { dir, file, read: chat.read, sure: chat.sure, certain: chat.certain, add: t => fs.appendFileSync(file, t) };
 }
 
 test('the open chat is the last one the app logged', () => {
@@ -42,6 +42,132 @@ test('nothing to go by: unknown, not "no chat"', () => {
   assert.equal(log().read(), undefined);
   assert.equal(log(`${T}something else\n`).read(), undefined);
   assert.equal(createOpenChat([path.join(home, 'nowhere')]).read(), undefined);
+});
+
+test('a log that is gone or cannot be read: the last answer stands, but it is not sure', () => {
+  const l = log(FOCUS('local_a'));
+  assert.equal(l.read(), 'local_a');
+  assert.equal(l.sure(), true);
+  fs.renameSync(l.file, `${l.file}.away`);
+  assert.equal(l.read(), 'local_a');
+  assert.equal(l.sure(), false);
+  fs.mkdirSync(l.file); // there, but not to be read
+  l.read();
+  assert.equal(l.sure(), false);
+  fs.rmdirSync(l.file);
+  fs.renameSync(`${l.file}.away`, l.file);
+  l.add(FOCUS('local_b'));
+  assert.equal(l.read(), 'local_b');
+  assert.equal(l.sure(), true);
+  assert.equal(log().sure(), false, 'never read');
+});
+
+test('a log that can no longer be opened is not sure either, though it looks the same', () => {
+  const l = log(FOCUS('local_a'));
+  l.read();
+  const { openSync } = fs;
+  fs.openSync = () => { throw new Error('EACCES'); };
+  try { l.read(); assert.equal(l.sure(), false); } finally { fs.openSync = openSync; }
+  assert.equal(l.read(), 'local_a');
+  assert.equal(l.sure(), true);
+});
+
+test('a log with a gap is not sure until it names a chat again', () => {
+  const OTHER = `${T}something else\n`;
+  const swap = (l, text) => { fs.writeFileSync(`${l.file}.new`, text); fs.renameSync(`${l.file}.new`, l.file); };
+  const gaps = {
+    'replaced, the old one gone': l => swap(l, OTHER),
+    'cut short in place': l => fs.writeFileSync(l.file, 'x\n'),
+    'rewritten in place, to the same size': l => fs.writeFileSync(l.file, `${'x'.repeat(fs.statSync(l.file).size - 1)}\n`),
+    'rewritten in place, longer': l => fs.writeFileSync(l.file, OTHER.repeat(40)),
+    'full, and the old one not to be read': l => {
+      fs.renameSync(l.file, path.join(l.dir, 'main1.log'));
+      fs.writeFileSync(l.file, OTHER);
+      const { openSync } = fs;
+      fs.openSync = (f, ...a) => { if (String(f).endsWith('main1.log')) throw new Error('EACCES'); return openSync(f, ...a); };
+      try { l.read(); } finally { fs.openSync = openSync; }
+    },
+  };
+  for (const [name, gap] of Object.entries(gaps)) {
+    const l = log(FOCUS('local_a'));
+    l.read();
+    gap(l);
+    l.read(); l.read();
+    assert.equal(l.sure(), false, name);
+    l.add(OTHER);
+    l.read();
+    assert.equal(l.sure(), false, name);
+    l.add(FOCUS('local_b'));
+    assert.equal(l.read(), 'local_b', name);
+    assert.equal(l.sure(), true, name);
+  }
+  // Full, and read to its end: nothing is missing.
+  const l = log(FOCUS('local_a'));
+  l.read();
+  fs.renameSync(l.file, path.join(l.dir, 'main1.log'));
+  fs.writeFileSync(l.file, OTHER);
+  assert.equal(l.read(), 'local_a');
+  assert.equal(l.sure(), true);
+});
+
+test('a log rewritten in place, and longer than before by the next look, is read from its start', () => {
+  const OTHER = '2026-12-31 20:00:00 [info] Something else\n';
+  const l = log(FOCUS('local_a') + OTHER);
+  assert.equal(l.read(), 'local_a');
+  fs.writeFileSync(l.file, FOCUS('local_b') + OTHER.repeat(40));
+  assert.equal(l.read(), 'local_b');
+  assert.equal(l.sure(), true);
+});
+
+test('certain() reads the log anew, so it also sees a chat named between two places that did not change', () => {
+  const END = `2026-12-31 20:00:00 [info] ${'the same '.repeat(40)}\n`;
+  const B = FOCUS('local_b');
+  for (const more of ['', END]) {
+    const l = log(FOCUS('local_a') + `${'x'.repeat(B.length - 1)}\n` + END);
+    assert.equal(l.read(), 'local_a');
+    assert.equal(l.certain(), true);
+    fs.writeFileSync(l.file, FOCUS('local_a') + B + END + more);
+    l.read();
+    assert.equal(l.certain(), false);
+    assert.equal(l.read(), 'local_b', 'and from then on it is right');
+    assert.equal(l.certain(), true);
+  }
+});
+
+test('certain() sees a chat opened while it reads, and is not put off by another line', () => {
+  for (const [line, yes] of [[FOCUS('local_b'), false], [`${T}something else\n`, true]]) {
+    const l = log(FOCUS('local_a'));
+    l.read();
+    const { fstatSync } = fs;
+    fs.fstatSync = fd => { const st = fstatSync(fd); fs.fstatSync = fstatSync; l.add(line); return st; };
+    try { assert.equal(l.certain(), yes, line); } finally { fs.fstatSync = fstatSync; }
+  }
+});
+
+test('certain() goes on until nothing was added, also while it read again, and gives up on a log that does not rest', () => {
+  const B = FOCUS('local_b');
+  const other = `${T}something else\n`;
+  for (const [added, yes] of [[[other, B], false], [[other, other, B], false], [[other, other], true], [[B.trimEnd()], false], [Array(50).fill(other), false]]) {
+    const l = log(FOCUS('local_a'));
+    l.read();
+    const { fstatSync } = fs;
+    const rest = [...added];
+    fs.fstatSync = fd => { const st = fstatSync(fd); if (rest.length) l.add(rest.shift()); return st; };
+    try { assert.equal(l.certain(), yes, added.slice(0, 3).join('')); } finally { fs.fstatSync = fstatSync; }
+  }
+});
+
+test('a log rewritten in place with the same end is told by the line that named the chat', () => {
+  const END = `2026-12-31 20:00:00 [info] ${'the same '.repeat(40)}\n`;
+  for (const more of ['', END]) {
+    const l = log(FOCUS('local_a') + END);
+    l.read();
+    l.add(END);
+    assert.equal(l.read(), 'local_a');
+    fs.writeFileSync(l.file, FOCUS('local_b') + END + END + more);
+    assert.equal(l.read(), 'local_b');
+    assert.equal(l.sure(), true);
+  }
 });
 
 test('a line written in two parts counts once it is whole', () => {

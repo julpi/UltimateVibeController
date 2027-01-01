@@ -272,6 +272,8 @@ module.exports = {
   snapshot,
   openChat: () => openChat.read(),
   openChatsPassed: () => openChat.passed(),
+  openChatSure: () => openChat.sure(),
+  openChatCertain: () => openChat.certain(),
   diagnose,
   // An rc session is on claude.ai, where the app can show it. This link is the one the app's own Dock
   // menu uses; it is not documented, and the app ignores one it does not know.

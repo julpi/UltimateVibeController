@@ -34,7 +34,7 @@ const C = require('./controls');
 const A = require('./actions');
 const Layout = require('./layout');
 const { Deck, isPresent } = require('./device');
-const { Store, loadConfig, configError, configStamp, DECK_DIR, STATE_DIR, CONFIG_FILE, readJson } = require('./store');
+const { Store, snapshot: takeSnapshot, loadConfig, configError, configStamp, DECK_DIR, STATE_DIR, CONFIG_FILE, readJson } = require('./store');
 const { createLayoutWatch } = require('./layout-watch');
 const { saveSettings } = require('./config-edit');
 const Profiles = require('./profiles');
@@ -42,9 +42,11 @@ const { createPictures } = require('./pictures');
 const { writeEditorFiles } = require('./editor-files');
 const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
-const { createLink } = require('./link');
+const { createLink, SETTLE_MS } = require('./link');
 const { readyHelper } = require('./menubar-build');
 const { createAim } = require('./aim');
+const { createQuestionPage } = require('./question-page');
+const { createAskText, createReturn } = require('./ask-text');
 const { targetOf, requestOn, placeOf } = require('./target');
 const { createArrival } = require('./open-chat');
 const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
@@ -225,7 +227,7 @@ function getStore(pid, host) {
   let st = stores.get(key);
   if (st) return st;
   if (host === 'local') {
-    st = new Store(log, 'local', null, pid);
+    st = new Store(log, 'local', pid === 'claude' ? () => link.withWaiting(takeSnapshot(loadConfig(), pid)) : null, pid);
   } else {
     const urlPath = pid === 'claude' ? '/snapshot' : `/snapshot?provider=${encodeURIComponent(pid)}`;
     st = new Store(log, host, () => {
@@ -313,7 +315,9 @@ const targetKey = () => { const s = aimed(); return appKey() + (s ? `#${s.key}` 
 // ---------- `claude rc` sessions ----------
 // They run with no window here, so nothing can be typed into them: the keys reach the one they
 // are aimed at (aim.js) over the link (link.js).
-const link = createLink({ dir: DECK_DIR, log, onChange: () => { checkActiveTarget(); refreshAndDraw(); } });
+// config.json can keep the questions of the Claude app's own chats off the pad.
+const chatQuestions = () => loadConfig().desktopQuestions !== false;
+const link = createLink({ dir: DECK_DIR, log, chats: chatQuestions, onChange: () => { checkActiveTarget(); refreshAndDraw(); } });
 const aim = createAim({
   ids: () => link.ids(),
   visible: key => getStore('claude', 'local').all.has(key),
@@ -328,6 +332,26 @@ function aimed() {
   return s ? link.current(s) : null;
 }
 const aimedAsk = () => { const s = aimed(); return (s && link.asksOf(s.cliSessionId)[0]) || null; };
+const chatQuestion = chat => (chatQuestions() ? link.questionIn(chat) : null);
+// The question the keys can answer: of that session, or of the chat on screen in the Claude app.
+function questionHere() {
+  const s = aimed();
+  if (s) return { ask: aimedAsk(), title: s.title };
+  if (activeProviderId() !== 'claude' || activeHost() !== 'local') return {};
+  const { focused, all } = active();
+  const chat = focused && all.get(focused.id);
+  // Only if the app says that chat is open, now, and the pad is not on its way to another.
+  if (!chat || chat.onScreen !== true || D.arriving() || !activeProvider().openChatSure()) return {};
+  return { ask: chatQuestion(focused), title: chat.title };
+}
+// The answer to that question: null once sent, or why it was not.
+function answerQuestion(ask, behavior, answers) {
+  const why = link.asksOf(ask.session)[0] !== ask ? 'the question is gone'
+    : ask.chat !== null && !getProvider('claude').openChatCertain() ? 'the app\'s log does not say for sure which chat is open'
+    : link.answer(ask.session, behavior, Math.max(aim.since(), questionSince), answers);
+  log(`link: question ${behavior === 'allow' ? 'answered' : 'skipped'} on ${ask.chat || `rc_${ask.session}`}${why ? `: not sent, ${why}` : ''}`);
+  return why;
+}
 function answerAsk(s, behavior, i) {
   const why = link.answer(s.cliSessionId, behavior, aim.since());
   log(`link: ${behavior} on ${s.key}${why ? `: not sent, ${why}` : ''}`);
@@ -529,7 +553,32 @@ const assistantPage = createAssistantPage({ changed: () => dropTaps(id => !assis
 // A Claude project's sessions lie over them while you are inside it (project-page.js). Never both.
 const projectPage = createProjectPage({ changed: () => dropTaps(id => !projectPage.changes(id, controls()[id] || {})) });
 const updateProject = () => projectPage.update(active(), Layout.controlsOn(layout(), 0, !!assistantHere()));
-const bind = id => assistantPage.bind(id, projectPage.bind(id, controls()[id] || {}));
+// A question with choices lies over both: Answer and Skip, then the page of choices (question-page.js).
+const questionPage = createQuestionPage({
+  base: id => assistantPage.bind(id, projectPage.bind(id, controls()[id] || {})),
+  controls: () => controls(),
+  canType: () => process.platform === 'darwin',
+  changed: same => dropTaps(same),
+});
+const bind = id => questionPage.bind(id);
+let questionShown = null;
+let questionSince = 0; // when the keys turned to it
+function updateQuestion() {
+  link.check();
+  const { ask = null, title } = questionHere();
+  if (ask !== questionShown) { questionShown = ask; questionSince = Date.now(); }
+  questionPage.update(ask, { title });
+}
+// The window for "Other". It comes to the front, and closing it brings the app from before back: that
+// is not you going to that app (see watchFrontmost).
+const askText = createAskText({ spawn: (...a) => spawn(...a), log });
+const appReturn = createReturn({ isApp: info => matchProvider(info) === 'claude' });
+function typeAnswer(opts, done) {
+  const over = () => appReturn.closed();
+  const shut = askText(opts, text => { over(); done(text); });
+  appReturn.opened(shut.pid);
+  return () => { over(); shut(); };
+}
 function updateAssistant() {
   // The assistant's key is its own to the page whatever page of sessions is on screen, so Back is there.
   const assistant = assistantHere();
@@ -565,7 +614,9 @@ function faceFor(b) {
       title: aimed().title, tool: ask.tool, text: ask.summary, more: link.asksOf(ask.session).length - 1,
     });
   }
-  const over = b.face === 'focus.next' ? R.commandFace('page', t('page.of', { page: projectPage.page() + 1, pages: projectPage.pages() })) : R.assistantPageFace(b, assistantPage, tick);
+  if (b.face === 'question.page') return R.pageFace(questionPage.page(), questionPage.pages(), 0, sourceInfo(), questionPage.perPage());
+  const over = R.questionFace(b, questionPage.show(b))
+    || (b.face === 'focus.next' ? R.commandFace('page', t('page.of', { page: projectPage.page() + 1, pages: projectPage.pages() })) : R.assistantPageFace(b, assistantPage, tick));
   if (over) return over;
   const image = pictures.get('image', b.image);
   if (Layout.LIVE_FACES.includes(b.face)) {
@@ -590,8 +641,8 @@ function liveFace(b) {
       if (!st.online) return R.offlineFace(host);
       const s = slotFor(b);
       const on = aimed();
-      if (!s || !s.linked) return R.slotFace(s, tick);
-      return R.slotFace({ ...s, aimed: !!on && s.key === on.key, connected: link.connected(s.cliSessionId) }, tick);
+      if (!s || !s.linked) return R.slotFace(s && { ...s, questions: ((chatQuestion({ id: s.hostId, cliSessionId: s.cliSessionId }) || {}).questions || []).length }, tick);
+      return R.slotFace({ ...s, aimed: !!on && s.key === on.key, connected: link.connected(s.cliSessionId), questions: ((link.asksOf(s.cliSessionId)[0] || {}).questions || []).length }, tick);
     }
     case 'model': return R.modelFace(shownModel(), picksHeld(prov) ? heldLabel(prov) : !!modelPick, prov);
     case 'effort': { const e = effortView(prov); return R.effortFace(e.level, e.pending, tick, e.efforts, layout().effortColors); }
@@ -663,6 +714,7 @@ function stripData() {
   const over = [assistantPage, projectPage].find(p => p.isOpen());
   return {
     tick,
+    question: questionPage.strip(),
     providerAccent: prov.accent,
     providerLabel: prov.label,
     level: effort.level,
@@ -1218,6 +1270,8 @@ const D = {
   leaveChat: () => { if (activeHost() === 'local') arrival.go(null); },
   answer: (s, behavior, i) => answerAsk(s, behavior, i),
   tell: (s, cmd, i) => tellSession(s, cmd, i),
+  answerQuestion: (ask, behavior, answers) => answerQuestion(ask, behavior, answers),
+  typeAnswer: (opts, done) => typeAnswer(opts, done),
   log: m => log(m),
   send: (cmds, pid, host) => runAction(cmds, pid, host),
   ok: i => showOk(i),
@@ -1275,6 +1329,10 @@ function carryOut(name, k) {
   const was = targetKey();
   followChat();
   if (targetKey() !== was) { log(`${name}: not sent, the keys just moved to another chat`); return showAlert(k.index); }
+  // The same for a request that was answered elsewhere a moment ago: Answer and Skip have just turned
+  // back into Approve and Reject, which would answer whatever card the app has open.
+  if (['approve', 'reject'].includes(name) && Date.now() - questionSince < SETTLE_MS) { log(`${name}: not sent, the key only just turned to it`); return showAlert(k.index); }
+  if (questionPage.perform(D, name, k)) return;
   if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
   if (projectPage.perform(D, name, k) || A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
 }
@@ -1332,7 +1390,11 @@ function followChat() {
   if (id === was) {
     // The other one never came, so this is where you are.
     const how = undecided ? arrival.lands(id) : 'between';
-    if (how !== 'between') { undecided = false; if (!(how === 'late' && aimed())) aimAtScreen(id); checkActiveTarget(); refreshAndDraw(); }
+    if (how !== 'between') { undecided = false; if (!(how === 'late' && aimed())) aimAtScreen(id); checkActiveTarget(); refreshAndDraw(); return; }
+    // The same chat, but its question goes once the app's log cannot be read any more.
+    const shown = questionShown;
+    updateQuestion();
+    if (questionShown !== shown) refreshAndDraw();
     return;
   }
   lastOpenChat = id;
@@ -1354,6 +1416,7 @@ setInterval(followChat, 300);
 let lastTarget = targetKey();
 let lastApp = appKey();
 function checkActiveTarget() {
+  updateQuestion();
   const matched = matchProvider(fgInfo);
   if (matched) lastProvider = matched;
   const now = targetKey();
@@ -1453,7 +1516,7 @@ const { hasHold, holdCancelMs } = inputs.pad.G;
 // `stride`: the page offset of the layout the press began under.
 function pressed(c, b = bind(c.id), stride = slotsPerPage()) {
   const index = c.kind === 'round' ? -1 - c.index : c.kind === 'knob' ? 'knob' : c.index;
-  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride, thread: b.thread };
+  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride, thread: b.thread, option: b.option, on: b.on, q: b.q };
 }
 
 // What a press is for, beside its binding: the chat on screen or the request it answers, and the session
@@ -1604,8 +1667,8 @@ function watchFrontmost() {
       try { fgInfo = JSON.parse(line.slice(3)); } catch { continue; }
       log(`front app: ${fgInfo.proc}`);
       // Going to the Claude app hands the keys to the session open there, unless the pad is just
-      // taking it to the rc session you tapped.
-      if (matchProvider(fgInfo) === 'claude') {
+      // taking it to the rc session you tapped, or its own window for an answer was in front.
+      if (appReturn.front(fgInfo)) {
         const id = openChat();
         const s = aimed();
         if (s && arrival.asked(s.remoteId)) { /* they stay on it, also when the app does not say what it shows */ }
