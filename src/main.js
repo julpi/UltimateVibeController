@@ -48,6 +48,7 @@ const { createAim } = require('./aim');
 const { targetOf } = require('./target');
 const { createArrival } = require('./open-chat');
 const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assistant-page');
+const { createProjectPage, canGroup } = require('./project-page');
 const { createPushToTalk } = require('./push-to-talk');
 const { createVirtualPad, page: virtualPadPage } = require('./virtual-pad');
 const { createEditor } = require('./virtual-pad/editor');
@@ -190,6 +191,7 @@ function getStore(pid, host) {
     }, pid);
   }
   st.reach = () => Layout.reachWith(Layout.forApp(layoutWatch.current(), pid), !!assistantOf(pid, host));
+  st.canGroup = () => canGroup(Layout.forApp(layoutWatch.current(), pid).controls);
   stores.set(key, st);
   return st;
 }
@@ -439,6 +441,7 @@ const layoutWatch = createLayoutWatch({
     if (page >= layout().pages) page = 0;
     usePictures();
     updateAssistant();
+    updateProject();
     repaintAll();
   },
   onConfig: cfg => {
@@ -469,7 +472,10 @@ function usedPictures() {
 }
 // The page of the assistant's subthreads lies over the session keys while it is open (assistant-page.js).
 const assistantPage = createAssistantPage({ changed: () => dropTaps(id => !assistantPage.changes(id, controls()[id] || {})) });
-const bind = id => assistantPage.bind(id, controls()[id] || {});
+// A Claude project's sessions lie over them while you are inside it (project-page.js). Never both.
+const projectPage = createProjectPage({ changed: () => dropTaps(id => !projectPage.changes(id, controls()[id] || {})) });
+const updateProject = () => projectPage.update(active(), Layout.controlsOn(layout(), 0, !!assistantHere()));
+const bind = id => assistantPage.bind(id, projectPage.bind(id, controls()[id] || {}));
 function updateAssistant() {
   // The assistant's key is its own to the page whatever page of sessions is on screen, so Back is there.
   const assistant = assistantHere();
@@ -484,7 +490,8 @@ function pagesInUse() {
 }
 const pageCount = () => Math.min(layout().pages, Math.max(2, pagesInUse()));
 // The session a slot face shows, on the page shown.
-const slotFor = b => (b.face === 'slot' ? active().slot(b.slot - 1 + page * slotsPerPage()) : null);
+// Inside a project the key names its session instead of a position.
+const slotFor = b => (b.face !== 'slot' ? null : 'thread' in b ? projectPage.session(b.thread) : active().slot(b.slot - 1 + page * slotsPerPage()));
 
 // The session the keys act on, whose key gets the white border. Worked out once per redraw.
 let target = null;
@@ -504,7 +511,7 @@ function faceFor(b) {
       title: aimed().title, tool: ask.tool, text: ask.summary, more: link.asksOf(ask.session).length - 1,
     });
   }
-  const over = R.assistantPageFace(b, assistantPage, tick);
+  const over = b.face === 'focus.next' ? R.commandFace('page', t('page.of', { page: projectPage.page() + 1, pages: projectPage.pages() })) : R.assistantPageFace(b, assistantPage, tick);
   if (over) return over;
   const image = pictures.get('image', b.image);
   if (Layout.LIVE_FACES.includes(b.face)) {
@@ -541,7 +548,9 @@ function liveFace(b) {
     case 'assistant': return R.assistantFace(assistantPage.summary());
     case 'page': return assistantPage.isOpen()
       ? R.pageFace(assistantPage.page(), assistantPage.pages(), 0, sourceInfo(), assistantPage.perPage())
-      : R.pageFace(page, pagesShown(), st.overflow, sourceInfo(), slotsPerPage());
+      : projectPage.isOpen()
+        ? R.pageFace(projectPage.page(), projectPage.pages(), 0, sourceInfo(), projectPage.perPage())
+        : R.pageFace(page, pagesShown(), st.overflow, sourceInfo(), slotsPerPage());
     case 'project': {
       const name = st.projectName();
       const i = name ? st.projects.findIndex(p => p.name.toLowerCase() === name.toLowerCase()) : -1;
@@ -550,6 +559,10 @@ function liveFace(b) {
       if (assistantPage.isPlace()) {
         const s = assistantPage.summary();
         return R.projectFace(s.name, 0, 0, s.waiting + s.failed, here + elsewhere, t('project.assistant'));
+      }
+      if (projectPage.isPlace()) {
+        const inside = projectPage.needs().length;
+        return R.projectFace(projectPage.name(), 0, 0, inside, here + elsewhere - inside, t('project.inside'));
       }
       const threads = assistantPage.needs().length;
       return R.projectFace(name, Math.max(0, i), st.projects.length, here + (name ? 0 : threads), elsewhere + (name ? threads : 0));
@@ -592,6 +605,8 @@ function stripData() {
   const effort = effortView(prov);
   const waiting = assistantPage.isPlace() ? assistantPage.waiting() : A.needsYou(D);
   const model = shownModel();
+  // The page lying over the session keys, if any.
+  const over = [assistantPage, projectPage].find(p => p.isOpen());
   return {
     tick,
     providerAccent: prov.accent,
@@ -608,13 +623,13 @@ function stripData() {
     waiting: waiting.length,
     waitingError: waiting.some(s => s.state === 'error'),
     waitingTitle: waiting.length ? waiting[0].title : '',
-    project: assistantPage.isPlace() ? assistantPage.summary().name : st.projectName(),
-    page: assistantPage.isOpen() ? assistantPage.page() : page,
-    pages: assistantPage.isOpen() ? assistantPage.pages() : pagesShown(),
-    overflow: st.overflow,
-    pageOverflow: assistantPage.isOpen() ? 0 : st.overflow,
+    project: assistantPage.isPlace() ? assistantPage.summary().name : projectPage.isPlace() ? projectPage.name() : st.projectName(),
+    page: over ? over.page() : page,
+    pages: over ? over.pages() : pagesShown(),
+    overflow: projectPage.isOpen() ? 0 : st.overflow,
+    pageOverflow: over ? 0 : st.overflow,
     // The sessions on the keys, in key order over all pages, up to the last one.
-    sessions: st.slots.slice(0, Math.max(slotsPerPage(), pagesInUse() * slotsPerPage())).map((_, i) => (st.slot(i) || {}).state || null),
+    sessions: projectPage.isOpen() ? projectPage.states() : st.slots.slice(0, Math.max(slotsPerPage(), pagesInUse() * slotsPerPage())).map((_, i) => (st.slot(i) || {}).state || null),
   };
 }
 
@@ -624,7 +639,8 @@ function stripData() {
 const holdLit = new Set();        // control ids whose press is currently a hold
 const holdTimers = new Map();     // control id -> [lightTimer, cancelTimer]
 function holdColor(face, slot) {
-  if (face === 'slot') return slot ? R.COLORS[slot.state] || R.HOLD_GREY : null;
+  // A project's key has no hold.
+  if (face === 'slot') return slot && !slot.group ? R.COLORS[slot.state] || R.HOLD_GREY : null;
   return R.KEY_BORDERS[face] || R.HOLD_GREY;
 }
 // `mark`: false on all but the last screen of a wide strip widget, which goes amber as a whole.
@@ -744,6 +760,7 @@ async function refreshAndDraw() {
     updateAssistant();
     pictures.poke();
     await active().refresh();
+    updateProject();
     rememberLastUsed();
   } catch (e) { log(`refresh: ${e.stack || e}`); }
   refreshing = false;
@@ -1128,6 +1145,8 @@ const D = {
   ask: () => aimedAsk(),
   // Read again at the press: you may have left the chat a moment ago.
   arriving: () => active() === getStore('claude', 'local') && (arrival.pending(active().openChat) || openChat() !== active().openChat),
+  // On the way to a page that is no session's chat: the app then says none is open.
+  leaveChat: () => { if (activeHost() === 'local') arrival.go(null); },
   answer: (s, behavior, i) => answerAsk(s, behavior, i),
   tell: (s, cmd, i) => tellSession(s, cmd, i),
   log: m => log(m),
@@ -1171,6 +1190,7 @@ const D = {
   assistantNeeds: () => assistantPage.needs(),
   assistantReady: () => assistantPage.summary().ready,
   assistantOpen: k => assistantPage.perform(D, OPEN_ASSISTANT, k),
+  projectPage,
   openUrl: url => openUrl(url),
 };
 
@@ -1183,7 +1203,7 @@ function perform(name, k) {
   followChat();
   if (targetKey() !== was) { log(`${name}: not sent, the keys just moved to another chat`); return showAlert(k.index); }
   if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
-  if (A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
+  if (projectPage.perform(D, name, k) || A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
 }
 
 // One knob detent: the effort pick moves one level, and applies itself once the knob rests.
@@ -1250,6 +1270,7 @@ function checkActiveTarget() {
     if (appKey() !== lastApp) { // another app or PC; turning to an rc session keeps the page
       page = 0;
       assistantPage.close();
+      projectPage.close();
     }
     lastApp = appKey();
     updateAssistant();

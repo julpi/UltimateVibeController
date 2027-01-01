@@ -13,6 +13,7 @@
   "projectDays": 7,
   "projectCount": 5,
   "environmentPeek": true,
+  "groupProjects": true,
   "blockedState": "input",
   "workingFallbackSec": 20,
 

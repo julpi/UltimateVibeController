@@ -46,3 +46,16 @@ test('it follows the layout, for every action there is, and the language', () =>
   L.apply({ language: 'en' });
   assert.equal(row(rows, 'key14').does[1].how, 'Tieni premuto');
 });
+
+test('inside a project or the assistant it says what the keys do there', () => {
+  const src = ['project-page', 'assistant-page'].map(f => require('node:fs').readFileSync(require.resolve(`../src/${f}`), 'utf8')).join('');
+  const own = new Set([...src.matchAll(/case '((?:focus|assistant)\.\w+)'/g)].map(m => m[1]));
+  assert.ok(own.size > 8);
+  for (const name of own) {
+    const { rows } = helpOf(id => (id === 'key1' ? { face: name, single: name } : {}));
+    const [{ about }] = row(rows, 'key1').does;
+    assert.ok(about && !/^(about|inside)/.test(about), name);
+  }
+  const { rows } = helpOf(id => (id === 'key1' ? { face: 'assistant.back', single: 'focus.back' } : { face: 'assistant.empty' }));
+  assert.deepEqual(rows.slice(0, 2).map(r => r.name), ['Back', 'Empty']);
+});
