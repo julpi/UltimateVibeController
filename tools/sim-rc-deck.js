@@ -288,6 +288,18 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await sleep(1800);
   await key(8);
   out.ignored.yours = typed.length > 0;
+  // c was asked for just before a and comes late: that is the pad's doing, not you choosing c.
+  await opened('local_d');
+  asks();
+  await sleep(1800);
+  await key(slotKey('c'));
+  await key(slotKey('a'));
+  await opened('local_c');
+  await sleep(3600);
+  typed.length = 0;
+  await key(8);
+  await key(10);
+  out.ignored.late = typed.map(c => c.url || c.op);
   showsInApp(false, 'a');
   await sleep(1800);
   // With the app closed the key only turns the keys to b: it must not start the app.

@@ -248,6 +248,47 @@ test('a chat that must be seen to be there: the wait ends with it, or with a cha
   assert.equal(a.unsure('local_b'), false);
 });
 
+test('a chat asked for before the one that must be seen is no choice of yours, however late it comes', () => {
+  let t = 0;
+  const a = createArrival({ now: () => t });
+  a.go('local_c');
+  a.go('session_1', { sure: true });
+  t = 2000;
+  assert.equal(a.lands('local_c'), 'between');
+  t = 3300; // looked at again, still the same chat
+  assert.equal(a.lands('local_c'), 'between');
+  assert.equal(a.unsure('local_c'), true);
+  t = 20e3;
+  assert.equal(a.lands('local_c'), 'between');
+  assert.equal(a.pending('local_c'), true);
+  assert.equal(a.lands('local_d'), 'yours');
+  assert.equal(a.unsure('local_d'), false);
+});
+
+test('such a chat is your choice again when you come back to it, press its key, or it was asked for long ago', () => {
+  let t = 0;
+  const a = createArrival({ now: () => t });
+  const both = () => { a.go('local_b'); a.go('local_c'); a.go('session_1', { sure: true }); };
+  both();
+  assert.equal(a.lands('local_c'), 'between');
+  assert.equal(a.lands('local_b'), 'between', 'asked for too');
+  t += 4000;
+  assert.equal(a.lands('local_c'), 'yours', 'it was there before');
+  both();
+  a.go('local_c');
+  assert.equal(a.lands('local_c'), 'asked');
+  a.go('local_b');
+  a.go('local_c');
+  assert.equal(a.lands('local_b'), 'between');
+  assert.equal(a.lands('local_c'), 'asked');
+  a.go('session_1', { sure: true });
+  t += 4000;
+  assert.equal(a.lands('local_b'), 'yours', 'it has been there already');
+  both();
+  t += 11e3;
+  assert.equal(a.lands('local_c'), 'yours');
+});
+
 test('the app coming to the front is the pad\'s doing just after it asked for that chat, known to be there or not', () => {
   let t = 0;
   const a = createArrival({ now: () => t });

@@ -75,11 +75,19 @@ const ARRIVE_MS = 3000;
 const MINE_MS = 10e3;
 function createArrival({ now = Date.now } = {}) {
   let to = null; // { id, at, there, sure }
+  // Asked for before `to`, and not seen yet: their links can still land. id -> when it was asked for, or
+  // LANDED while it is the chat on screen.
+  const before = new Map();
+  const LANDED = Infinity;
   const unsure = openChat => !!to && to.sure && openChat !== to.id;
   return {
     // `sure`: for a chat the keys can only reach on screen. However long it takes, they wait until the
     // app says it is there, or you choose another.
-    go: (id, { sure = false } = {}) => { to = { id, at: now(), there: false, sure }; },
+    go(id, { sure = false } = {}) {
+      if (to) before.set(to.id, to.at);
+      before.delete(id);
+      to = { id, at: now(), there: false, sure };
+    },
     unsure,
     chosen() { if (to) to.sure = false; },
     pending(openChat) {
@@ -98,8 +106,12 @@ function createArrival({ now = Date.now } = {}) {
     // 'between': another one is still to come, so this may be one the pad asked for just before.
     // 'yours': you opened it in the app.
     lands(id) {
+      for (const [other, at] of before) if (at === LANDED && other !== id) before.delete(other);
+      if (before.has(id)) { if (now() - before.get(id) < MINE_MS) before.set(id, LANDED); else before.delete(id); }
       if (!to) return 'yours';
       if (to.id === id) { const { dropped, at } = to; to = null; return now() - at >= MINE_MS ? 'yours' : dropped ? 'late' : 'asked'; }
+      // One asked for just before is no choice of yours, so the wait for a chat that must be seen goes on.
+      if (before.get(id) === LANDED && to.sure) return 'between';
       if (!to.dropped && !to.there && now() - to.at <= ARRIVE_MS) return 'between';
       to.sure = false;
       return 'yours';
