@@ -459,8 +459,17 @@ const pageCount = () => Math.min(layout().pages, Math.max(2, pagesInUse()));
 // Inside a project the key names its session instead of a position.
 const slotFor = b => (b.face !== 'slot' ? null : 'thread' in b ? projectPage.session(b.thread) : active().slot(b.slot - 1 + page * slotsPerPage()));
 
-// What a press on a key with this binding is for: the binding, and the session it lists.
-const purpose = b => JSON.stringify([b, (slotFor(b) || {}).key]);
+// The request of an rc session that Approve and Reject answer now, as a number; 0 for none.
+const askNumbers = new WeakMap();
+let lastAsk = 0;
+function askNumber() {
+  const a = aimedAsk();
+  if (a && !askNumbers.has(a)) askNumbers.set(a, ++lastAsk);
+  return a ? askNumbers.get(a) : 0;
+}
+const ANSWERS = ['approve', 'reject'];
+// What a press on a key with this binding is for: the binding, the session it lists and the request it answers.
+const purpose = b => JSON.stringify([b, (slotFor(b) || {}).key, C.GESTURES.some(g => ANSWERS.includes(b[g])) ? askNumber() : 0]);
 
 // The session the keys act on, whose key gets the white border. Worked out once per redraw.
 let target = null;
@@ -1162,6 +1171,8 @@ function perform(name, k) {
   const was = targetKey();
   followChat();
   if (targetKey() !== was) { log(`${name}: not sent, the keys just moved to another chat`); return showAlert(k.index); }
+  // The request you pressed for is gone, and another one is in its place.
+  if (ANSWERS.includes(name) && k.ask !== undefined && k.ask !== askNumber()) { log(`${name}: not sent, another request took the place of the one it was for`); return showAlert(k.index); }
   if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
   if (projectPage.perform(D, name, k) || A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
 }
@@ -1314,7 +1325,7 @@ const holdCancelMs = G.holdCancelMs;
 // `stride`: the page offset of the layout the press began under.
 function pressed(c, b = bind(c.id), stride = slotsPerPage()) {
   const index = c.kind === 'round' ? -1 - c.index : c.kind === 'knob' ? 'knob' : c.index;
-  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride, thread: b.thread };
+  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride, thread: b.thread, ask: askNumber() };
 }
 
 const freeze = createFreeze();

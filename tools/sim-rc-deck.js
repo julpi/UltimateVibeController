@@ -106,6 +106,41 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await key(8);
   out.answers = { ...answers };
   out.states = [state('a'), state('b')];
+  // Two requests of b. The first is withdrawn: Approve must not answer the second while the key still
+  // shows the first, nor with a press that began on the first.
+  write('b', 'input', 'PermissionRequest');
+  const said = [];
+  const ask = name => connect({ type: 'permission', session: 'b', tool: 'Bash', summary: `do ${name}` }, m => said.push(`${name} ${m.behavior}`));
+  const shows = name => faces[7].includes(`do ${name}`);
+  const one = ask('one');
+  await sleep(100);
+  ask('two');
+  await sleep(1000);
+  const put = Deck.prototype.setKeyImage;
+  out.request = { first: shows('one') };
+  Deck.prototype.setKeyImage = async () => false; // the pad does not get the new face
+  one.destroy();
+  await sleep(700);
+  await key(8);
+  out.request.unseen = [...said];
+  Deck.prototype.setKeyImage = put;
+  await sleep(1800);
+  out.request.next = shows('two');
+  const three = ask('three');
+  await sleep(700);
+  await key(8);
+  out.request.seen = [...said];
+  await sleep(1000);
+  ask('four');
+  await sleep(1000);
+  pad.emit('down', 'key', 7); // on three, which goes before you let go
+  three.destroy();
+  await sleep(700);
+  pad.emit('up', 'key', 7);
+  await sleep(450);
+  out.request.held = [...said];
+  await key(8);
+  out.request.last = [...said];
   await key(slotKey('a'));
   await sleep(500);
   await key(9);
