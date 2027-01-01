@@ -15,7 +15,8 @@ function app({ names = EN, lead = 'always', menu = ['once', 'auto'], withNote = 
     { role: 'AXGroup', names: ['Chat'], children: [button('other', 'Allow listing'), { role: 'AXStaticText', names: ['Always allow'] }] },
     ...(a.gone ? [] : [{ role: 'AXGroup', names: [names.group], children: a.typing
       ? [{ role: 'AXTextArea', names: [names.field], key: 'field' }]
-      : [{ role: 'AXGroup', names: [], children: [...(withNote ? [button('note')] : []), button('deny'), button(lead), ...(menu.length ? [button('more')] : [])] }] }]),
+      : [{ role: 'AXGroup', names: [], children: [...(withNote ? [button('note')] : []), button('deny'), button(lead), ...(menu.length ? [{ ...button('more'), role: 'AXPopUpButton' }] : [])] }] }]),
+    ...(a.foreign ? [{ role: 'AXMenu', names: [], children: ['once', 'always', 'auto'].map(k => ({ role: 'AXMenuItem', names: [names[k]], key: `foreign ${k}` })) }] : []),
     ...(a.open ? [{ role: 'AXMenu', names: [], children: menu.map(k => ({ ...button(k), role: 'AXMenuItem' })) }] : []),
   ] });
   a.ax = {
@@ -27,6 +28,7 @@ function app({ names = EN, lead = 'always', menu = ['once', 'auto'], withNote = 
       else if (!deaf) { a.gone = true; a.open = false; }
       return true;
     },
+    expanded: e => (e.key === 'more' ? a.open : null),
     focus(e) { a.focused = e.key; },
     wait(ms) { a.waited += ms; onWait(a); },
     moved: () => !!a.moved, late: () => !!a.late,
@@ -181,9 +183,34 @@ test('a card that changes chat or request while it is read gives nothing', () =>
 });
 
 test('a menu that is already open may belong to another card: nothing is read from it or pressed in it', () => {
-  const a = app();
-  a.open = true;
-  assert.match(read(a.ax).error, /menu/);
-  assert.match(pick(a.ax, { label: LABEL, choice: 'auto', name: EN.auto }), /^err .*menu/);
-  assert.deepEqual([a.pressed, a.open], [[], true]);
+  for (const which of ['open', 'foreign']) {
+    const a = app();
+    a[which] = true;
+    assert.match(read(a.ax).error, /menu/);
+    assert.match(pick(a.ax, { label: LABEL, choice: 'auto', name: EN.auto }), /^err .*menu/);
+    assert.deepEqual(a.pressed, []);
+  }
+});
+
+test('a menu that comes up instead of the card\'s own, or beside it, gets no press', () => {
+  const refused = a => assert.match(pick(a.ax, { label: LABEL, choice: 'auto', name: EN.auto }), /^err/);
+  for (const own of ['fails', 'does nothing', 'opens too']) {
+    const a = app();
+    const press = a.ax.press;
+    a.ax.press = e => {
+      if (e.key !== 'more' || a.foreign) return press(e);
+      a.foreign = true;
+      if (own === 'opens too') return press(e);
+      a.pressed.push('more');
+      return own !== 'fails';
+    };
+    refused(a);
+    assert.ok(a.pressed.every(k => k === 'more'), `${own}: ${a.pressed}`);
+    a.foreign = false;
+    a.open = false;
+    assert.deepEqual(read(a.ax).choices.map(c => c.id), ['always'], `${own}: only what is on the card itself`);
+  }
+  const a = app(); // an app that does not tell whose menu is open
+  a.ax.expanded = () => null;
+  refused(a);
 });

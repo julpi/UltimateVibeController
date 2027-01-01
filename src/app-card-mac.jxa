@@ -65,6 +65,7 @@ function run(argv) {
       return out;
     },
     enabled: el => { const v = attr(el, 'AXEnabled'); return !v || !!ObjC.unwrap(v); },
+    expanded: el => { const v = attr(el, 'AXExpanded'); return v ? !!ObjC.unwrap(v) : null; },
     press: el => $.AXUIElementPerformAction(el, $('AXPress')) === 0,
     focus: el => $.AXUIElementSetAttributeValue(el, $('AXFocused'), $.kCFBooleanTrue),
     wait: ms => delay(ms / 1000),

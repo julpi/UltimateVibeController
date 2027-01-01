@@ -198,7 +198,7 @@ async function handle(cmd) {
     }
     case 'card': {
       // The app's permission card (app-card.js). A reading is a "card" line with the command's id.
-      // take() has brought the app forward: done here, it could catch a key meant for another app.
+      // It brings no app forward: that could catch a key meant for another one (take()).
       if (tooLate(cmd)) return LATE;
       const { do: what, choice, name, label, chat, log, request, until } = cmd;
       const arg = JSON.stringify({ do: what, choice, name, label, chat, log, request, until, lib: path.join(__dirname, 'app-card.js') });
@@ -233,13 +233,11 @@ async function handle(cmd) {
 }
 
 // Commands run one at a time, in order, like the PowerShell helper. Those about the app's card look at
-// the screen for a second or two, so they have a line of their own and no key waits behind them. Only
-// bringing the app forward goes in the line of the keys, which are typed into whatever is in front.
+// the screen for a second or two, so they have a line of their own and no key waits behind them. A note
+// is for you to type, so the app then comes forward: in the line of the keys, which are typed into
+// whatever is in front, and without the wait that a key would need after it.
 const chains = { keys: Promise.resolve(), card: Promise.resolve() };
-async function bringForward(cmd) {
-  if (tooLate(cmd)) return LATE;
-  return (await ensureRunning(cmd.target, false)) ? osascript(focusLines(cmd.target)) : `err ${cmd.target || 'claude'} is not running`;
-}
+const bringForward = cmd => osascript(focusLines(cmd.target).filter(l => !/^\s*delay /.test(l)));
 function take(line, say) {
   let cmd = null;
   let bad = null;
@@ -250,8 +248,8 @@ function take(line, say) {
     const t0 = Date.now();
     try {
       if (bad) throw bad;
-      const front = of === 'card' ? await (chains.keys = chains.keys.then(() => bringForward(cmd))) : '';
-      reply = front.startsWith('err') ? front : await handle(cmd);
+      reply = await handle(cmd);
+      if (of === 'card' && cmd.do === 'note' && !reply.startsWith('err')) await (chains.keys = chains.keys.then(() => bringForward(cmd)));
     } catch (e) { reply = `err ${e.message}`; }
     const ms = Date.now() - t0;
     say(reply);

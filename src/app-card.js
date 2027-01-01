@@ -6,7 +6,7 @@
 // you picked last. They are the app's own words, so they are here and not in src/lang/.
 //
 // This file also runs inside osascript (app-card-mac.jxa), which has no require.
-// `ax`: { root(), role(el), names(el), children(el), enabled(el), press(el), focus(el), wait(ms),
+// `ax`: { root(), role(el), names(el), children(el), enabled(el), expanded(el), press(el), focus(el), wait(ms),
 //         moved(): the chat or the request this is for may have changed, late(): it waited too long }
 const GROUP = /^Permission request: /;
 const MORE = ['More allow options', 'Altre opzioni di autorizzazione'];
@@ -38,8 +38,10 @@ function find(ax, from, test) {
   }
   return null;
 }
+// Chromium gives a button that opens a menu a role of its own.
+const BUTTONS = ['AXButton', 'AXPopUpButton', 'AXMenuButton'];
 const button = (ax, from, words) => {
-  const hit = find(ax, from, el => ax.role(el) === 'AXButton' && ax.enabled(el) && nameOf(ax, el, words));
+  const hit = find(ax, from, el => BUTTONS.includes(ax.role(el)) && ax.enabled(el) && nameOf(ax, el, words));
   return hit && hit.el;
 };
 
@@ -63,20 +65,35 @@ function cardIn(ax) {
   return null;
 }
 
-const menuItem = (ax, words) => {
-  const hit = find(ax, ax.root(), el => ax.role(el) === 'AXMenuItem' && (!words || (ax.enabled(el) && nameOf(ax, el, words))));
+// The menus open in the window: no more than two are looked for.
+function menus(ax) {
+  const out = [];
+  find(ax, ax.root(), el => ax.role(el) === 'AXMenu' && out.push(el) > 1);
+  return out;
+}
+const menuItem = (ax, menu, words) => {
+  const hit = find(ax, menu, el => ax.role(el) === 'AXMenuItem' && ax.enabled(el) && nameOf(ax, el, words));
   return hit && hit.el;
 };
-// A menu that is open already may be another card's, or one you are using.
+// The app draws a menu outside its card. It is this card's when the card's own button says that it is
+// expanded and no other menu is open.
+const expanded = (ax, label) => {
+  const card = cardIn(ax);
+  const more = card && card.label === label && button(ax, card.el, MORE);
+  return !!more && ax.expanded(more) === true;
+};
 const MENU_OPEN = 'a menu is open already';
-// Runs fn with the card's menu open, and closes it again if it is still there. Call it with none open.
+// Runs fn(menu) with the card's own menu open, and closes it again if it is still there. Call it with
+// no menu open: that could be another card's, or one you are using.
 function withMenu(ax, card, fn) {
   const more = button(ax, card.el, MORE);
-  if (!more) return null;
-  ax.press(more);
-  for (let i = 0; i < 10 && !menuItem(ax); i++) ax.wait(80);
-  const out = fn();
-  if (!out && menuItem(ax)) ax.press(more);
+  if (!more || !ax.press(more)) return null;
+  for (let i = 0; i < 10 && !expanded(ax, card.label); i++) ax.wait(80);
+  if (!expanded(ax, card.label)) return null;
+  let open = menus(ax);
+  for (let i = 0; i < 5 && !open.length; i++) { ax.wait(80); open = menus(ax); }
+  const out = open.length === 1 ? fn(open[0]) : null;
+  if (!out && expanded(ax, card.label)) ax.press(more);
   return out;
 }
 const scopeOf = (id, name) => (id === 'auto' || /session/i.test(name) ? 'session' : /all tasks|tutte le attività/i.test(name) ? 'userSettings' : 'lasting');
@@ -90,7 +107,7 @@ function read(ax) {
   const card = cardIn(ax);
   if (!card) return { error: 'no card on screen' };
   if (!card.label) return { error: 'the card has no name to know it by' };
-  if (menuItem(ax)) return { error: MENU_OPEN };
+  if (menus(ax).length) return { error: MENU_OPEN };
   const found = {};
   const look = (id, el) => {
     if (!el || found[id]) return;
@@ -99,7 +116,7 @@ function read(ax) {
   };
   for (const id of LASTING) look(id, button(ax, card.el, CHOICES[id]));
   const canNote = !!button(ax, card.el, NOTE);
-  withMenu(ax, card, () => { for (const id of LASTING) look(id, menuItem(ax, CHOICES[id])); });
+  withMenu(ax, card, menu => { for (const id of LASTING) look(id, menuItem(ax, menu, CHOICES[id])); });
   if (ax.moved()) return { error: 'the chat or the request changed' };
   return { label: card.label, summary: card.label.replace(GROUP, ''), note: canNote, choices: LASTING.filter(id => found[id]).map(id => found[id]) };
 }
@@ -121,12 +138,12 @@ function pick(ax, { label, choice, name }) {
   if (!label || (choice !== 'once' && !name)) return 'err the card was not read';
   let no = stop(ax, label);
   if (no) return no;
-  if (menuItem(ax)) return `err ${MENU_OPEN}`;
+  if (menus(ax).length) return `err ${MENU_OPEN}`;
   const card = cardIn(ax);
   const the = el => (el && (choice === 'once' || ax.names(el).includes(name)) ? el : null);
-  const press = el => { no = el && stop(ax, label); return !!el && !no && ax.press(el); };
+  const press = (el, still = () => true) => { no = el && (stop(ax, label) || (still() ? null : 'err its menu closed')); return !!el && !no && ax.press(el); };
   const direct = the(button(ax, card.el, words));
-  const pressed = direct ? press(direct) : withMenu(ax, card, () => press(the(menuItem(ax, words))));
+  const pressed = direct ? press(direct) : withMenu(ax, card, menu => press(the(menuItem(ax, menu, words)), () => expanded(ax, label)));
   if (no) return no;
   if (!pressed) return `err the card does not offer ${choice}`;
   // The app ignores some presses, such as one just after the card came up. Never pressed twice: by
