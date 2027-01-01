@@ -178,6 +178,16 @@ test('a pass against another branch does not cover what that branch adds to main
   assert.equal(r.asked.length, 2);
 });
 
+test('a local branch called origin/main is not taken for the real one', () => {
+  const r = rig();
+  const main = r.git('rev-parse', 'main');
+  r.git('branch', 'origin/main', 'change');
+  r.push('on top\n');
+  r.answers = [fine];
+  r.review();
+  assert.equal(r.asked[0].base, main);
+});
+
 test('and keeps it once that branch is in main', () => {
   const r = rig();
   r.git('push', '-q', 'origin', 'change:refs/heads/under');

@@ -55,7 +55,7 @@ function review({ repo, number, pull, status, ask, by = 'Codex', at = '', replie
   // The status is on the commit, whatever pull request it is in. So one into another branch gets its own
   // name, or it would open main to what that branch holds.
   const tell = (state, said) => status(head, state, said, p.base.ref === 'main' ? 'review' : `review into ${p.base.ref}`);
-  const base = git('rev-parse', `origin/${p.base.ref}`);
+  const base = git('rev-parse', `refs/remotes/origin/${p.base.ref}`);
   const from = git('merge-base', base, head);
   if (at) {
     const [against, read] = at.split('...');
