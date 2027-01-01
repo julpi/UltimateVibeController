@@ -44,7 +44,7 @@ test('keys drive the chosen rc session', { skip: process.platform === 'win32' },
   assert.equal(out.typedWhileAimed, 0);
   assert.deepEqual(out.desktop, { typed: true, b: 0 });
   assert.deepEqual(out.app, {
-    elsewhere: true, says: true, answer: true, lit: true, page: true, left: true, answered: [{ behavior: 'allow', answers: { 'Which?': 'That' } }], closed: true, typed: 0, off: true, hungUp: true, onAgain: true, turned: true, late: 0, later: true, leaving: true, stayed: true,
+    elsewhere: true, says: true, answer: true, lit: true, page: true, left: true, answered: [{ behavior: 'allow', answers: { 'Which?': 'That' } }], closed: true, typed: 0, off: true, hungUp: true, switched: 0, onAgain: true, noTelling: true, toldAgain: true, noLog: 0, noLogFace: true, turned: true, late: 0, later: true, leaving: true, stayed: true,
   });
   assert.deepEqual(out.follow, ['b', 'app', 'b', 'app']);
   // The white border: one key, the chat the keys act on.
