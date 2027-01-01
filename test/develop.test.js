@@ -126,6 +126,10 @@ test('a change that only the combination needs is carried over', () => {
   assert.deepEqual([without.fixes, without.waiting], [[], ['Make 1 and main fit']]);
   assert.match(r.log.join('\n'), /Make 1 and main fit/);
   r.prs = r.prs.filter(p => p.number !== 3);
+  // All of it comes with develop itself, for a computer that never had it.
+  const other = path.join(r.work, '..', 'other');
+  r.origin('clone', '-q', r.origin('rev-parse', '--absolute-git-dir'), other);
+  assert.ok(execFileSync('git', ['cat-file', '-t', JSON.parse(r.show('develop.json')).waiting[0].commit], { cwd: other, env }));
   const back = r.build();
   assert.deepEqual([back.fixes, back.waiting, r.show('b')], [['Make 1 and main fit'], [], 'fits']);
   // Part of main by now: no longer needed.

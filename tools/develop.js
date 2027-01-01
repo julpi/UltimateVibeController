@@ -22,7 +22,6 @@ const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 
 const FILE = 'develop.json';
-const KEPT = 'refs/develop-fixes'; // keeps the commits above from being cleaned up on the server
 
 // The open pull requests, as GitHub lists them, from this repository only: develop runs on your Mac
 // with the right to press keys there, and anyone can open one from a copy.
@@ -57,7 +56,7 @@ function build({ repo, prs, check, add = [], log = () => {}, push = true, stop =
   const all = ordered(prs);
 
   git(repo, 'fetch', '-q', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main', ...all.map(p => `refs/pull/${p.number}/head`));
-  const had = ok(repo, 'fetch', '-q', '--no-tags', 'origin', '+refs/heads/develop:refs/remotes/origin/develop', `+${KEPT}/*:${KEPT}/*`);
+  const had = ok(repo, 'fetch', '-q', '--no-tags', 'origin', '+refs/heads/develop:refs/remotes/origin/develop');
   const main = git(repo, 'rev-parse', 'origin/main');
   const before = had ? git(repo, 'rev-parse', 'origin/develop') : null;
   const last = had ? JSON.parse(git(repo, 'show', `${before}:${FILE}`)) : { prs: [], leftOut: [], fixes: [], waiting: [] };
@@ -81,7 +80,7 @@ function build({ repo, prs, check, add = [], log = () => {}, push = true, stop =
 
   // How the last develop settled its conflicts, for a git that has not seen them.
   function learn() {
-    for (const merge of lines(git(repo, 'rev-list', '--reverse', '--first-parent', '--merges', `${main}..${before}`))) {
+    for (const merge of lines(git(repo, 'rev-list', '--reverse', '--first-parent', '--merges', `${main}..${made}^1`))) {
       git(tree, 'checkout', '-q', '--detach', `${merge}^1`);
       if (!ok(tree, 'merge', '-q', '--no-commit', '--no-ff', `${merge}^2`) && unsettled().length) {
         git(tree, 'checkout', merge, '--', '.');
@@ -148,13 +147,11 @@ function build({ repo, prs, check, add = [], log = () => {}, push = true, stop =
     for (const f of out.waiting) log(`does not apply now, kept for later: ${f.title} (${f.commit.slice(0, 7)})`);
     fs.writeFileSync(path.join(tree, FILE), `${JSON.stringify({ main, ...out }, null, 2)}\n`);
     git(tree, 'add', FILE);
-    git(tree, 'commit', '-q', '-m', `develop: main ${main.slice(0, 7)} with ${out.prs.map(p => `#${p.number}`).join(', ') || 'nothing open'}`);
-    const head = git(tree, 'rev-parse', 'HEAD');
+    // The commits kept for later builds are parents of this one, so that they are fetched with it.
+    const message = `develop: main ${main.slice(0, 7)} with ${out.prs.map(p => `#${p.number}`).join(', ') || 'nothing open'}`;
+    const head = git(tree, 'commit-tree', git(tree, 'write-tree'), '-m', message, ...[git(tree, 'rev-parse', 'HEAD'), ...[...out.fixes, ...out.waiting].map(f => f.commit)].flatMap(c => ['-p', c]));
     // Only over the develop this was made from: a commit pushed meanwhile is not lost.
-    if (push) {
-      git(repo, 'push', '-q', `--force-with-lease=refs/heads/develop:${before || ''}`, 'origin', `${head}:refs/heads/develop`,
-        ...[...out.fixes, ...out.waiting].map(f => `+${f.commit}:${KEPT}/${f.commit}`));
-    }
+    if (push) git(repo, 'push', '-q', `--force-with-lease=refs/heads/develop:${before || ''}`, 'origin', `${head}:refs/heads/develop`);
     return { ...out, fixes: out.fixes.map(f => f.title), waiting: out.waiting.map(f => f.title), main, head };
   } finally {
     if (!keep) discard();
