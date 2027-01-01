@@ -14,7 +14,7 @@ This file exists only on this fork's `main`; it is never part of a pull request 
 
 | Branch | Role |
 |---|---|
-| `main` | The stable build. Pull requests merge here, one by one, once tried on the pad. Always checked out in `~/Sviluppo/personal/UltimateVibeController`, and the deck's login item runs from it. Own features are merged here. |
+| `main` | The stable build. Pull requests merge here, one by one, once tried on the pad. Checked out in `~/Sviluppo/personal/UltimateVibeController`. |
 | `develop` | The integration build, for testing: `main` plus every open pull request. Made by `tools/develop.js`, which replaces it each time. Never base work on it. |
 | `upstream-main` | Mirror of the original's `main`. Fast-forward only, never commit to it. Tracks `upstream/main`, pushes to `origin`. |
 | `feature/<name>` | One change each. Branch from `upstream-main` if it may be proposed upstream, from `main` if it is personal. |
@@ -52,6 +52,19 @@ Pull requests opened from someone else's copy are never taken in, because this b
 - A conflict between two pull requests: leave both branches alone. Run it with `--stop`, settle the conflict in the folder it names, commit there, and run it again. The answer is remembered for the next builds, on any computer, for as long as the lines in question stay the same.
 - A test or a change that only the combination needs: commit it in that same folder and pass the commit with `--fix`. It goes on top of every later build, until `main` has it.
 - Once one of the two is merged into `main`, the other takes `main` in and settles it for good.
+
+## Switch the deck between the two
+
+In the worktree the deck runs from (`.claude/worktrees/rc-control`):
+
+```bash
+node tools/switch.js develop    # or main; the same command again takes its newest version
+node tools/switch.js status
+```
+
+It restarts the deck. Code, login item, status hook, `deck-link` plugin and `config.json` go together, and the choice stays after a login.
+If the new build does not start, everything is put back.
+It says so when `claude rc` has to be restarted too.
 
 ## Take the original's new work
 
