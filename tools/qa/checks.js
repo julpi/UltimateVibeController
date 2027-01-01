@@ -158,6 +158,28 @@ const CHECKS = [
     },
   },
   {
+    name: 'an rc session: its key shows it in the Claude app, and the keys act on it', kinds: ['mock'],
+    async run({ sim, press, shows, until }) {
+      await sim.set('nightly', { rc: true, inApp: true, title: 'Nightly build', state: 'done' });
+      await until(() => sim.session('nightly').connected, 'it connects to the deck');
+      await shows('Nightly build', /done/i);
+      await press('Nightly build');
+      await until(() => sim.app().open === 'nightly', 'the app shows it');
+      await sim.set('nightly', { state: 'input' });
+      await shows('Nightly build', /needs you/i);
+      await rest(READ_MS);
+      await press('APPROVE');
+      await until(() => sim.session('nightly').got.includes('allow'), 'Approve reaches it');
+      must(sim.session('login').state === 'input' && !typed(sim, s => s.includes('ENTER')).length, 'the chat that was open before was answered too');
+      await press('Tidy the docs');
+      await until(() => sim.app().open === 'docs', 'another chat opens');
+      await rest(600);
+      await press('round2', { does: ({ sent }) => sent.some(c => c.keys === '{ESC}' && c.target === 'claude') });
+      await until(() => sim.session('docs').state === 'done', 'and the keys act there');
+      must(!sim.session('nightly').got.includes('stop'), 'the rc session was stopped too');
+    },
+  },
+  {
     name: 'the window: a click answers the request on screen, as the pad does', kinds: ['mock'],
     async run({ sim, press, until }) {
       await sim.window({ op: 'open' });

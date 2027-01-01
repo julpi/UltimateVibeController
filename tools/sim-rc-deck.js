@@ -52,7 +52,7 @@ require('../src/device').Deck = Deck;
 require('../src/device').isPresent = () => true;
 require('../src/protocol').encodeImage = svg => svg;
 
-const { DECK_DIR, LOCAL, CLAUDE_LOGS } = require('../src/platform');
+const { DECK_DIR, LOCAL, CLAUDE_LOGS, CLAUDE_HOME } = require('../src/platform');
 const STATE = path.join(DECK_DIR, 'state');
 fs.mkdirSync(STATE, { recursive: true });
 const write = (id, state, event = 'Stop') => fs.writeFileSync(path.join(STATE, `rc_${id}.json`), JSON.stringify({
@@ -76,7 +76,7 @@ const session = id => connect({ type: 'session', session: id }, (m, s) => {
 });
 const MARK = 'stroke="#ffffff" stroke-width="12"'; // the border of the session the keys act on
 const marked = () => faces.flatMap((f, i) => (f && f.includes(MARK) ? [i + 1] : []));
-const slotKey = id => faces.findIndex(f => f && f.includes(`>Task ${id}<`)) + 1;
+const slotKey = id => faces.findIndex(f => f && (f.includes(`>Task ${id}<`) || f.includes(`>Chat ${id}<`))) + 1;
 const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`), 'utf8')).state;
 
 (async () => {
@@ -171,6 +171,44 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   const n = got.b.length;
   await key(10); // Claude Desktop is open again: Ship is typed there, as before
   out.desktop = { typed: typed.length > 0, b: got.b.length - n };
+  // b runs under a claude.ai session id, so the app can show it. The app has not said yet what it
+  // shows: b, just chosen, keeps the keys when the app comes to the front for it.
+  const live = path.join(CLAUDE_HOME, 'sessions');
+  const showsInApp = (on, id = 'b') => {
+    const file = path.join(live, `${id === 'b' ? 1 : 2}.json`);
+    fs.mkdirSync(live, { recursive: true });
+    if (on) fs.writeFileSync(file, JSON.stringify({
+      pid: process.pid, sessionId: id, bridgeSessionId: `session_01${id.toUpperCase()}`, entrypoint: 'sdk-cli', name: `Task ${id}`, cwd: `/w/${id}`, startedAt: 1, status: 'idle',
+    })); else fs.rmSync(file);
+  };
+  const appFront = async name => { watcher.write(`fg ${JSON.stringify({ proc: name, path: `/Applications/${name}.app` })}\n`); await sleep(100); };
+  showsInApp(true);
+  write('b', 'idle');
+  await appFront('Finder');
+  await sleep(1800);
+  await key(slotKey('b'));
+  await appFront('Claude');
+  const sentTo = got.b.length;
+  await key(10);
+  out.unknownChat = got.b.length > sentTo ? 'b' : 'app';
+  // a is not connected, so its key could only ask the app to show it. The app does not say what it
+  // shows, so there would be no telling whether the keys act on a or on the chat that was there.
+  showsInApp(true, 'a');
+  write('a', 'idle');
+  await sleep(1800);
+  typed.length = 0;
+  const bBefore = got.b.length;
+  pad.emit('down', 'key', slotKey('a') - 1); await sleep(30); pad.emit('up', 'key', slotKey('a') - 1);
+  await sleep(100);
+  out.unreached = { no: faces[slotKey('a') - 1].includes('opacity="0.28"') };
+  await sleep(400);
+  await key(8);
+  await key(10);
+  out.unreached.typed = typed.map(c => c.url || c.op);
+  out.unreached.b = got.b.length - bBefore; // Ship: b still has the keys
+  showsInApp(false, 'a');
+  showsInApp(false);
+  await sleep(1800);
   // Aimed at b with Claude Desktop in front: a chat opened there takes the keys back; the log line of
   // a chat this pad opened just before does not.
   const logs = path.join(CLAUDE_LOGS, 'main.log');
@@ -259,7 +297,7 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await key(faces.findIndex(f => f && f.includes('>Chat c<')) + 1);
   await wait();
   out.app.leaving = !has(8, '>Answer<') && !has(9, '>SKIP<');
-  await sleep(3200); // it never came: d is still the chat on screen
+  await sleep(4500); // it never came: d is still the chat on screen
   out.app.stayed = has(8, '>Answer<');
   typed.length = typedBefore; // the link that opens c
   await key(8);
@@ -344,5 +382,119 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   press8();
   await sleep(600);
   out.app.later = typed.length > lately;
+  // b runs under a claude.ai session id, so the app can show it: its key also opens it there, and the
+  // keys stay on b when the app comes to the front with it.
+  await opened('local_c');
+  showsInApp(true);
+  write('b', 'idle');
+  await appFront('Finder');
+  await sleep(1800);
+  typed.length = 0;
+  await key(slotKey('b'));
+  out.inApp = { sent: typed.map(c => c.url || c.op) };
+  await appFront('Claude');
+  out.inApp.onTheWay = await ship();
+  await opened('session_01B');
+  out.inApp.there = await ship();
+  await appFront('Finder');
+  await appFront('Claude'); // back in the app, which still shows b
+  out.inApp.back = await ship();
+  await opened('local_d');
+  out.inApp.left = await ship();
+  await opened('session_01B'); // opened in the app, not from the pad
+  out.inApp.byHand = await ship();
+  await opened('null'); // to a page with no chat, such as a project's
+  out.inApp.gone = await ship();
+  await key(slotKey('c')); // two keys in a row: the app shows both, and the last one counts
+  await key(slotKey('b'));
+  await opened('local_c');
+  await opened('session_01B');
+  out.inApp.second = await ship();
+  await key(slotKey('b')); // the other way round: b comes up first, then the chat pressed after it
+  await key(slotKey('c'));
+  await opened('session_01B');
+  await opened('local_c');
+  out.inApp.chatLast = await ship();
+  await key(slotKey('c')); // and the wrong way round: c comes up after b, which was pressed last
+  await key(slotKey('b'));
+  await opened('session_01B');
+  await opened('local_c');
+  out.inApp.late = await ship();
+  await opened('local_d');
+  await key(slotKey('c')); // here c was there for a moment only, and then you go back to it yourself
+  await key(slotKey('b'));
+  const at = id => `2026-12-31 22:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=${id}\n`;
+  fs.appendFileSync(logs, at('local_c') + at('session_01B'));
+  await sleep(700);
+  await opened('local_c');
+  out.inApp.missed = await ship();
+  await opened('local_d');
+  await key(slotKey('c')); // c comes, and b, pressed last, never does
+  await key(slotKey('b'));
+  await opened('local_c');
+  await sleep(3600);
+  out.inApp.never = await ship();
+  const hadTyped = typed.length;
+  connect({ type: 'permission', session: 'b', tool: 'Bash', summary: 'ls' }, m => { out.inApp.neverApprove = m.behavior === 'allow' && typed.length === hadTyped ? 'b' : 'app'; });
+  await sleep(1000);
+  await key(8);
+  await opened('local_d');
+  await key(slotKey('c')); // c never comes, and b is where you went instead
+  await opened('session_01B');
+  await sleep(3000);
+  out.inApp.instead = await ship();
+  // a is not connected, so its key only asks the app to show it, and this time the app does not go.
+  // Nothing may reach the chat still there, which has a request, until you choose one yourself.
+  const local = path.join(STATE, 'local_c.json');
+  const asks = () => fs.writeFileSync(local, JSON.stringify({
+    agent: 'claude', key: 'local_c', hostSessionId: 'local_c', cliSessionId: 'c', cwd: '/w/c', entrypoint: 'claude-desktop', state: 'input', event: 'PermissionRequest', detail: 'Allow Bash?', firstPrompt: 'Task c', at: Date.now(),
+  }));
+  showsInApp(true, 'a');
+  write('a', 'idle');
+  asks();
+  await opened('local_c');
+  await sleep(1800);
+  await key(slotKey('b'));
+  await opened('session_01B');
+  await opened('local_c');
+  typed.length = 0;
+  const toB = got.b.length;
+  await key(slotKey('a'));
+  await appFront('Claude');
+  for (const ms of [3200, 0]) { // at once, and when the app has had its time
+    for (const n of [8, 9, 10, 13, 14]) await key(n);
+    pad.emit('knob', 1);
+    await sleep(1200);
+    pad.emit('up', 'round', 0);
+    await sleep(ms);
+  }
+  out.ignored = { typed: typed.map(c => c.url || c.op), b: got.b.length - toB, dim: dim() };
+  typed.length = 0;
+  await opened('local_d');
+  await opened('local_c'); // you go there yourself
+  asks();
+  await sleep(1800);
+  await key(8);
+  out.ignored.yours = typed.length > 0;
+  // c was asked for just before a and comes late: that is the pad's doing, not you choosing c.
+  await opened('local_d');
+  asks();
+  await sleep(1800);
+  await key(slotKey('c'));
+  await key(slotKey('a'));
+  await opened('local_c');
+  await sleep(3600);
+  typed.length = 0;
+  await key(8);
+  await key(10);
+  out.ignored.late = typed.map(c => c.url || c.op);
+  showsInApp(false, 'a');
+  await sleep(1800);
+  // With the app closed the key only turns the keys to b: it must not start the app.
+  watcher.write(`apps ${JSON.stringify({ names: [], bundles: [] })}\n`);
+  await sleep(300);
+  typed.length = 0;
+  await key(slotKey('b'));
+  out.inApp.closed = typed.map(c => c.url || c.op);
   process.stdout.write(`RESULT ${JSON.stringify(out)}\n`, () => process.exit(0));
 })();

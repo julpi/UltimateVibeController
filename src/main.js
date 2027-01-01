@@ -367,7 +367,15 @@ function exec(cmd, pid = activeProviderId(), host = activeHost()) {
   request(r, 'POST', '/cmd', there).catch(e => log(`remote ${host} cmd failed: ${e.message}`));
 }
 
+// The pad asked the Claude app for an rc session it has no line to, and the app does not show it: what
+// is typed now would reach the chat that was open before.
+const unsure = () => !aimed() && activeProviderId() === 'claude' && activeHost() === 'local' && arrival.unsure(openChat());
+
 function runAction(cmds, pid = activeProviderId(), host = activeHost()) {
+  if (pid === 'claude' && host === 'local' && unsure()) {
+    if (cmds.some(c => c.op === 'open')) arrival.chosen(); // it goes elsewhere, such as to a new session
+    else { log('not sent: the app does not show the chosen session yet'); return; }
+  }
   for (const c of cmds) exec(c, pid, host);
 }
 
@@ -935,11 +943,17 @@ function startWithPicks(prov, st, voice) {
 }
 
 function jump(s, i) {
-  // An rc session has no window to open: its key turns the action keys to it instead.
+  // An rc session's key turns the action keys to it, and shows it in the Claude app if that is
+  // open. It never starts the app: rc sessions are there to work without it.
   if (s && s.linked) {
-    if (!link.connected(s.cliSessionId)) { log(`${s.key} is not connected to the deck`); return showAlert(i); }
-    aim.set(s.cliSessionId);
-    log(`keys drive ${s.key}`);
+    const url = activeHost() === 'local' && runningApps && runningApps.has('claude') ? activeProvider().jumpUrl(s) : null;
+    const reached = link.connected(s.cliSessionId);
+    log(reached ? `keys drive ${s.key}` : `${s.key} is not connected to the deck`);
+    // Without a line to it the keys would act on what the app shows, so the app has to say what that is:
+    // if it did not go there, they would reach the chat that was open before.
+    if (!reached && (!url || openChat() === undefined)) return showAlert(i);
+    if (reached) aim.set(s.cliSessionId); else aim.clear();
+    if (url) { arrival.go(s.remoteId, { sure: !reached }); openUrl(url); } else arrival.drop();
     checkActiveTarget();
     return showOk(i);
   }
@@ -1101,7 +1115,7 @@ function cycleMode() {
 function voicePress(i, long) {
   const pid = activeProviderId();
   if (listeningByProvider[pid] && !opening.has(pid) && !appClosed(pid)) voiceStop({ pid, host: activeHost() }, { long });
-  else if (!voiceStart() && aimed()) { showAlert(i); return; }
+  else if (!voiceStart() && (aimed() || unsure())) { showAlert(i); return; }
   showOk(i);
   draw();
 }
@@ -1115,6 +1129,7 @@ function voiceStart() {
   if (opening.has(pid) || launching.has(pid)) { log(`voice: ${pid} is still opening`); return null; }
   // Dictation types into the app in front, which is not the session the keys drive.
   if (aimed()) { log(`voice: not available on ${targetKey()}`); return null; }
+  if (unsure()) { log('voice: the app does not show the chosen session yet'); return null; }
   if (appClosed(pid, host)) {
     // Closed (it may have quit mid-dictation): one press opens it on a new session with the
     // stored model and effort, and starts dictation once it is ready.
@@ -1187,7 +1202,7 @@ function voiceCall(i, id) {
   const pid = prov.id;
   if (busyOpening(pid, i)) return;
   if (id && bind(id).single === 'voice.call' && (isListening() || !canCall(prov))) { voicePress(i, false); return; }
-  const no = aimed() ? 'the keys drive an rc session' : !canCall(prov) ? 'not available here' : appClosed(pid) ? 'the app is closed' : dictating(pid) ? 'dictation is on' : '';
+  const no = aimed() ? 'the keys drive an rc session' : unsure() ? 'the app does not show the chosen session yet' : !canCall(prov) ? 'not available here' : appClosed(pid) ? 'the app is closed' : dictating(pid) ? 'dictation is on' : '';
   if (no) { log(`voice call on ${targetKey()}: ${no}`); showAlert(i); return; }
   const cmds = prov.actions.voiceCall();
   const last = cmds.length - 1;
@@ -1241,6 +1256,7 @@ const D = {
   ask: () => aimedAsk(),
   // Read again at the press: you may have left the chat a moment ago.
   arriving: () => (openings.size > 0 && activeHost() === 'local') || active() === getStore('claude', 'local') && (arrival.pending(active().openChat) || openChat() !== active().openChat),
+  unsure: () => unsure(),
   // On the way to a page that is no session's chat: the app then says none is open.
   leaveChat: () => { if (activeHost() === 'local') arrival.go(null); },
   answer: (s, behavior, i) => answerAsk(s, behavior, i),
@@ -1348,21 +1364,40 @@ function effortStep(delta) {
 
 // ---------- the chat on screen in the Claude app ----------
 // Approve, Reject and Stop go to that chat, so they follow it as soon as it changes (open-chat.js).
-const { openChat } = getProvider('claude');
+const { openChat, openChatsPassed } = getProvider('claude');
 let lastOpenChat = openChat();
+let undecided = false; // it came on screen while another one was still to come
+const rcOn = id => id && [...getStore('claude', 'local').all.values()].find(s => s.linked && s.remoteId === id);
+// Turns the keys to the chat on screen: over the link if it is an rc session, else to the app.
+function aimAtScreen(id) {
+  const s = rcOn(id);
+  if (s && link.connected(s.cliSessionId)) aim.set(s.cliSessionId); else aim.clear();
+}
 function followChat() {
   const id = openChat();
-  if (id === lastOpenChat) {
+  const was = lastOpenChat;
+  // Those that came and went since the last look: their links have landed.
+  for (const chat of openChatsPassed()) if (chat) arrival.lands(chat);
+  if (id === was) {
+    // The other one never came, so this is where you are.
+    const how = undecided ? arrival.lands(id) : 'between';
+    if (how !== 'between') { undecided = false; if (!(how === 'late' && aimed())) aimAtScreen(id); checkActiveTarget(); refreshAndDraw(); return; }
     // The same chat, but its question goes once the app's log cannot be read any more.
-    const was = questionShown;
+    const shown = questionShown;
     updateQuestion();
-    if (questionShown !== was) refreshAndDraw();
+    if (questionShown !== shown) refreshAndDraw();
     return;
   }
   lastOpenChat = id;
+  undecided = false;
   log(`chat on screen: ${id === undefined ? 'unknown' : id || 'none'}`);
-  // Opening a chat in the app hands the keys back to it, like going to the app does.
-  if (id && !arrival.mine(id)) aim.clear();
+  // Opening a chat in the app hands the keys to it, like going to the app does.
+  // After two keys in a row the app may show the first one in between: the keys stay with the last.
+  const how = id ? arrival.lands(id) : null;
+  if (how === 'between') undecided = true;
+  else if (id && !(how === 'late' && aimed())) aimAtScreen(id);
+  // Left for a page with no chat, such as a project's: the keys do not stay on what is gone.
+  if (id === null && was && (aimed() || {}).remoteId === was) aim.clear();
   checkActiveTarget();
   refreshAndDraw();
 }
@@ -1622,8 +1657,15 @@ function watchFrontmost() {
       if (!line.startsWith('fg ')) continue;
       try { fgInfo = JSON.parse(line.slice(3)); } catch { continue; }
       log(`front app: ${fgInfo.proc}`);
-      // Going to the Claude app hands the keys back to the session open there.
-      if (appReturn.front(fgInfo)) aim.clear();
+      // Going to the Claude app hands the keys to the session open there, unless the pad is just
+      // taking it to the rc session you tapped, or its own window for an answer was in front.
+      if (appReturn.front(fgInfo)) {
+        const id = openChat();
+        const s = aimed();
+        if (s && arrival.asked(s.remoteId)) { /* they stay on it, also when the app does not say what it shows */ }
+        else if (!arrival.pending(id)) aimAtScreen(id);
+        else aim.clear();
+      }
       checkActiveTarget();
     }
   });
