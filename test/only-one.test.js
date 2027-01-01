@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
-const { claim, deckIn, closeWindows } = require('../src/only-one');
+const { claim, deckIn, closeWindows, lock } = require('../src/only-one');
 
 const ME = 100;
 const DECK = '/Users/x/Library/Application Support/UVC-node/node /Users/x/some checkout/src/main.js';
@@ -18,9 +18,10 @@ const LABEL = 'com.vibecontroller.deck';
 function computer(t, procs = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'only-one-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const c = { file: path.join(dir, 'deck.pid'), procs, done: [], log: [], time: Date.now() };
+  const c = { file: path.join(dir, 'deck.pid'), procs, done: [], log: [], locks: [], time: Date.now() };
   const gone = () => Object.assign(new Error('no such process'), { code: 'ESRCH' });
   c.sys = {
+    lock: file => { c.locks.push(`lock ${path.basename(file)}`); return () => c.locks.push('free'); },
     pid: ME, uid: 501, platform: 'darwin', log: m => c.log.push(m), wait: ms => { c.time += ms; }, now: () => c.time,
     kill(pid, signal) {
       if (!procs[pid]) throw gone();
@@ -180,6 +181,19 @@ test('another that claims at any moment of it: one is left', t => {
   }
 });
 
+test('one takeover at a time: nothing is looked at before the lock, and it is let go in the end', t => {
+  for (const deaf of [false, true]) {
+    const c = computer(t, { 42: { command: DECK, deaf } });
+    c.holds(42);
+    const { kill, run } = c.sys;
+    const held = () => assert.deepEqual(c.locks, ['lock deck.pid.lock']);
+    c.sys.run = (...a) => { held(); return run(...a); };
+    c.sys.kill = (pid, signal) => { held(); if (deaf && signal === 'SIGKILL') return; kill(pid, signal); };
+    assert.equal(c.claim(), !deaf);
+    assert.deepEqual(c.locks, ['lock deck.pid.lock', 'free']);
+  }
+});
+
 test('whether the deck runs', t => {
   const c = computer(t, { 42: { command: DECK }, 43: { command: 'vim' } });
   assert.equal(deckIn(c.file, c.sys), null);
@@ -254,6 +268,24 @@ test('real processes: the second one ends the first, which closes what it has op
   assert.equal(await first.over, 0);
   assert.match(first.said, /closed/);
   assert.equal(fs.readFileSync(path.join(dir, 'deck.pid'), 'utf8'), String(second.pid));
+});
+
+test('real processes: the lock holds others up, and goes with the process that has it', { skip: process.platform !== 'darwin' && 'the lock is a Mac one' }, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'only-one-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const start = () => {
+    const p = spawn(process.execPath, ['-e', `require(${JSON.stringify(require.resolve('../src/only-one'))}).lock(process.argv[1]); console.log('has it'); setInterval(() => {}, 1000)`, path.join(dir, 'x.lock')]);
+    t.after(() => p.kill('SIGKILL'));
+    p.has = new Promise(done => p.stdout.once('data', () => { p.got = true; done(); }));
+    return p;
+  };
+  const first = start();
+  await first.has;
+  const second = start();
+  await new Promise(r => setTimeout(r, 700));
+  assert.ok(!second.got, 'both have it');
+  first.kill('SIGKILL');
+  await second.has;
 });
 
 test('real processes: a simulator window is found in the list', { skip: process.platform === 'win32' }, async t => {

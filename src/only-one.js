@@ -17,6 +17,16 @@ const NODE = /(^|\/)node( |$)/; // however it was started: npm start, node ., ..
 const WINDOW = /(^|\/)node (.*\/)?tools\/sim\/browser\.js (.* )?--window( |$)/;
 const SHELL = /^\S*sh -/; // one that was told to start it
 
+// Waits until no other process has this lock, and takes it. Returns what lets it go; it goes with the
+// process too, however that ends. macOS has it as a flag of open(2), which Node does not name; the
+// other systems do not, and the deck on Windows takes nothing over.
+const O_EXLOCK = 0x20;
+function lock(file) {
+  if (process.platform !== 'darwin') return () => {};
+  const fd = fs.openSync(file, fs.constants.O_CREAT | fs.constants.O_RDWR | O_EXLOCK, 0o600);
+  return () => fs.closeSync(fd);
+}
+
 // What reaches the computer; tests put their own in place.
 const LOOK = { encoding: 'utf8', timeout: 15000, env: { ...process.env, LC_ALL: 'C' } };
 const SYS = {
@@ -24,6 +34,7 @@ const SYS = {
   uid: process.getuid ? process.getuid() : 0,
   platform: process.platform,
   log: () => {},
+  lock,
   run: (cmd, args) => execFileSync(cmd, args, { ...LOOK, stdio: ['ignore', 'pipe', 'ignore'] }),
   // The same two without holding anything up.
   list: (cmd, args) => new Promise((yes, no) => execFile(cmd, args, { ...LOOK, maxBuffer: 1 << 26 }, (e, out) => (e ? no(e) : yes(out)))),
@@ -85,11 +96,16 @@ function unload(pid, s) {
 
 // Makes this process the deck named in `file`, in place of any other. False if it cannot be, and has to end.
 //
-// Several can do this together, and one is left. The file is moved away before it is made anew: of any
+// Several can start together, and one is left. One takes over at a time, and the next one waits for it.
+// Where there is no lock, and with older versions, which know of none, this holds: the file is moved away before it is made anew: of any
 // number that move it only one gets it, and what it got says whom it took the place from. So a deck is
 // never pushed out without being ended.
 function claim(file, sys) {
   const s = { ...SYS, ...sys };
+  const free = s.lock(`${file}.lock`);
+  try { return takeOver(file, s); } finally { free(); }
+}
+function takeOver(file, s) {
   const taken = `${file}.${s.pid}`;
   // Whether the deck named in `at` is out of the way.
   const clear = at => {
@@ -141,4 +157,4 @@ async function closeWindows(sys) {
   }
 }
 
-module.exports = { claim, deckIn, closeWindows };
+module.exports = { lock, claim, deckIn, closeWindows };
