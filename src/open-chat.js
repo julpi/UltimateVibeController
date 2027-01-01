@@ -15,12 +15,13 @@ const SENT = /LocalSessions\.sendMessage: sessionId=(local_[\w-]+)/;
 
 function createOpenChat(dirs) {
   let chat;          // the answer so far
+  let seen = [];     // every chat the log named since passed() was asked
   let at = null;     // where reading stopped: { file, ino, pos }
 
   function take(text) {
     for (const l of text.split('\n')) {
       const m = LINE.exec(l);
-      if (m) chat = m[1] === 'null' ? null : m[1];
+      if (m) { chat = m[1] === 'null' ? null : m[1]; seen.push(chat); }
       else if (STARTED.test(l)) chat = null;
       else if (chat !== undefined) {
         // You can only write in the chat on screen, so this line and the ones above disagree.
@@ -57,6 +58,7 @@ function createOpenChat(dirs) {
       chat = undefined;
       at = { file, ino: st.ino, pos: readFrom(file, 0) };
       if (chat === undefined && stat(older(file))) { readFrom(older(file), 0); readFrom(file, 0); }
+      seen = []; // from before the deck looked
     } else if (st.ino !== at.ino || st.size < at.pos) {
       const o = stat(older(file));
       if (o && o.ino === at.ino) readFrom(older(file), at.pos);
@@ -66,7 +68,9 @@ function createOpenChat(dirs) {
     }
     return chat;
   }
-  return { read };
+  // The chats that were on screen only between two looks, without the one that is there now.
+  const passed = () => { const all = seen; seen = []; if (all.at(-1) === chat) all.pop(); return all; };
+  return { read, passed };
 }
 
 // A chat the pad asked the app to open. Until the app says it is there, the old one may still be on
@@ -105,14 +109,17 @@ function createArrival({ now = Date.now } = {}) {
     // The keys were turned to something the app does not show: the chat asked for no longer counts.
     drop() { if (to) to.dropped = true; },
     // Asked when a chat comes on screen. 'asked': the pad opened it, said once for each go(), since
-    // coming back to it later is your doing. 'late': so it did, but the keys are elsewhere by now.
+    // coming back to it later is your doing. 'late': so it did, but the keys are elsewhere by now,
+    // or the one asked for after it was there first.
     // 'between': another one is still to come, so this may be one the pad asked for just before.
     // 'yours': you opened it in the app.
     lands(id) {
       for (const [other, b] of before) if (b.there && other !== id) before.delete(other);
       const mine = before.get(id);
+      // Its link was slower than that of the one asked for after it.
+      const slow = !!mine && !mine.there && now() - mine.at < MINE_MS;
       if (mine) { if (mine.there || mine.kept || now() - mine.at < MINE_MS) mine.there = true; else before.delete(id); }
-      if (!to) return 'yours';
+      if (!to) return slow ? 'late' : 'yours';
       if (to.id === id) { const { dropped, at } = to; to = null; over(); return now() - at >= MINE_MS ? 'yours' : dropped ? 'late' : 'asked'; }
       // One asked for just before is no choice of yours, so the wait for a chat that must be seen goes on.
       if (to.sure && before.has(id)) return 'between';

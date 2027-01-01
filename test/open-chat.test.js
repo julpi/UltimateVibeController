@@ -292,6 +292,37 @@ test('nor when you press the key of the one that must be seen again meanwhile', 
   assert.equal(a.lands('local_c'), 'yours', 'that wait is over');
 });
 
+test('one asked for before the last one comes late when it lands after it, and is no choice of yours', () => {
+  let t = 0;
+  const a = createArrival({ now: () => t });
+  a.go('session_c');
+  t = 100;
+  a.go('session_a');
+  assert.equal(a.lands('session_a'), 'asked');
+  assert.equal(a.lands('session_c'), 'late');
+  assert.equal(a.lands('local_d'), 'yours');
+  assert.equal(a.lands('session_c'), 'yours', 'back to it by yourself');
+  a.go('session_c');
+  a.go('session_a');
+  a.lands('session_c');
+  a.lands('session_a');
+  assert.equal(a.lands('session_c'), 'yours', 'it came before the last one, so this is you');
+});
+
+test('chats that came and went between two looks are told, oldest first', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deck-open-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const say = id => fs.appendFileSync(path.join(dir, 'main.log'), `2026 [info] LocalSessions.setFocusedSession: sessionId=${id}\n`);
+  say('local_old'); say('local_a');
+  const chat = createOpenChat([dir]);
+  assert.equal(chat.read(), 'local_a');
+  assert.deepEqual(chat.passed(), [], 'not what was before the deck looked at all');
+  say('local_b'); chat.read(); say('null'); say('local_c');
+  assert.equal(chat.read(), 'local_c');
+  assert.deepEqual(chat.passed(), ['local_b', null]);
+  assert.deepEqual(chat.passed(), []);
+});
+
 test('such a chat is your choice again when you come back to it, press its key, or it was asked for long ago', () => {
   let t = 0;
   const a = createArrival({ now: () => t });

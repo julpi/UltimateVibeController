@@ -250,6 +250,19 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await opened('session_01B');
   await opened('local_c');
   out.inApp.chatLast = await ship();
+  await key(slotKey('c')); // and the wrong way round: c comes up after b, which was pressed last
+  await key(slotKey('b'));
+  await opened('session_01B');
+  await opened('local_c');
+  out.inApp.late = await ship();
+  await opened('local_d');
+  await key(slotKey('c')); // here c was there for a moment only, and then you go back to it yourself
+  await key(slotKey('b'));
+  const at = id => `2026-12-31 22:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=${id}\n`;
+  fs.appendFileSync(logs, at('local_c') + at('session_01B'));
+  await sleep(700);
+  await opened('local_c');
+  out.inApp.missed = await ship();
   await opened('local_d');
   await key(slotKey('c')); // c never comes, and b is where you went instead
   await opened('session_01B');

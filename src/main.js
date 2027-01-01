@@ -1315,7 +1315,7 @@ function effortStep(delta) {
 
 // ---------- the chat on screen in the Claude app ----------
 // Approve, Reject and Stop go to that chat, so they follow it as soon as it changes (open-chat.js).
-const { openChat } = getProvider('claude');
+const { openChat, openChatsPassed } = getProvider('claude');
 let lastOpenChat = openChat();
 let undecided = false; // it came on screen while another one was still to come
 const rcOn = id => id && [...getStore('claude', 'local').all.values()].find(s => s.linked && s.remoteId === id);
@@ -1327,6 +1327,8 @@ function aimAtScreen(id) {
 function followChat() {
   const id = openChat();
   const was = lastOpenChat;
+  // Those that came and went since the last look: their links have landed.
+  for (const chat of openChatsPassed()) if (chat) arrival.lands(chat);
   if (id === was) {
     // The other one never came, so this is where you are.
     if (undecided && arrival.lands(id) !== 'between') { undecided = false; aimAtScreen(id); checkActiveTarget(); refreshAndDraw(); }
@@ -1339,7 +1341,7 @@ function followChat() {
   // After two keys in a row the app may show the first one in between: the keys stay with the last.
   const how = id ? arrival.lands(id) : null;
   if (how === 'between') undecided = true;
-  else if (id && how !== 'late') aimAtScreen(id);
+  else if (id && !(how === 'late' && aimed())) aimAtScreen(id);
   // Left for a page with no chat, such as a project's: the keys do not stay on what is gone.
   if (id === null && was && (aimed() || {}).remoteId === was) aim.clear();
   checkActiveTarget();
