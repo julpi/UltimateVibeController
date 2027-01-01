@@ -7,18 +7,25 @@
 // A file comes from anywhere, so reading it checks all of it, with the same checks the deck makes of
 // config.json, and takes it whole or not at all. Pictures are named by what is in them: one can neither
 // take the place of another nor point at a file of this computer.
+//
+// Reading and writing one can take longer than a press may wait, so the deck does both with later().
 const fs = require('node:fs');
 const path = require('node:path');
+const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const { createHash } = require('node:crypto');
 const Pads = require('./pad-configs');
 const P = require('./profiles');
 const { resolve } = require('./layout');
 const { readPicture, mimeOf, MAX_BYTES } = require('./pictures');
-const { t } = require('./locale');
+const L = require('./locale');
+
+const { t } = L;
 
 const FORMAT = 'vibe-controller-pad';
 const VERSION = 1;
 const MAX_FILE = 64 * 1024 * 1024;
+const MAX_CONFIG = 256 * 1024; // without the pictures: some hundred profiles
+const MAX_MS = 30000;
 const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/svg+xml': 'svg' };
 const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const between = (low, high) => v => typeof v === 'number' && v >= low && v <= high;
@@ -51,6 +58,7 @@ function withPictures(config, change) {
 
 // Fails on the first mistake in a configuration, saying where it is.
 function check(config) {
+  if (JSON.stringify(config).length > MAX_CONFIG) fail(t('file.big'));
   for (const [k, v] of Object.entries(config)) {
     if (Pads.LAYOUT.includes(k)) continue;
     if (!Pads.SETTINGS.includes(k)) fail(t('file.unknown', { name: k }));
@@ -74,11 +82,14 @@ function check(config) {
 function write(cfg, id, dir) {
   const pictures = {};
   const missing = new Set();
+  const names = new Map(); // file -> its name in here
   const config = withPictures(Pads.configuration(cfg, id), file => {
+    if (names.has(file)) return names.get(file);
     try {
       const { data, mime } = readPicture(path.resolve(dir, file));
       const name = nameOf(data, mime);
       pictures[name] = data.toString('base64');
+      names.set(file, name);
       return name;
     } catch { missing.add(path.basename(file)); return undefined; }
   });
@@ -99,6 +110,7 @@ function read(text, dir) {
   check(config);
   const used = new Map();
   withPictures(config, name => {
+    if (used.has(name)) return name;
     const data = Object.hasOwn(pictures, name) && typeof pictures[name] === 'string' ? Buffer.from(pictures[name], 'base64') : null;
     const mime = data && data.length <= MAX_BYTES && mimeOf(data);
     if (!mime || nameOf(data, mime) !== name) fail(t('file.picture', { name }));
@@ -122,4 +134,21 @@ function save(file, cfg, id, dir) {
   return missing;
 }
 
-module.exports = { write, read, load, save };
+// load() or save() in a thread of its own, while the deck goes on answering the pad.
+function later(what, ...args) {
+  return new Promise((done, failed) => {
+    const worker = new Worker(__filename, { workerData: { what, args, texts: { language: L.language(), region: L.region() } }, resourceLimits: { maxOldGenerationSizeMb: 512 } });
+    const timer = setTimeout(() => { failed(new Error(`it took over ${MAX_MS / 1000} s`)); worker.terminate(); }, MAX_MS);
+    worker.on('message', m => (m.error ? failed(Object.assign(new Error(m.error), { code: m.code })) : done(m.value)));
+    worker.on('error', failed);
+    worker.on('exit', () => { clearTimeout(timer); failed(new Error('it was not finished')); });
+  });
+}
+if (!isMainThread && workerData?.what) {
+  L.apply(workerData.texts);
+  try {
+    parentPort.postMessage({ value: { load, save }[workerData.what](...workerData.args) });
+  } catch (e) { parentPort.postMessage({ error: e.message, code: e.code }); }
+}
+
+module.exports = { write, read, later };

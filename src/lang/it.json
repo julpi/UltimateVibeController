@@ -52,6 +52,7 @@
   "file.loaded": "{file} è caricato. Salva per tenerlo.",
   "file.notLoaded": "{file} non è stato caricato: {why}",
   "file.other": "non è la configurazione di un pad.",
+  "file.big": "è troppo grande per un pad.",
   "file.newer": "viene da una versione più nuova. Aggiorna prima Vibe Controller.",
   "file.unknown": "imposta {name}, che questa versione non conosce.",
   "file.value": "{name} non può essere {value}.",

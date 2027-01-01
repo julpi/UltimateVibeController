@@ -73,6 +73,7 @@ test('a file with anything wrong is refused, in words, and writes nothing', t =>
     'an unknown setting': [{ ...good, remotes: {} }, /remotes/],
     'a setting that is no time': [{ ...good, tapWindowMs: 'soon' }, /tapWindowMs/],
     'a dimming over 1': [{ ...good, dimUnavailable: 4 }, /dimUnavailable/],
+    'more than a pad can use': [{ ...good, profiles: Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`P${i}`, key('key7', { single: 'ship', label: 'x'.repeat(1000) })])) }, /too big/],
     'a bad name': [{ ...good, profiles: { ['x'.repeat(50)]: { version: 1 } } }, /profiles/],
     'a profile in use that is not there': [{ ...good, profile: 'B' }, /profile/],
     'a layout that is none': [{ ...good, layout: 3 }, /layout/],

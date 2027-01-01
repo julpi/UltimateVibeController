@@ -18,7 +18,14 @@ function setup(t, config = {}, more = {}) {
   let ended = 0;
   const editor = createEditor({ file, send: m => told.push(m), faces: d => ({ key10: d.controls.key10.face }), saved: () => { ended++; }, log: () => {}, ...more });
   const say = m => { editor.receive({ op: 'edit', ...m }); return told.at(-1); };
-  return { editor, say, told, write, dir, read: () => JSON.parse(fs.readFileSync(file, 'utf8')), ended: () => ended };
+  // The steps with a file take a moment: the answer once it is there.
+  const wait = async m => {
+    const before = told.length;
+    say(m);
+    while (!told.slice(before).some(x => 'on' in x)) await new Promise(done => setTimeout(done, 5));
+    return told.slice(before).find(x => 'on' in x);
+  };
+  return { editor, say, wait, told, write, dir, read: () => JSON.parse(fs.readFileSync(file, 'utf8')), ended: () => ended };
 }
 const face = (s, id) => s.controls[id].name;
 
@@ -193,17 +200,17 @@ test('with one pad there is nothing to copy', t => {
   assert.deepEqual(say({ do: 'start' }).pad, { name: '', others: [], undo: false });
 });
 
-test('saving to a file and loading it, as part of the draft', t => {
-  const { say, read, dir } = setup(t);
+test('saving to a file and loading it, as part of the draft', async t => {
+  const { say, wait, read, dir } = setup(t);
   const out = path.join(dir, 'mine.json');
   say({ do: 'start' });
   say({ do: 'move', from: 'key10', to: 'key8' });
-  let s = say({ do: 'saveFile', path: out });
+  let s = await wait({ do: 'saveFile', path: out });
   assert.deepEqual([s.said, s.fine], ['Saved to mine.json.', true]);
   say({ do: 'cancel' });
   assert.deepEqual(read(), {});
   assert.equal(face(say({ do: 'start' }), 'key8'), 'Approve');
-  s = say({ do: 'loadFile', path: out });
+  s = await wait({ do: 'loadFile', path: out });
   assert.deepEqual([face(s, 'key8'), s.dirty, s.pad.undo, s.fine], ['Ship', true, true, true]);
   assert.deepEqual(read(), {});
   say({ do: 'save' });
@@ -212,36 +219,83 @@ test('saving to a file and loading it, as part of the draft', t => {
   assert.equal(face(say({ do: 'undoCopy' }), 'key8'), 'Approve');
 });
 
-test('a file with a mistake changes nothing and says which', t => {
-  const { say, dir } = setup(t);
+test('a file with a mistake changes nothing and says which', async t => {
+  const { say, wait, dir } = setup(t);
   const bad = path.join(dir, 'bad.json');
   fs.writeFileSync(bad, '{"format":"vibe-controller-pad","version":1,"layout":{"version":1,"controls":{"key7":{"single":"launch"}}}}');
   say({ do: 'start' });
-  const s = say({ do: 'loadFile', path: bad });
+  const s = await wait({ do: 'loadFile', path: bad });
   assert.match(s.said, /^bad\.json was not loaded: .*key7/);
   assert.deepEqual([s.fine, s.dirty], [undefined, false]);
-  assert.match(say({ do: 'loadFile', path: path.join(dir, 'none.json') }).said, /^none\.json was not loaded/);
-  assert.match(say({ do: 'saveFile', path: path.join(dir, 'no/such/x.json') }).said, /^Not saved/);
-  assert.match(say({ do: 'loadFile' }).said, /was not loaded/);
+  assert.match((await wait({ do: 'loadFile', path: path.join(dir, 'none.json') })).said, /^none\.json was not loaded/);
+  assert.match((await wait({ do: 'saveFile', path: path.join(dir, 'no/such/x.json') })).said, /^Not saved/);
+  assert.match((await wait({ do: 'loadFile' })).said, /was not loaded/);
 });
 
-test('pictures of a loaded file go again when it is not kept', t => {
-  const { say, dir, editor } = setup(t, { layout: { version: 1, controls: { key7: { single: 'new', image: 'a.svg' } } } });
+test('pictures of a loaded file go again when it is not kept', async t => {
+  const { say, wait, dir, editor } = setup(t, { layout: { version: 1, controls: { key7: { single: 'new', image: 'a.svg' } } } });
   const files = () => (fs.existsSync(path.join(dir, 'pictures')) ? fs.readdirSync(path.join(dir, 'pictures')).length : 0);
   fs.writeFileSync(path.join(dir, 'a.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>');
   const out = path.join(dir, 'mine.json');
   say({ do: 'start' });
-  say({ do: 'saveFile', path: out });
-  say({ do: 'loadFile', path: out });
+  await wait({ do: 'saveFile', path: out });
+  await wait({ do: 'loadFile', path: out });
   assert.equal(files(), 1);
   say({ do: 'cancel' });
   assert.equal(files(), 0);
   say({ do: 'start' });
-  say({ do: 'loadFile', path: out });
+  await wait({ do: 'loadFile', path: out });
   editor.closed();
   assert.equal(files(), 0);
   say({ do: 'start' });
-  say({ do: 'loadFile', path: out });
+  await wait({ do: 'loadFile', path: out });
   say({ do: 'save' });
   assert.equal(files(), 1);
+});
+
+test('what is asked while a file is read waits for it; Cancel does not', async t => {
+  const { say, wait, read, dir, told } = setup(t);
+  const out = path.join(dir, 'mine.json');
+  say({ do: 'start' });
+  say({ do: 'move', from: 'key10', to: 'key8' });
+  await wait({ do: 'saveFile', path: out });
+  say({ do: 'cancel' });
+  say({ do: 'start' });
+  say({ do: 'loadFile', path: out });
+  const ended = told.length;
+  say({ do: 'save' });
+  while (!told.slice(ended).some(m => m.on === false)) await new Promise(done => setTimeout(done, 5));
+  assert.equal(read().layout.controls.key8.single, 'ship', 'Save saved the file that was asked for');
+  // Undone, and loaded again, but cancelled before it is there.
+  say({ do: 'start' });
+  say({ do: 'undoCopy' });
+  say({ do: 'loadFile', path: out });
+  assert.deepEqual(say({ do: 'cancel' }), { op: 'edit', on: false });
+  say({ do: 'start' });
+  const s = await wait({ do: 'saveFile', path: out });
+  assert.equal(s.dirty, false, 'the cancelled one came into nothing');
+});
+
+test('a big file holds up nothing else', async t => {
+  const { say, wait, dir } = setup(t);
+  const picture = i => Buffer.concat([Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg"><!--${i}-->`), Buffer.alloc(2e6, 32), Buffer.from('</svg>')]);
+  for (let i = 0; i < 8; i++) fs.writeFileSync(path.join(dir, `p${i}.svg`), picture(i));
+  const section = { version: 1, controls: Object.fromEntries([7, 8, 9, 10, 11, 12, 13, 14].map((k, i) => [`key${k}`, { face: 'blank', image: `p${i}.svg` }])) };
+  const profiles = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`P${i}`, section]));
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, JSON.stringify({ layout: section, profiles }));
+  say({ do: 'start' });
+  const out = path.join(dir, 'big.json');
+  for (const m of [{ do: 'saveFile', path: out }, { do: 'loadFile', path: out }]) {
+    let last = performance.now();
+    let gap = 0;
+    const look = () => { const now = performance.now(); gap = Math.max(gap, now - last); last = now; };
+    const timer = setInterval(look, 5);
+    const s = await wait(m);
+    look();
+    clearInterval(timer);
+    assert.equal(s.fine, true, s.said);
+    assert.ok(gap < 150, `${m.do}: nothing else for ${Math.round(gap)} ms`);
+  }
+  assert.ok(fs.statSync(out).size > 20e6);
 });

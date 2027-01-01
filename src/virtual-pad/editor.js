@@ -33,6 +33,7 @@ function createEditor({ file, send, faces, saved, pad = () => undefined, pads = 
   const dir = path.dirname(file);
   let s = null; // { base, work, pad, draft, selected, added }: the settings it began with, those to save, and the draft of the profile in use in `work`; `added`: pictures of loaded files
   let shown = {}; // the faces the window has
+  let files = Promise.resolve(); // the last step with a file, done or not
 
   const seen = () => Pads.seenBy(s.work, s.pad);
   const load = () => { s.draft = E.draftOf(P.inForce(seen())); s.selected = null; };
@@ -147,24 +148,37 @@ function createEditor({ file, send, faces, saved, pad = () => undefined, pads = 
     delete: () => profile(cfg => P.remove(cfg, P.chosen(cfg))),
     copyFrom: m => (pads().some(p => p.id === m.id) ? whole(cfg => Pads.copy(cfg, m.id, s.pad)) : undefined),
     undoCopy: () => whole(cfg => Pads.undo(cfg, s.pad)),
-    saveFile(m) {
-      try {
-        const missing = Files.save(String(m.path), worked(), s.pad, dir);
-        log('edit: configuration saved to a file');
-        const name = path.basename(m.path);
-        return missing.length ? t('file.without', { file: name, names: missing.join(', ') }) : { fine: t('file.saved', { file: name }) };
-      } catch (e) { log(`edit: file not saved: ${e.message}`); return t('edit.notSaved', { why: e.message }); }
-    },
-    loadFile(m) {
-      const name = path.basename(String(m.path));
-      try {
-        const { config, added } = Files.load(String(m.path), dir);
-        s.added.push(...added);
-        whole(cfg => Pads.give(cfg, s.pad, config));
-        return { fine: t('file.loaded', { file: name }) };
-      } catch (e) { log(`edit: file not loaded: ${e.message}`); return t('file.notLoaded', { file: name, why: e.message }); }
-    },
   };
+  // The same with a file, which goes on by itself meanwhile: (path) => [what of pad-files.js, with what,
+  // what then, in case it fails].
+  const FILE = {
+    saveFile: (file, name) => ['save', [file, worked(), s.pad, dir], missing => {
+      log('edit: configuration saved to a file');
+      return missing.length ? t('file.without', { file: name, names: missing.join(', ') }) : { fine: t('file.saved', { file: name }) };
+    }, why => t('edit.notSaved', { why })],
+    loadFile: (file, name) => ['load', [file, dir], ({ config, added }) => {
+      s.added.push(...added);
+      whole(cfg => Pads.give(cfg, s.pad, config));
+      return { fine: t('file.loaded', { file: name }) };
+    }, why => t('file.notLoaded', { file: name, why })],
+  };
+  // One at a time: what is asked until it is done waits in `later`, so the order stays yours.
+  async function withFile(m) {
+    const mine = s;
+    mine.later = [];
+    const [what, args, then, otherwise] = FILE[m.do](String(m.path), path.basename(String(m.path)));
+    files = files.then(() => Files.later(what, ...args)).then(value => ({ value }), error => ({ error }));
+    const { value, error } = await files;
+    if (error) log(`edit: ${m.do}: ${error.message}`);
+    if (s !== mine) { // over by now: nobody will use its pictures
+      for (const name of value?.added || []) fs.rmSync(path.join(dir, name), { force: true });
+      return;
+    }
+    const { later } = mine;
+    mine.later = null;
+    tell(error ? otherwise(error.message) : then(value));
+    later.forEach(receive);
+  }
 
   function start() {
     try {
@@ -190,6 +204,17 @@ function createEditor({ file, send, faces, saved, pad = () => undefined, pads = 
     if (what.length) saved();
   }
 
+  function receive(m) {
+    if (m.do === 'start') { start(); return; }
+    if (!s) return;
+    if (m.do === 'cancel') { log('edit: cancelled'); stop(); return; }
+    if (s.later) { s.later.push(m); return; }
+    if (m.do === 'save') { save(); return; }
+    if (Object.hasOwn(FILE, String(m.do))) withFile(m).catch(e => log(`edit: ${e.message}`));
+    else if (Object.hasOwn(DO, String(m.do))) tell(DO[m.do](m));
+    else tell();
+  }
+
   return {
     on: () => !!s,
     refresh,
@@ -197,14 +222,7 @@ function createEditor({ file, send, faces, saved, pad = () => undefined, pads = 
     retell: () => { if (s) tell(); },
     // The window is gone: so is the draft.
     closed: () => forget(),
-    receive(m) {
-      if (m.do === 'start') { start(); return; }
-      if (!s) return;
-      if (m.do === 'cancel') { log('edit: cancelled'); stop(); return; }
-      if (m.do === 'save') { save(); return; }
-      if (Object.hasOwn(DO, String(m.do))) tell(DO[m.do](m));
-      else tell();
-    },
+    receive,
   };
 }
 

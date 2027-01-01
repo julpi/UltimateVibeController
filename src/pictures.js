@@ -92,10 +92,11 @@ function createPictures({ dir, log = () => {}, changed = () => {}, debounceMs = 
   }
   // The same one after another, while the deck goes on: each is on its key once it is read.
   async function readLater() {
-    for (const [key, p] of loaded) {
-      const stamp = stampOf(p.file);
-      if (stamp === p.stamp) continue;
-      p.stamp = stamp;
+    // All are marked before the first is read, or read() would stop the deck for the others.
+    const stale = [...loaded].map(([key, p]) => [key, p, stampOf(p.file)]).filter(([, p, stamp]) => stamp !== p.stamp);
+    for (const [, p, stamp] of stale) p.stamp = stamp;
+    for (const [key, p, stamp] of stale) {
+      if (loaded.get(key) !== p) continue;
       try {
         const uri = await loadLater(p.file, p.kind);
         if (p.stamp === stamp) p.uri = uri;

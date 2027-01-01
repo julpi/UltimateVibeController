@@ -54,6 +54,8 @@ test('pictures can be read without keeping the deck waiting', async t => {
   for (const n of names.slice(0, 3)) fs.writeFileSync(path.join(dir, n), svg('#00ff00'));
   const at = Date.now();
   p.use(Object.fromEntries(names.map((image, i) => [`key${i + 1}`, { image }])), { wait: false });
+  // Nor does Save, which asks for them again before they are there.
+  p.use(Object.fromEntries(names.map((image, i) => [`key${i + 1}`, { image }])));
   assert.ok(Date.now() - at < 100, `${Date.now() - at} ms`);
   assert.ok(await until(() => names.slice(0, 3).every(n => p.get('image', n)), p));
   assert.ok(changes > 0);

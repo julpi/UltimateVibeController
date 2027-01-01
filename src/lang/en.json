@@ -52,6 +52,7 @@
   "file.loaded": "{file} is loaded. Save to keep it.",
   "file.notLoaded": "{file} was not loaded: {why}",
   "file.other": "it is not a configuration of a pad.",
+  "file.big": "it is too big for a pad.",
   "file.newer": "a newer version made it. Update Vibe Controller first.",
   "file.unknown": "it sets {name}, which this version does not know.",
   "file.value": "{name} cannot be {value}.",

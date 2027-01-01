@@ -186,7 +186,9 @@ function set(d, id, field, value) {
   const { [field]: _, ...e } = d.controls[id];
   if (!empty) e[field] = value;
   if (field !== 'single' || kindOf(id) === 'knob') return done(d, { [id]: e });
-  // The tap decides which button it is, and that what else it can have.
+  // The tap decides which button it is, and that what else it can have. Your own name and pictures went
+  // with what it did: a key that says Deny must not approve.
+  for (const f of ['label', 'icon', 'image']) delete e[f];
   e.face = empty ? 'blank' : ACTIONS[value].face;
   if (e.face === 'assistant' && Object.values(d.controls).some(x => x.face === 'assistant')) return no('used');
   for (const g of C.fieldsFor(id)) if (e[g] && !B.actionsFor(kindOf(id), g, e.face).includes(e[g])) delete e[g];

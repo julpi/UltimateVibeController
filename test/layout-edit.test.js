@@ -131,6 +131,17 @@ test('setting what a press does; the tap also decides which button it is', () =>
   assert.equal(r.slotsPerPage, 5);
 });
 
+test('a key that does something else keeps nothing that says what it did', () => {
+  for (const look of [['label', 'Deny'], ['icon', 'no.svg'], ['image', 'no.png']]) {
+    const d = ok(E.set(start(), 'key9', ...look));
+    assert.equal(d.controls.key9.face, 'reject');
+    const changed = ok(E.set(d, 'key9', 'single', 'approve'));
+    assert.equal(saved(changed).r.controls.key9[look[0]], undefined, look[0]);
+    assert.equal(saved(ok(E.set(d, 'key9', 'double', 'ship'))).r.controls.key9[look[0]], look[1], 'the tap is the same');
+    assert.equal(saved(ok(E.set(d, 'key9', 'single', null))).r.controls.key9[look[0]], undefined, `${look[0]}, no tap`);
+  }
+});
+
 test('what cannot be set is refused', () => {
   const no = (...a) => assert.equal(E.set(start(), ...a).why, 'notHere', a.join(' '));
   no('key7', 'single', 'launch');
