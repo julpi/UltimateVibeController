@@ -175,6 +175,30 @@ test('the tester sees what came and went between two commands, and runs out of t
   } finally { await at.close(); }
 });
 
+test('the tester edits the layout in the window as a person does, and sees what the window says', async () => {
+  const at = desk({ tree: path.join(__dirname, '..'), folder: dir });
+  await at.open();
+  const say = line => at.run(line.split(' '));
+  try {
+    await assert.rejects(say('edit drag key8 key10'), /edit start/);
+    assert.match(await say('edit start'), /key8: Approve\n[^]*key10: Ship\n[^]*nothing changed yet/);
+    const dragged = await say('edit drag key8 key10');
+    assert.match(dragged, /key10: Approve\n[^]*changed, not saved/);
+    assert.match(await say('edit drag key2 round1'), /the window says: Only a key can show this/);
+    assert.match(await say('edit palette'), /button ship: Ship \(on the pad\)/);
+    assert.match(await at.run(['edit', 'set', 'key10', 'label', 'Let it']), /label = Let it/);
+    assert.match(await say('edit set key9 long'), /long = nothing/);
+    assert.match(await say('edit file save'), /Saved to pad\.json/);
+    assert.match(await say('edit save'), /edit mode is over[^]*key8: SHIP/i);
+    await say('edit start');
+    assert.match(await say('edit file load'), /show their usual face/);
+    assert.match(await say('edit cancel'), /edit mode is over/);
+    assert.match(await say('window-help'), /key9: Reject\. Tap: /);
+    assert.match(await say('with shift key9'), /key9/);
+    for (const wrong of ['edit fly', 'edit drag key8', 'edit file /etc/passwd', 'with alt key9']) await assert.rejects(say(wrong), undefined, wrong);
+  } finally { await at.close(); }
+});
+
 test('the tester gives a real Claude tasks from a list, not its own words, and the deck no other computers', async () => {
   assert.deepEqual(errand(['run', 'made-here']), { ask: 'touch made-here' });
   assert.ok(errand(['hello']).say && errand(['question']).say && errand(['slow']).ask);
