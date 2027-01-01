@@ -54,8 +54,10 @@ function createPainter({ encode, send, log = () => {}, later = setImmediate }) {
       const had = means.get(target);
       means.set(target, what);
       if (shown.get(target) === svg) {
-        // The same picture for something else: if the pad has it, there is nothing to wait for.
-        if (on.get(target) === had && !todo.has(target)) on.set(target, what);
+        // The same picture for something else: if the pad has it, there is nothing to wait for. Not so for
+        // another request (`ask`): that has to be seen, and gets a picture of its own (tintFor).
+        const other = had && what && had.ask && what.ask && had.ask !== what.ask;
+        if (on.get(target) === had && !todo.has(target) && !other) on.set(target, what);
         return;
       }
       shown.set(target, svg);
@@ -75,19 +77,14 @@ function createPainter({ encode, send, log = () => {}, later = setImmediate }) {
   };
 }
 
-// The color a key takes when it turns to another request. `kind(target, ask)`: two in turn, so a request
-// that comes while the last one is still shown as new looks different too, and the pad has to take it.
-function createTints() {
-  const last = new Map(); // target -> { ask, kind }
-  return {
-    kind(target, ask) {
-      const l = last.get(target);
-      if (l && l.ask === ask) return l.kind;
-      const kind = l && l.kind === 'new' ? 'newer' : 'new';
-      last.set(target, { ask, kind });
-      return kind;
-    },
-  };
+// The color a key takes when it turns to another request: one that the picture on the pad does not have,
+// so the two never look the same. `on`: what that picture stands for, { ask, tint }; `flash`: the color the
+// key has just now for another reason. null: it needs none. The green of your answer to the last request
+// will do, unless it is there already.
+function tintFor(on, ask, flash) {
+  if (!ask || !on || !on.ask || on.ask === ask) return null;
+  if (flash === 'ok' && on.tint !== 'ok') return 'ok';
+  return on.tint === 'new' ? 'newer' : 'new';
 }
 
-module.exports = { createPainter, createTints };
+module.exports = { createPainter, tintFor };

@@ -53,7 +53,7 @@ const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assist
 const { createProjectPage, canGroup } = require('./project-page');
 const { createPushToTalk } = require('./push-to-talk');
 const { createVirtualPad, page: virtualPadPage } = require('./virtual-pad');
-const { createPainter, createTints } = require('./painter');
+const { createPainter, tintFor } = require('./painter');
 const { createFreeze } = require('./freeze');
 const { createEditor } = require('./virtual-pad/editor');
 const { helpOf } = require('./virtual-pad/help');
@@ -409,7 +409,6 @@ const painter = createPainter({
   log: m => log(m),
 });
 const flash = new Map();     // key index -> { kind: 'ok'|'alert'|'new'|'newer', until }
-const tints = createTints();
 
 let effortPick = null;
 let effortPickAt = 0;
@@ -813,20 +812,16 @@ function draw() {
     // Another request than the one the pad shows here: the key says so, even if it looks the same. Until
     // the pad has that, a press does nothing (unseen).
     const ask = askOn(b);
-    const before = deck && (painter.standsFor(k.index) || {}).ask;
-    if (ask && before && before !== ask && (flash.get(k.index) || {}).kind !== 'ok') {
-      flash.set(k.index, { kind: tints.kind(k.index, ask), until: now + 350 });
-    }
-    const f = flash.get(k.index);
-    if (f) {
-      if (f.until > now) svg = flashOverlay(svg, f.kind);
-      else flash.delete(k.index);
-    }
+    let f = flash.get(k.index);
+    if (f && f.until <= now) { flash.delete(k.index); f = undefined; }
+    const tint = deck && tintFor(painter.standsFor(k.index), ask, f && f.kind);
+    if (tint && tint !== (f && f.kind)) { f = { kind: tint, until: now + 350 }; flash.set(k.index, f); }
+    if (f) svg = flashOverlay(svg, f.kind);
     if (show) svg = show.apply(svg, k.row, k.col);
     virtual.show(k.index, svg);
     // The SVG string is the face's identity: one already there is not drawn again.
     // The border goes first, because until it has moved the keys wait (marksAnother).
-    if (deck) painter.show(k.index, svg, !!f || marks !== ((painter.standsFor(k.index) || {}).marks || null), { is: purpose(b), marks, ask });
+    if (deck) painter.show(k.index, svg, !!f || marks !== ((painter.standsFor(k.index) || {}).marks || null), { is: purpose(b), marks, ask, tint: f ? f.kind : null });
   }
   editor.refresh();
   tellHelp();

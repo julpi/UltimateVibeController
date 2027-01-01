@@ -1,7 +1,7 @@
 // Faces go on the pad one at a time, the newest only, and the pressed key first.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createPainter, createTints } = require('../src/painter');
+const { createPainter, tintFor } = require('../src/painter');
 
 function rig() {
   const r = { encoded: [], sent: [], turns: [], log: [] };
@@ -112,24 +112,62 @@ test('a face the pad did not get does not count, and is sent again', async () =>
   assert.equal(r.sent.length, 3);
 });
 
-test('two new requests in a row never look the same, so the second waits for its own picture', async () => {
+// Approve, drawn as main.js does: the picture is the same for every request, but for the tint.
+function approve() {
   const r = rig();
-  const tints = createTints();
-  r.sending = () => Promise.resolve(r.ok);
-  r.ok = true;
-  const show = ask => r.p.show(7, `approve ${tints.kind(7, ask)}`, true, { ask });
-  const settle = async () => { r.all(); await new Promise(f => setImmediate(f)); };
-  show(1); await settle();
-  show(2); await settle();
-  show(2); await settle(); // drawn again: the same picture
-  assert.equal(r.sent.length, 2);
-  assert.equal(r.p.standsFor(7).ask, 2);
-  r.ok = false; // the pad does not take the next one
-  show(3);
-  assert.equal(r.p.standsFor(7).ask, 2);
-  await settle();
-  assert.equal(r.p.standsFor(7).ask, 2);
-  r.ok = true;
-  show(3); await settle();
-  assert.equal(r.p.standsFor(7).ask, 3);
+  r.takes = true; // whether the pad takes what it is sent
+  r.sending = () => Promise.resolve(r.takes);
+  r.draw = (ask, flash) => {
+    const tint = tintFor(r.p.standsFor(7), ask, flash) || flash || null;
+    r.p.show(7, `approve ${tint}`, true, { ask, tint });
+  };
+  r.settle = async () => { r.all(); await new Promise(f => setImmediate(f)); };
+  r.on = () => r.p.standsFor(7).ask;
+  return r;
+}
+
+test('a request that looks like the last one counts only once the pad has taken a picture that differs', async () => {
+  const r = approve();
+  r.draw(1); await r.settle();
+  r.draw(2); r.draw(2); await r.settle();
+  assert.deepEqual([r.on(), r.sent.length], [2, 2]);
+  r.takes = false; // while 2 is still shown as new
+  r.draw(3); await r.settle(); r.draw(3); await r.settle();
+  assert.equal(r.on(), 2);
+  r.takes = true;
+  r.draw(3); await r.settle();
+  assert.equal(r.on(), 3);
+});
+
+test('a request that was never sent does not make the next one look like the one before it', async () => {
+  const r = approve();
+  r.draw(1); await r.settle();
+  r.draw(2); await r.settle();
+  const had = r.sent.at(-1)[1];
+  r.draw(3); r.draw(4); // 3 is gone before its picture was sent
+  assert.equal(r.on(), 2);
+  await r.settle();
+  assert.equal(r.on(), 4);
+  assert.notEqual(r.sent.at(-1)[1], had);
+});
+
+test('the green of an answer shows with the next request, but does not hide the one after that', async () => {
+  const r = approve();
+  r.draw(1); await r.settle();
+  r.draw(2, 'ok'); await r.settle(); // 1 was answered, 2 was waiting behind it
+  assert.deepEqual([r.on(), r.sent.at(-1)[1]], [2, 'jpg approve ok']);
+  r.takes = false;
+  r.draw(3, 'ok'); await r.settle();
+  assert.equal(r.on(), 2);
+  r.takes = true;
+  r.draw(3, 'ok'); await r.settle();
+  assert.equal(r.on(), 3);
+  assert.notEqual(r.sent.at(-1)[1], 'jpg approve ok');
+});
+
+test('the same picture for another request never counts by itself', async () => {
+  const r = rig();
+  r.p.show(7, 'a', false, { ask: 1 }); await new Promise(f => { r.all(); setImmediate(f); });
+  r.p.show(7, 'a', false, { ask: 2 });
+  assert.equal(r.p.standsFor(7).ask, 1);
 });
