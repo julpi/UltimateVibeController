@@ -277,6 +277,21 @@ test('nor does it become one when it first comes after all others would have bee
   }
 });
 
+test('nor when you press the key of the one that must be seen again meanwhile', () => {
+  let t = 0;
+  const a = createArrival({ now: () => t });
+  a.go('local_c');
+  for (t of [100, 10100, 30e3]) a.go('session_1', { sure: true });
+  a.go('session_2', { sure: true }); // another such one
+  t = 44e3;
+  assert.equal(a.lands('local_c'), 'between');
+  assert.equal(a.unsure('local_c'), true);
+  assert.equal(a.lands('local_d'), 'yours');
+  a.go('session_1', { sure: true });
+  t = 50e3;
+  assert.equal(a.lands('local_c'), 'yours', 'that wait is over');
+});
+
 test('such a chat is your choice again when you come back to it, press its key, or it was asked for long ago', () => {
   let t = 0;
   const a = createArrival({ now: () => t });
