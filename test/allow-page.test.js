@@ -246,3 +246,71 @@ test('every choice has its own icon, and the circle on Approve carries the one a
   const once = R.allowFace({ face: 'allow.choice' }, { id: 'once', label: 'Allow once', chip: 'THIS REQUEST', detail: '', reading: false });
   assert.ok(!once.includes(R.COLORS.input)); // amber is for what reaches further
 });
+
+// ---------- a card of the Claude app ----------
+// The deck has to look at the card to know what it offers, so the page opens first and fills in.
+const inApp = r => {
+  r.opened = [];
+  r.noted = [];
+  Object.assign(r.d, { readCard: a => r.opened.push(a), cardNote: a => r.noted.push(a) });
+  const a = { app: true, tool: 'Bash', summary: '', choices: [] };
+  r.page.update(a, { title: 'Tidy up' });
+  return a;
+};
+
+test('a card of the app: the page opens at once with Allow once, and the rest comes when it is read', () => {
+  const r = rig();
+  const a = inApp(r);
+  r.press(r.approve, 'long');
+  assert.deepEqual([r.opened, r.faces().slice(0, 3)], [[a], ['card', 'choice', 'blank']]);
+  assert.match(r.show(r.slots[0]).lines.join(' '), /Reading the card/);
+  r.page.fill(a, { label: 'x', summary: 'Run rm made.txt', choices: [{ id: 'always', scope: 'lasting' }, AUTO], note: true });
+  assert.deepEqual(r.faces().slice(0, 4), ['card', 'choice', 'choice', 'choice']);
+  assert.match(r.show(r.slots[0]).lines.join(' '), /Run rm made.txt/);
+  assert.equal(r.show(r.key('always')).chip, 'FROM NOW ON');
+  r.run(r.key('always'));
+  assert.deepEqual(r.sent, [], 'it only just came up');
+  r.press(r.key('always'));
+  assert.deepEqual(r.sent, [['allow', { choice: 'always' }]]);
+});
+
+test('a card of the app that cannot be read says so, and Allow once still works', () => {
+  const r = rig();
+  const a = inApp(r);
+  r.press(r.approve, 'long');
+  r.page.fill(a, { error: 'no card' });
+  assert.match(r.show(r.slots[0]).lines.join(' '), /Could not read/);
+  r.press(r.key('once'));
+  assert.deepEqual(r.sent, [['allow', {}]]);
+});
+
+test('what was read of an earlier card is dropped, and each opening reads again', () => {
+  const r = rig();
+  const old = inApp(r);
+  r.press(r.approve, 'long');
+  const a = { app: true, tool: 'Bash', summary: '', choices: [] };
+  r.page.update(a);
+  r.press(r.approve, 'long');
+  r.page.fill(old, { summary: 'old', choices: [ALWAYS] });
+  assert.equal(r.key('always'), undefined);
+  r.press(r.slots[0]);
+  r.press(r.approve, 'long');
+  assert.deepEqual(r.opened, [old, a, a]);
+});
+
+test('Reject held on a card of the app opens the note on the card itself: no window of the deck', () => {
+  const r = rig();
+  const a = inApp(r);
+  r.press(r.reject, 'long');
+  assert.deepEqual([r.noted, r.window, r.sent], [[a], null, []]);
+});
+
+test('a choice on a card of the app closes the page at once', () => {
+  const r = rig();
+  const a = inApp(r);
+  r.d.answerRequest = (ask, behavior, more) => { r.sent.push([behavior, more]); return null; };
+  r.press(r.approve, 'long');
+  r.page.fill(a, { summary: 'x', choices: [AUTO] });
+  r.press(r.key('auto'));
+  assert.deepEqual([r.sent, r.page.isOpen()], [[['allow', { choice: 'auto' }]], false]);
+});

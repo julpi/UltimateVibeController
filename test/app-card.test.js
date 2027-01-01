@@ -1,0 +1,119 @@
+// Finding and pressing the buttons of the Claude app's own permission card, by their accessibility
+// names (src/app-card.js). The app here is a made-up tree that reacts to presses like the real card.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { cardIn, read, pick, note } = require('../src/app-card');
+
+const EN = { group: 'Permission request: Run rm made.txt', note: 'Add note', deny: 'Deny', more: 'More allow options', field: 'Note for Claude', always: 'Always allow', once: 'Allow once', auto: 'Allow and switch to Auto' };
+const IT = { group: 'Richiesta: rm made.txt', note: 'Aggiungi nota', deny: 'Nega', more: 'Altre opzioni di autorizzazione', field: 'Nota per Claude', always: 'Consenti sempre', once: 'Consenti una volta', auto: 'Consenti e passa alla modalità automatica' };
+
+// `lead`: the button beside the menu. `menu`: what the menu holds; none: no menu.
+function app({ names = EN, lead = 'always', menu = ['once', 'auto'], withNote = true, deaf = false, off = [] } = {}) {
+  const a = { pressed: [], open: false, gone: false, typing: false, waited: 0, names };
+  const button = (key, name = names[key]) => ({ role: 'AXButton', names: [name], key, enabled: !off.includes(key) });
+  a.root = () => ({ role: 'AXWindow', names: ['Claude'], children: [
+    { role: 'AXGroup', names: ['Chat'], children: [button('other', 'Allow listing'), { role: 'AXStaticText', names: ['Always allow'] }] },
+    ...(a.gone ? [] : [{ role: 'AXGroup', names: [names.group], children: a.typing
+      ? [{ role: 'AXTextArea', names: [names.field], key: 'field' }]
+      : [{ role: 'AXGroup', names: [], children: [...(withNote ? [button('note')] : []), button('deny'), button(lead), ...(menu.length ? [button('more')] : [])] }] }]),
+    ...(a.open ? [{ role: 'AXMenu', names: [], children: menu.map(k => ({ ...button(k), role: 'AXMenuItem' })) }] : []),
+  ] });
+  a.ax = {
+    root: () => a.root(), role: e => e.role, names: e => e.names, children: e => e.children || [], enabled: e => e.enabled !== false,
+    press(e) {
+      a.pressed.push(e.key);
+      if (e.key === 'more') a.open = !a.open;
+      else if (e.key === 'note') a.typing = true;
+      else if (!deaf) { a.gone = true; a.open = false; }
+      return true;
+    },
+    focus(e) { a.focused = e.key; },
+    wait(ms) { a.waited += ms; },
+  };
+  return a;
+}
+const LABEL = EN.group;
+
+test('reads what the card offers, and leaves its menu closed and nothing allowed', () => {
+  const a = app();
+  assert.deepEqual(read(a.ax), { label: LABEL, summary: 'Run rm made.txt', note: true, choices: [{ id: 'always', scope: 'lasting' }, { id: 'auto', scope: 'session' }] });
+  assert.deepEqual([a.pressed, a.open], [['more', 'more'], false]);
+});
+
+test('the two allow buttons can swap places, and the order on the pad stays', () => {
+  assert.deepEqual(read(app({ lead: 'once', menu: ['always', 'auto'] }).ax).choices.map(c => c.id), ['always', 'auto']);
+});
+
+test('a card that offers less shows less', () => {
+  assert.deepEqual(read(app({ lead: 'once', menu: [], withNote: false }).ax), { label: LABEL, summary: 'Run rm made.txt', note: false, choices: [] });
+  assert.deepEqual(read(app({ menu: ['once'] }).ax).choices.map(c => c.id), ['always']);
+  assert.deepEqual(read(app({ off: ['always'] }).ax).choices.map(c => c.id), ['auto'], 'a button that is off is no choice');
+});
+
+test('says how far a choice reaches, by the name the card gives it', () => {
+  const scope = always => read(app({ names: { ...EN, always } }).ax).choices[0].scope;
+  assert.deepEqual(['Allow for this session', 'Allow session', 'Allow for all tasks', 'Always allow reads on this host', 'Always allow ⇧⌘⏎'].map(scope), ['session', 'session', 'userSettings', 'lasting', 'lasting']);
+});
+
+test('finds the card in Italian, where its own name is not known', () => {
+  const a = app({ names: IT });
+  const r = read(a.ax);
+  assert.deepEqual([r.choices.map(c => c.id), r.note], [['always', 'auto'], true]);
+  assert.equal(pick(a.ax, { label: r.label, choice: 'auto' }), 'ok auto');
+});
+
+test('no card on screen: nothing is pressed', () => {
+  const a = app();
+  a.gone = true;
+  assert.equal(cardIn(a.ax), null);
+  assert.match(read(a.ax).error, /no card/);
+  assert.match(pick(a.ax, { label: LABEL, choice: 'always' }), /^err no card/);
+  assert.match(note(a.ax, { label: LABEL }), /^err no card/);
+  assert.deepEqual(a.pressed, []);
+});
+
+test('presses the button itself, or the one in the menu', () => {
+  for (const [lead, menu, choice, pressed] of [['always', ['once', 'auto'], 'always', ['always']], ['once', ['always', 'auto'], 'always', ['more', 'always']], ['always', ['once', 'auto'], 'auto', ['more', 'auto']]]) {
+    const a = app({ lead, menu });
+    assert.equal(pick(a.ax, { label: LABEL, choice }), `ok ${choice}`);
+    assert.deepEqual(a.pressed, pressed);
+  }
+});
+
+test('allow once, on the card that was read: as a button, in the menu, or under its short name', () => {
+  for (const [opts, pressed] of [[{}, ['more', 'once']], [{ lead: 'once', menu: ['always'] }, ['once']], [{ lead: 'once', menu: [], names: { ...EN, once: 'Allow' } }, ['once']]]) {
+    const a = app(opts);
+    assert.equal(pick(a.ax, { label: LABEL, choice: 'once' }), 'ok once');
+    assert.deepEqual(a.pressed, pressed);
+  }
+  const lasting = app({ lead: 'always', menu: [], names: { ...EN, always: 'Allow for this session' } });
+  assert.match(pick(lasting.ax, { label: LABEL, choice: 'once' }), /^err the card does not offer/, 'never one that lasts');
+});
+
+test('another request than the one on the pad gets no answer', () => {
+  const a = app();
+  assert.match(pick(a.ax, { label: 'Permission request: Run ls', choice: 'always' }), /^err another request/);
+  assert.match(note(a.ax, { label: 'Permission request: Run ls' }), /^err another request/);
+  assert.deepEqual(a.pressed, []);
+});
+
+test('a choice the card does not offer: the menu closes again and nothing is allowed', () => {
+  const a = app({ menu: ['once'] });
+  assert.match(pick(a.ax, { label: LABEL, choice: 'auto' }), /^err the card does not offer/);
+  assert.deepEqual([a.pressed, a.open], [['more', 'more'], false]);
+  assert.match(pick(a.ax, { label: LABEL, choice: 'once; rm' }), /^err/);
+});
+
+test('a press the app ignored is reported, and never repeated', () => {
+  const a = app({ deaf: true });
+  assert.match(pick(a.ax, { label: LABEL, choice: 'always' }), /^err the card is still open/);
+  assert.deepEqual(a.pressed, ['always']);
+});
+
+test('a note: opens the field of the card and puts the cursor there, denying nothing', () => {
+  const a = app();
+  assert.equal(note(a.ax, { label: LABEL }), 'ok note');
+  assert.deepEqual([a.pressed, a.focused, a.gone], [['note'], 'field', false]);
+  assert.equal(note(a.ax, {}), 'ok note', 'the pad may not have read the card yet, and the field can be open');
+  assert.match(note(app({ withNote: false }).ax, {}), /^err the card takes no note/);
+});

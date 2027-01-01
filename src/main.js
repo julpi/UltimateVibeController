@@ -105,6 +105,13 @@ function sender() {
         if (cb) cb(result === 'ok');
         continue;
       }
+      if (line.startsWith('card ')) {
+        const [, id] = line.split(' ');
+        const cb = cardReads.get(id);
+        cardReads.delete(id);
+        try { if (cb) cb(JSON.parse(line.slice(6 + id.length))); } catch (e) { log(`card: ${e.message}`); }
+        continue;
+      }
       if (line.startsWith('fg ')) {
         try { fgInfo = JSON.parse(line.slice(3)); } catch {}
         checkActiveTarget();
@@ -123,6 +130,7 @@ function sender() {
 }
 // Commands that carry an id get a "done <id> ok|err" line from the macOS helper once they ran.
 const doneCallbacks = new Map();
+const cardReads = new Map(); // id of a command that reads the app's card -> callback(what it offers)
 let doneSeq = 0;
 function onDone(cb, timeoutMs = 60000) {
   const id = `d${++doneSeq}`;
@@ -293,10 +301,51 @@ function answerQuestion(ask, behavior, answers) {
   return why;
 }
 // The same for a permission request, with one of its other choices or a note (allow-page.js).
-function answerRequest(ask, behavior, { choice, note } = {}) {
+function answerRequest(ask, behavior, { choice, note } = {}, index) {
+  if (ask.app) return answerCard(ask, behavior, choice, index);
   const why = link.asksOf(ask.session)[0] === ask ? link.answer(ask.session, behavior, aim.since(), null, { choice, note }) : 'the request is gone';
   log(`link: ${behavior}${choice ? ` (${choice})` : ''}${note ? ' with a note' : ''} on rc_${ask.session}${why ? `: not sent, ${why}` : ''}`);
   return why;
+}
+// A permission card open in the chat on screen in the Claude app, as a request for the same page. The
+// deck knows that it is there; what it offers is read off the card when Approve is held (app-card.js).
+let appCard = null;
+function appAsk() {
+  const chat = process.platform === 'darwin' && !aimed() && activeProviderId() === 'claude' && activeHost() === 'local'
+    && D.assistantWaiting() === undefined && !D.arriving() && !appClosed('claude', 'local') && active().all.get((active().focused || {}).id);
+  // A plan is answered with its own buttons.
+  if (!chat || !chat.card || chat.onScreen === false || /ExitPlanMode/.test(chat.detail || '')) { appCard = null; return null; }
+  // The hook's word changes while one card is open (a reminder names no tool): only another tool is another card.
+  const tool = (/^Allow (.+)\?$/.exec(chat.detail || '') || [])[1];
+  if (!appCard || appCard.chat !== chat.key || (tool && appCard.tool !== tool)) {
+    appCard = { app: true, chat: chat.key, title: chat.title, tool: tool || 'Claude', label: '', summary: '', choices: [] };
+  }
+  return appCard;
+}
+// Sends one command about that card. done(ok, found): `found` is what a reading gave.
+function cardCommand(cmd, done) {
+  let found = null;
+  const id = onDone(ok => { cardReads.delete(id); done(ok, found); }, 30000);
+  if (cmd.do === 'read') cardReads.set(id, r => { found = r; });
+  runAction([{ op: 'card', ...cmd, id }], 'claude', 'local');
+}
+function readCard(ask) {
+  cardCommand({ do: 'read' }, (ok, found) => {
+    if (!found || found.error) log(`card: not read, ${(found && found.error) || (ok ? 'no answer' : 'the helper failed')}`);
+    allowPage.fill(ask, found || { error: 'not read' });
+    draw();
+  });
+}
+function cardNote(ask, k) {
+  cardCommand({ do: 'note', label: allowPage.isOpen() ? ask.label : '' }, ok => { log(`card: note ${ok ? 'opened' : 'not opened'}`); if (!ok) showAlert(k.index); });
+}
+// Once the card was read, every allow names the request it is for; before, Allow once is the shortcut.
+function answerCard(ask, behavior, picked, i) {
+  if (appAsk() !== ask) return 'the card is gone';
+  const choice = picked || (behavior === 'allow' && ask.label ? 'once' : null);
+  if (choice) cardCommand({ do: 'pick', label: ask.label, choice }, ok => { log(`card: ${choice} ${ok ? 'pressed' : 'failed'}`); if (!ok) showAlert(i); });
+  else runAction(activeProvider().actions[behavior === 'allow' ? 'approve' : 'reject'](false));
+  return null;
 }
 function answerAsk(s, behavior, i) {
   const why = link.answer(s.cliSessionId, behavior, aim.since());
@@ -473,8 +522,9 @@ function updateQuestion() {
   const { ask = null, title } = questionHere();
   if (ask !== questionShown) { questionShown = ask; questionSince = Date.now(); }
   questionPage.update(ask, { title });
-  // Permission requests only come from `claude rc` sessions: the app answers its own chats'.
-  allowPage.update(aimedAsk(), { title });
+  // A request of the `claude rc` session the keys drive, or the card of the chat on screen in the app.
+  const request = aimedAsk() || appAsk();
+  allowPage.update(request, { title: title || (request && request.title) });
 }
 // The window for "Other", and for a note. It comes to the front, and closing it brings the app from before back: that
 // is not you going to that app (see watchFrontmost).
@@ -538,7 +588,8 @@ function faceFor(b) {
   if (image) return R.pictureFace(image, label, { name: b.face, inactive });
   const symbol = pictures.get('icon', b.icon);
   if (b.face === 'blank' && !symbol && !label) return R.frame('');
-  return R.commandFace(b.face, label, { inactive, symbol });
+  const svg = R.commandFace(b.face, label, { inactive, symbol });
+  return b.single === 'approve' && b.face === 'approve' ? R.tapBadge(svg, allowPage.tap()) : svg;
 }
 
 function liveFace(b) {
@@ -1150,8 +1201,10 @@ const D = {
   tell: (s, cmd, i) => tellSession(s, cmd, i),
   answerQuestion: (ask, behavior, answers) => answerQuestion(ask, behavior, answers),
   draw: () => draw(),
-  answerRequest: (ask, behavior, more) => answerRequest(ask, behavior, more),
+  answerRequest: (ask, behavior, more, i) => answerRequest(ask, behavior, more, i),
   typeAnswer: (opts, done) => typeAnswer(opts, done),
+  readCard: ask => readCard(ask),
+  cardNote: (ask, k) => cardNote(ask, k),
   log: m => log(m),
   send: (cmds, pid, host) => runAction(cmds, pid, host),
   ok: i => showOk(i),

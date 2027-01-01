@@ -5,6 +5,10 @@
 // Taps do what they always did, and until Approve is held no other key changes. On the page a
 // choice acts at once: the hold was the second thought. Approve still allows once, Reject rejects.
 //
+// A `claude rc` request says itself what it offers. For a card of the Claude app (`ask.app`) the deck has
+// to look at the card, which takes a moment: the page opens at once with Allow once, and fill() adds
+// the rest. There a held Reject opens the card's own field for the note.
+//
 // Built like the page of a question's choices (question-page.js): it replaces whole bindings, and a
 // binding names the request it is for, so a press that began on one never answers the next.
 const C = require('./controls');
@@ -23,7 +27,7 @@ const NAMES = { once: () => t('allow.once'), always: () => t('allow.always'), au
 // How far a choice reaches, as the plugin names it (plugin/hooks/link.mjs, choicesOf).
 const CHIPS = {
   request: () => t('allow.request'), acceptEdits: () => t('allow.acceptEdits'), session: () => t('allow.session'),
-  localSettings: () => t('allow.localSettings'), projectSettings: () => t('allow.projectSettings'), userSettings: () => t('allow.userSettings'),
+  lasting: () => t('allow.lasting'), localSettings: () => t('allow.localSettings'), projectSettings: () => t('allow.projectSettings'), userSettings: () => t('allow.userSettings'),
 };
 const known = c => c && c.id !== ONCE.id && Object.hasOwn(NAMES, c.id) && Object.hasOwn(CHIPS, c.scope);
 
@@ -72,6 +76,15 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
     });
   }
 
+  // What a look at the app's card found, for the `a` it was for: { summary, choices } or { error }.
+  function fill(a, found) {
+    if (a !== ask || !open) return;
+    change(() => {
+      Object.assign(ask, { label: found.label, summary: found.error ? t('allow.unread') : found.summary, choices: found.choices || [] });
+      Object.assign(st, { at: now(), read: 0 }); // what just came up is not for a press already on its way
+    });
+  }
+
   function bind(id) {
     const b = open ? controls()[id] || {} : base(id);
     if (!ask) return b;
@@ -104,9 +117,10 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
   }
 
   // Runs one of the page's own actions, for the pressed control k. False: not one of them.
-  // `d`: { ok, alert, log, draw, answerRequest, typeAnswer }
-  //   answerRequest(ask, 'allow' or 'deny', { choice, note })   null, or why it was not sent
+  // `d`: { ok, alert, log, draw, answerRequest, typeAnswer, readCard, cardNote }
+  //   answerRequest(ask, 'allow' or 'deny', { choice, note }, index)   null, or why it was not sent
   //   typeAnswer(opts, done)                                    as for question-page.js
+  //   readCard(ask), cardNote(ask, k)                           a card of the app: look at it, open its note
   function perform(d, action, k) {
     if (!/^allow\./.test(action)) {
       if (LEAVES.includes(action)) close();
@@ -117,12 +131,20 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
     if (!ask || k.on !== st.id || (action !== 'allow.note' && open === (action === 'allow.open'))) return no('the keys changed under this press');
     const send = (behavior, more) => {
       if (now() - st.at < SETTLE_MS) return no('the choices only just came up');
-      const why = d.answerRequest(ask, behavior, more);
-      return why ? no(why) : yes();
+      const why = d.answerRequest(ask, behavior, more, k.index);
+      if (why) return no(why);
+      if (ask && ask.app) close(); // the app is slower to say that it was answered
+      return yes();
     };
     const read = step => { st.read = Math.max(0, Math.min(reading().length - 1, st.read + step)); d.draw(); return true; };
     switch (action) {
-      case 'allow.open': change(() => { open = true; st.at = now(); st.read = 0; }); return yes();
+      case 'allow.open':
+        change(() => {
+          open = true; st.at = now(); st.read = 0;
+          if (ask.app) Object.assign(ask, { label: '', summary: t('allow.reading'), choices: [] });
+        });
+        if (ask.app) d.readCard(ask);
+        return yes();
       case 'allow.close': close(); return yes();
       case 'allow.pick': return send('allow', k.option === ONCE.id ? {} : { choice: k.option });
       case 'allow.once': return send('allow', {});
@@ -130,6 +152,7 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
       case 'allow.read-next': return read(1);
       case 'allow.read-prev': return read(-1);
       case 'allow.note': {
+        if (ask.app) { d.cardNote(ask, k); return yes(); }
         if (window) return no('the window is already open');
         const mine = { close: () => {} };
         window = mine;
@@ -186,7 +209,7 @@ function createAllowPage({ base, controls, canType = () => true, changed = () =>
   // Which choice a tap on Approve is, for the circle on that key.
   const tap = () => (ask ? ONCE.id : null);
 
-  return { update, bind, perform, show, strip, tap, isOpen: () => open };
+  return { update, fill, bind, perform, show, strip, tap, isOpen: () => open };
 }
 
 module.exports = { createAllowPage, SETTLE_MS };

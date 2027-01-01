@@ -790,7 +790,7 @@ function assistantPageFace(b, view, tick) {
 }
 
 module.exports = {
-  assistantFace, assistantPageFace, questionFace, allowFace, CHOICE_ICONS, faceName, nextFace,
+  tapBadge, assistantFace, assistantPageFace, questionFace, allowFace, CHOICE_ICONS, faceName, nextFace,
   pictureFace, behindFace, shrinkPicture, stripWidget,
   markTarget, slotFace, commandFace, askFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
   toRgba, toPng, toJpeg, encodeJpeg, toDataUrl,

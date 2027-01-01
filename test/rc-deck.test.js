@@ -12,12 +12,17 @@ const ITALIAN = `import cp from 'node:child_process';
   const own = cp.execFileSync;
   cp.execFileSync = (cmd, args, ...more) => !String(cmd).endsWith('defaults') ? own(cmd, args, ...more) : args.at(-1) === 'AppleLocale' ? 'it_IT' : '( "it-IT" )';`;
 
-test('keys drive the chosen rc session', { skip: process.platform === 'win32' }, async () => {
+// Runs tools/sim-rc-deck.js in a home folder of its own, and gives back what it found.
+async function simulate(...args) {
   const home = fs.mkdtempSync('/tmp/rc-deck-'); // short, for the socket's path
-  const stdout = await new Promise((ok, no) => execFile(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(ITALIAN)}`, path.join(__dirname, '../tools/sim-rc-deck.js')],
+  const stdout = await new Promise((ok, no) => execFile(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(ITALIAN)}`, path.join(__dirname, '../tools/sim-rc-deck.js'), ...args],
     { env: { ...process.env, HOME: home }, timeout: 90000 }, (e, o, err) => (e ? no(new Error(`${e.message}\n${o}\n${err}`)) : ok(o))));
   fs.rmSync(home, { recursive: true, force: true });
-  const out = JSON.parse(stdout.split('\n').find(l => l.startsWith('RESULT ')).slice(7));
+  return JSON.parse(stdout.split('\n').find(l => l.startsWith('RESULT ')).slice(7));
+}
+
+test('keys drive the chosen rc session', { skip: process.platform === 'win32' }, async () => {
+  const out = await simulate();
   assert.equal(out.english, true);
   assert.deepEqual(out.unaimed, []);
   assert.equal(out.ringOnB, true);
@@ -50,4 +55,11 @@ test('keys drive the chosen rc session', { skip: process.platform === 'win32' },
   assert.equal(out.onScreen, true);
   assert.equal(out.justLeft, false);
   assert.deepEqual(out.afterLeavingB, { b: 0, app: 0 });
+});
+
+test('a permission card of the Claude app: held, Approve shows what it offers and Reject opens its note', { skip: process.platform === 'win32' }, async () => {
+  assert.deepEqual(await simulate('card'), {
+    plain: true, badge: true, page: true, stays: true, closed: true,
+    sent: ['note', 'read', 'pick auto Permission request: Run rm old.txt'], typed: 0,
+  });
 });

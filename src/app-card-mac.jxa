@@ -1,0 +1,56 @@
+// Reads or presses the Claude app's permission card through accessibility. What it looks for is in
+// app-card.js, which is tested without a Mac.
+//
+// Its argument is JSON, with the path of app-card.js as `lib` (sendkeys-mac.js):
+//   {"do":"read"}                                what the card offers, as JSON
+//   {"do":"pick","choice":"always","label":""}   press that choice, if the card still has that label
+//   {"do":"note","label":""}                     open the card's note field
+//
+// Chromium shows its page to accessibility clients only once AXManualAccessibility is set on the
+// app, and then takes a moment to build the tree, hence the retries (as in call-button-mac.jxa).
+ObjC.import('AppKit');
+ObjC.import('ApplicationServices');
+
+const BUNDLE = 'com.anthropic.claudefordesktop';
+function attr(el, name) {
+  const ref = Ref();
+  if ($.AXUIElementCopyAttributeValue(el, $(name), ref) !== 0) return null;
+  const v = ObjC.castRefToObject(ref[0]);
+  return v && !v.isNil() ? v : null;
+}
+const text = (el, name) => {
+  const v = attr(el, name);
+  const s = v ? ObjC.unwrap(v) : '';
+  return typeof s === 'string' ? s : '';
+};
+
+function run(argv) {
+  const cmd = JSON.parse(argv[0]);
+  if (!$.AXIsProcessTrusted()) return 'err no Accessibility permission';
+  const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(BUNDLE);
+  if (!Number(apps.count)) return 'err claude is not running';
+  const app = $.AXUIElementCreateApplication(apps.objectAtIndex(0).processIdentifier);
+  $.AXUIElementSetAttributeValue(app, $('AXManualAccessibility'), $.kCFBooleanTrue);
+  const ax = {
+    root: () => attr(app, 'AXFocusedWindow') || attr(app, 'AXMainWindow'),
+    role: el => text(el, 'AXRole'),
+    names: el => ['AXDescription', 'AXTitle'].map(a => text(el, a).trim()).filter(Boolean),
+    children: el => {
+      const v = attr(el, 'AXChildren');
+      const out = [];
+      for (let i = 0; v && i < Number(v.count); i++) out.push(v.objectAtIndex(i));
+      return out;
+    },
+    enabled: el => { const v = attr(el, 'AXEnabled'); return !v || !!ObjC.unwrap(v); },
+    press: el => $.AXUIElementPerformAction(el, $('AXPress')) === 0,
+    focus: el => $.AXUIElementSetAttributeValue(el, $('AXFocused'), $.kCFBooleanTrue),
+    wait: ms => delay(ms / 1000),
+  };
+  const source = ObjC.unwrap($.NSString.stringWithContentsOfFileEncodingError($(cmd.lib), $.NSUTF8StringEncoding, null));
+  const card = new Function(`${source}\nreturn { cardIn, read, pick, note };`)();
+  for (let i = 0; i < 6 && !card.cardIn(ax); i++) delay(0.2);
+  if (cmd.do === 'read') return JSON.stringify(card.read(ax));
+  if (cmd.do === 'pick') return card.pick(ax, cmd);
+  if (cmd.do === 'note') return card.note(ax, cmd);
+  return `err unknown ${cmd.do}`;
+}

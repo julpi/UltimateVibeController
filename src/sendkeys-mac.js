@@ -193,6 +193,17 @@ async function handle(cmd) {
       // "ok call start ..." or "ok call end ...", which the deck logs.
       return out.startsWith('ok ') ? `ok call ${out.slice(3)}` : out || 'err the call button script said nothing';
     }
+    case 'card': {
+      // The app's permission card (app-card.js). A reading is a "card" line with the command's id.
+      const focused = await osascript(focusLines(cmd.target));
+      if (focused.startsWith('err')) return focused;
+      const arg = JSON.stringify({ do: cmd.do, choice: cmd.choice, label: cmd.label, lib: path.join(__dirname, 'app-card.js') });
+      const out = await new Promise(resolve => {
+        execFile('osascript', ['-l', 'JavaScript', path.join(__dirname, 'app-card-mac.jxa'), arg], { timeout: 15000 },
+          (err, stdout, stderr) => resolve(err ? `err ${(stderr || err.message).trim().split('\n')[0]}` : stdout.trim()));
+      });
+      return out.startsWith('{') ? `card ${cmd.id} ${out}` : out || 'err the card script said nothing';
+    }
     case 'type': {
       const body = [`keystroke "${esc(cmd.text)}"`];
       if (cmd.enter) body.push('delay 0.12', `key code ${KEY_CODES.ENTER}`);

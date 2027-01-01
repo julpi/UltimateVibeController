@@ -282,6 +282,16 @@ The Mac app does not answer to the Windows shortcuts. The deck sends these inste
 | Voice | `Cmd+D` | |
 | Reject (hold) | `Cmd+A`, `Backspace` | |
 
+**Hold Approve** while a chat on screen has a permission card open to get the card's other choices on
+the session keys, as for a [`claude rc`](#remote-control-sessions-claude-rc-macos) request. The page opens at once with
+Allow once; Always allow and Allow, then Auto follow if the card offers them. The card's menu opens
+for a moment on the Mac, because that is the only way to see what is in it. **FROM NOW ON** marks a
+choice that lasts, without saying more than the card does. **Hold Reject** opens the card's own note
+field with the cursor in it, and nothing is denied until you send it. The deck presses the card's
+buttons by their names, in English or Italian, through Accessibility
+([`src/app-card.js`](src/app-card.js)), and only on the request shown on the pad. When the app ignores
+a press the key flashes red and the log says why. macOS only.
+
 `node tools/try-key.js '#.'` sends one shortcut to Claude after a 3 s countdown, to test it.
 The argument is a SendKeys string: `^` Ctrl, `+` Shift, `%` Option, `#` Cmd, plus
 `{WAIT 450}` for a pause.

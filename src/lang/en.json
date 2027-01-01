@@ -102,6 +102,9 @@
   "allow.inFull": "In full",
   "allow.once": "Allow once",
   "allow.request": "THIS REQUEST",
+  "allow.lasting": "FROM NOW ON",
+  "allow.reading": "Reading the card…",
+  "allow.unread": "Could not read the card",
   "window.reject": "Reject with note",
   "window.rejectHint": "Reject this, and tell Claude what to do instead:"
 }
