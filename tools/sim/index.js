@@ -9,8 +9,11 @@
 //   await sim.stop();
 //
 // Options: sessions (see apps.js), open (the id of the chat on screen), front (the app in front),
-// config (config.json), files ({ name: contents }, put beside it), openMs (how long a link takes to open).
+// config (config.json), files ({ name: contents }, put beside it), openMs (how long a link takes to open),
+// pad: 'real' also shows the run on the pad on the desk, with a striped band on its strip (test-sign.js).
+// The apps and sessions stay made up and presses are made here. The deck must have let go of that pad.
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { fork } = require('node:child_process');
 
@@ -18,11 +21,18 @@ const TAP_MS = 30;
 const unescape = s => s.replace(/&(amp|lt|gt|quot|apos);/g, (_, n) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[n]));
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-async function startSim({ sessions = [], open = null, front = 'claude', config = {}, files = {}, openMs = 0 } = {}) {
+// Whether the deck of the person at this computer is running, and so has the pad.
+function deckRuns(home = os.userInfo().homedir) {
+  try { process.kill(Number(fs.readFileSync(path.join(home, 'Library', 'Application Support', 'ClaudeDeck', 'deck.pid'), 'utf8')) || NaN, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
+// `hid`: what reaches the real pad, for tests of this file.
+async function startSim({ sessions = [], open = null, front = 'claude', config = {}, files = {}, openMs = 0, pad = 'made-up', hid = 'node-hid' } = {}) {
+  if (pad === 'real' && hid === 'node-hid' && deckRuns()) throw new Error('the deck is running and has the pad: ask whoever uses it before stopping it');
   // Short, because the path of a socket goes in here, and those have to be.
   const home = fs.mkdtempSync('/tmp/sim-');
   const child = fork(path.join(__dirname, 'deck.js'), [], {
-    env: { ...process.env, HOME: home, DECK_SIM: home }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], execArgv: [],
+    env: { ...process.env, HOME: home, DECK_SIM: home, DECK_SIM_PAD: pad === 'real' ? hid : '' }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], execArgv: [],
   });
   const faces = {};
   const sent = [];
@@ -131,4 +141,4 @@ async function startSim({ sessions = [], open = null, front = 'claude', config =
   return sim;
 }
 
-module.exports = { startSim };
+module.exports = { startSim, deckRuns };

@@ -9,6 +9,7 @@
     "probe": "node tools/probe.js",
     "faces": "node tools/faces.js",
     "sim": "node tools/sim/browser.js",
+    "qa": "node tools/qa.js",
     "check:config": "node tools/check-config-example.js",
     "readme": "node tools/readme-tables.js",
     "test": "node --test"
