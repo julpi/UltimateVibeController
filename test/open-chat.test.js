@@ -119,6 +119,19 @@ test('a log rewritten in place, and longer than before by the next look, is read
   assert.equal(l.sure(), true);
 });
 
+test('a log rewritten in place with the same end is told by the line that named the chat', () => {
+  const END = `2026-12-31 20:00:00 [info] ${'the same '.repeat(40)}\n`;
+  for (const more of ['', END]) {
+    const l = log(FOCUS('local_a') + END);
+    l.read();
+    l.add(END);
+    assert.equal(l.read(), 'local_a');
+    fs.writeFileSync(l.file, FOCUS('local_b') + END + END + more);
+    assert.equal(l.read(), 'local_b');
+    assert.equal(l.sure(), true);
+  }
+});
+
 test('a line written in two parts counts once it is whole', () => {
   const l = log(FOCUS('local_a'));
   l.read();

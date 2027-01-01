@@ -14,25 +14,29 @@ const LINE = /LocalSessions\.setFocusedSession: sessionId=(\S+)/;
 const STARTED = /\[startup-perf\] main window created/;
 const SENT = /LocalSessions\.sendMessage: sessionId=(local_[\w-]+)/;
 const MARK = 256; // enough to hold a line with its time, which no other log has
-const START = { pos: 0, mark: Buffer.alloc(0) };
+const START = { pos: 0, mark: Buffer.alloc(0), named: null };
 
 function createOpenChat(dirs) {
   let chat;          // the answer so far
   let ok = false;    // whether the log could be read, the last time
   let gap = false;   // whether lines may be missing since the last one that named a chat
-  let at = null;     // where reading stopped: { file, ino, pos, mark }; mark: the bytes just before pos
+  let at = null;     // where reading stopped: { file, ino, pos, mark, named }; mark: the bytes just before
+                     // pos; named: the last line there that named a chat, { pos, line }
 
+  // Returns the last line that named a chat.
   function take(text) {
+    let named = null;
     for (const l of text.split('\n')) {
       const m = LINE.exec(l);
-      if (m) { chat = m[1] === 'null' ? null : m[1]; gap = false; }
-      else if (STARTED.test(l)) { chat = null; gap = false; }
+      if (m) { chat = m[1] === 'null' ? null : m[1]; gap = false; named = l; }
+      else if (STARTED.test(l)) { chat = null; gap = false; named = l; }
       else if (chat !== undefined) {
         // You can only write in the chat on screen, so this line and the ones above disagree.
         const s = SENT.exec(l);
         if (s && s[1] !== chat) chat = undefined;
       }
     }
+    return named;
   }
   // Takes the whole lines from where reading stopped; returns where the next read starts. Other bytes
   // before that place: the file was written anew, whatever its size, so all of it is new.
@@ -40,20 +44,20 @@ function createOpenChat(dirs) {
     let fd;
     try {
       fd = fs.openSync(file, 'r');
-      const all = pos => {
-        const buf = Buffer.alloc(Math.max(0, fs.fstatSync(fd).size - pos));
-        return buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, pos));
-      };
-      let { pos, mark } = from;
-      let got = all(pos - mark.length);
-      if (!got.subarray(0, mark.length).equals(mark)) {
+      const bytes = (pos, n) => { const buf = Buffer.alloc(Math.max(0, n)); return buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, pos)); };
+      const { size } = fs.fstatSync(fd);
+      let { pos, mark, named } = from;
+      let got = bytes(pos - mark.length, size - pos + mark.length);
+      if (!got.subarray(0, mark.length).equals(mark) || (named && !bytes(named.pos, named.line.length).equals(named.line))) {
         gap = true;
-        [pos, mark] = [0, START.mark];
-        got = all(0);
+        ({ pos, mark, named } = START);
+        got = bytes(0, size);
       }
+      const base = pos - mark.length; // where got begins
       const end = Math.max(mark.length, got.lastIndexOf(10) + 1);
-      take(got.toString('utf8', mark.length, end));
-      return { pos: pos - mark.length + end, mark: Buffer.from(got.subarray(Math.max(0, end - MARK), end)) };
+      const line = take(got.toString('utf8', mark.length, end));
+      if (line !== null) named = { pos: base + got.lastIndexOf(line, end), line: Buffer.from(line) };
+      return { pos: base + end, mark: Buffer.from(got.subarray(Math.max(0, end - MARK), end)), named };
     } catch { ok = false; return from; } finally { if (fd !== undefined) fs.closeSync(fd); }
   }
   const stat = file => { try { return fs.statSync(file); } catch { return null; } };
