@@ -138,7 +138,7 @@ async function qa({ repo, number, pull, reviewed, status, work, feature = '', wo
 function report({ checks, tester }, log) {
   for (const c of checks.filter(x => !x.passed)) log(`\nFAILED ${c.kind}: ${c.name}\n${c.why}`);
   const usd = checks.reduce((n, c) => n + (c.usd || 0), 0);
-  if (usd) log(`The checks with real Claude used $${usd.toFixed(2)}.`);
+  if (usd) log(`The checks with real Claude used ${usd < 0.01 ? 'less than $0.01' : `$${usd.toFixed(2)}`}.`);
   if (!tester) return;
   log(`\nThe tester${tester.cost ? ` (${tester.cost})` : ''}: ${tester.summary}`);
   for (const t of tester.tried) log(`${t.ok ? 'ok  ' : 'FAIL'} ${t.what}: ${t.saw}`);
