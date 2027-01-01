@@ -166,6 +166,15 @@ test('a button that answers a request is offered no double or triple press, and 
   }
 });
 
+test('a control made to answer loses a double or triple press set to "none" as well', () => {
+  for (const id of ['key10', 'knob', 'round1']) for (const answer of ['approve', 'reject']) {
+    const d = start();
+    d.controls[id] = { ...d.controls[id], double: 'none', triple: 'none' };
+    const after = ok(E.set(d, id, 'single', answer)).controls[id];
+    assert.ok(!('double' in after) && !('triple' in after), `${id} ${answer}`);
+  }
+});
+
 test('what cannot be set is refused', () => {
   const no = (...a) => assert.equal(E.set(start(), ...a).why, 'notHere', a.join(' '));
   no('key7', 'single', 'launch');

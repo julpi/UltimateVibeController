@@ -44,3 +44,22 @@ test('an answer neither waits for a second tap nor is given by one meant for som
   await sim.tap('key10');
   await sim.until(() => sim.session('login').state === 'working', 2000);
 });
+
+test('a knob changed to Reject in edit mode answers at once, though its double press was set to "none"', async t => {
+  const sim = await startSim({
+    sessions, open: 'login',
+    config: { tapWindowMs: 4000, layout: { version: 1, controls: { knob: { single: 'stop', double: 'none', triple: 'none' } } } },
+  });
+  t.after(() => sim.stop());
+  let told = null;
+  sim.onWindow = m => { if (m.op === 'edit' && 'on' in m) told = m; };
+  const edit = async (m, ok) => { told = null; await sim.window({ op: 'edit', ...m }); await sim.until(() => told && ok(told)); };
+  await sim.window({ op: 'open' });
+  await edit({ do: 'start' }, m => m.on);
+  await edit({ do: 'set', id: 'knob', field: 'single', value: 'reject' }, m => m.on);
+  await edit({ do: 'save' }, m => m.on === false);
+  await sim.until(() => sim.log.some(l => /layout reloaded/.test(l)));
+  await wait(1500);
+  await sim.tap('knob');
+  await sim.until(() => sim.session('login').state === 'done', 2000);
+});

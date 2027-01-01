@@ -57,13 +57,13 @@ const fresh = (face, slot) => ({ face, ...(BUTTONS[face].slot ? { slot } : {}), 
 
 // The presses a control may not have next to its others, with the reason: { <gesture>: why }. What says
 // Reject, by its face or its tap, never approves. And where the tap answers a request, a double or triple
-// press would either hold up the answer or give it, when its first tap comes.
+// press would either hold up the answer or give it, when its first tap comes. Even "none" holds it up.
 const ANSWERS = ['approve', 'reject'];
 const PRESSES = [...C.GESTURES, ...C.TURNS];
 function unsafe(b) {
   const out = {};
   if (b.face === 'reject' || b.single === 'reject') for (const g of PRESSES) if (b[g] === 'approve') out[g] = 'a control that says Reject cannot approve';
-  if (ANSWERS.includes(b.single)) for (const g of ['double', 'triple']) if (b[g] && b[g] !== 'none') out[g] ??= `a control whose tap is ${b.single} has no ${g} press`;
+  if (ANSWERS.includes(b.single)) for (const g of ['double', 'triple']) if (b[g]) out[g] ??= `a control whose tap is ${b.single} has no ${g} press`;
   return out;
 }
 

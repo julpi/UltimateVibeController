@@ -75,7 +75,7 @@ function foldGestures(controls, gestures, skip, problems) {
 function safeAnswers(controls, setBy, problems) {
   for (const [id, b] of Object.entries(controls)) {
     for (const [g, why] of Object.entries(B.unsafe(b))) {
-      problems.push(`${setBy.get(id)?.where || `layout.controls.${id}`}.${g}: ${why}; ignored`);
+      if (b[g] !== 'none') problems.push(`${setBy.get(id)?.where || `layout.controls.${id}`}.${g}: ${why}; ignored`);
       delete b[g];
     }
   }

@@ -328,3 +328,10 @@ test('a tap that answers a request has no double or triple press: it could not t
   assert.equal(r.controls.key8.double, undefined);
   for (const where of ['key7.double', 'round1.triple', 'knob.double', 'key8.double']) assert.ok(r.problems.some(p => p.includes(where)), where);
 });
+
+test('"none" as the double or triple press of an answer is left out too, without a word: it would hold the tap up', () => {
+  const r = resolve({ layout: { version: 1, controls: { key7: { single: 'approve', double: 'none' }, knob: { single: 'reject', double: 'none', triple: 'none', left: 'ship' } } } });
+  assert.deepEqual(r.controls.key7, { face: 'approve', single: 'approve' });
+  assert.deepEqual(r.controls.knob, { single: 'reject', left: 'ship' });
+  assert.deepEqual(r.problems, []);
+});
