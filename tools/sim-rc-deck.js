@@ -177,6 +177,24 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   out.same.changed = seen.size > 1 && faces[7] === looked;
   await key(8);
   out.same.answered = said.slice(had);
+  // Three in a row: the third comes while the key still says that the second one is new.
+  write('b', 'input', 'PermissionRequest');
+  const x = ask('again');
+  await sleep(1200);
+  const before3 = said.length;
+  x.destroy();
+  const y = ask('again');
+  for (const end = Date.now() + 1000; !faces[7].includes('opacity="0.28"') && Date.now() < end;) await sleep(5);
+  Deck.prototype.setKeyImage = async () => false;
+  y.destroy();
+  ask('again');
+  await sleep(1200);
+  await key(8);
+  out.same.third = said.slice(before3);
+  Deck.prototype.setKeyImage = putAll;
+  await sleep(1500);
+  await key(8);
+  out.same.thirdAfter = said.slice(before3);
   Deck.prototype.setKeyImage = putAll;
   watcher.write(`apps ${JSON.stringify({ names: ['Claude'], bundles: ['com.anthropic.claudefordesktop'] })}\n`);
   await sleep(300);

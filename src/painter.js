@@ -75,4 +75,19 @@ function createPainter({ encode, send, log = () => {}, later = setImmediate }) {
   };
 }
 
-module.exports = { createPainter };
+// The color a key takes when it turns to another request. `kind(target, ask)`: two in turn, so a request
+// that comes while the last one is still shown as new looks different too, and the pad has to take it.
+function createTints() {
+  const last = new Map(); // target -> { ask, kind }
+  return {
+    kind(target, ask) {
+      const l = last.get(target);
+      if (l && l.ask === ask) return l.kind;
+      const kind = l && l.kind === 'new' ? 'newer' : 'new';
+      last.set(target, { ask, kind });
+      return kind;
+    },
+  };
+}
+
+module.exports = { createPainter, createTints };

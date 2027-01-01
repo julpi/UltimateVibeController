@@ -53,7 +53,7 @@ const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assist
 const { createProjectPage, canGroup } = require('./project-page');
 const { createPushToTalk } = require('./push-to-talk');
 const { createVirtualPad, page: virtualPadPage } = require('./virtual-pad');
-const { createPainter } = require('./painter');
+const { createPainter, createTints } = require('./painter');
 const { createFreeze } = require('./freeze');
 const { createEditor } = require('./virtual-pad/editor');
 const { helpOf } = require('./virtual-pad/help');
@@ -408,7 +408,8 @@ const painter = createPainter({
   },
   log: m => log(m),
 });
-const flash = new Map();     // key index -> { kind: 'ok'|'alert'|'new', until }
+const flash = new Map();     // key index -> { kind: 'ok'|'alert'|'new'|'newer', until }
+const tints = createTints();
 
 let effortPick = null;
 let effortPickAt = 0;
@@ -673,7 +674,7 @@ function dimIfUnavailable(svg, action) {
 
 // A pressed key gets a brief tint so you can see the deck registered it.
 function flashOverlay(svg, kind) {
-  const c = { alert: R.COLORS.error, new: R.COLORS.input }[kind] || R.COLORS.done;
+  const c = { alert: R.COLORS.error, new: R.COLORS.input, newer: R.COLORS.working }[kind] || R.COLORS.done;
   return svg.replace(/<\/svg>$/, `<rect width="100%" height="100%" fill="${c}" opacity="0.28"/></svg>`);
 }
 
@@ -813,7 +814,9 @@ function draw() {
     // the pad has that, a press does nothing (unseen).
     const ask = askOn(b);
     const before = deck && (painter.standsFor(k.index) || {}).ask;
-    if (ask && before && before !== ask && (flash.get(k.index) || {}).kind !== 'ok') flash.set(k.index, { kind: 'new', until: now + 350 });
+    if (ask && before && before !== ask && (flash.get(k.index) || {}).kind !== 'ok') {
+      flash.set(k.index, { kind: tints.kind(k.index, ask), until: now + 350 });
+    }
     const f = flash.get(k.index);
     if (f) {
       if (f.until > now) svg = flashOverlay(svg, f.kind);

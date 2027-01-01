@@ -1,7 +1,7 @@
 // Faces go on the pad one at a time, the newest only, and the pressed key first.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createPainter } = require('../src/painter');
+const { createPainter, createTints } = require('../src/painter');
 
 function rig() {
   const r = { encoded: [], sent: [], turns: [], log: [] };
@@ -110,4 +110,26 @@ test('a face the pad did not get does not count, and is sent again', async () =>
   r.p.show(0, 'b', false, 'b'); r.all(); await settle();
   assert.equal(r.p.standsFor(0), 'b');
   assert.equal(r.sent.length, 3);
+});
+
+test('two new requests in a row never look the same, so the second waits for its own picture', async () => {
+  const r = rig();
+  const tints = createTints();
+  r.sending = () => Promise.resolve(r.ok);
+  r.ok = true;
+  const show = ask => r.p.show(7, `approve ${tints.kind(7, ask)}`, true, { ask });
+  const settle = async () => { r.all(); await new Promise(f => setImmediate(f)); };
+  show(1); await settle();
+  show(2); await settle();
+  show(2); await settle(); // drawn again: the same picture
+  assert.equal(r.sent.length, 2);
+  assert.equal(r.p.standsFor(7).ask, 2);
+  r.ok = false; // the pad does not take the next one
+  show(3);
+  assert.equal(r.p.standsFor(7).ask, 2);
+  await settle();
+  assert.equal(r.p.standsFor(7).ask, 2);
+  r.ok = true;
+  show(3); await settle();
+  assert.equal(r.p.standsFor(7).ask, 3);
 });
