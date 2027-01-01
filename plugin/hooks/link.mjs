@@ -114,6 +114,16 @@ function askDeck(ev) {
   });
 }
 
+// Tells the deck that a request waits on the phone, for as long as it does: Claude Code ends this hook
+// when the request is answered, and the deck hangs up when the session works again. It never decides.
+function holdOpen(ev) {
+  const sock = net.connect(SOCKET);
+  sock.on('error', () => process.exit(0));
+  sock.on('close', () => process.exit(0));
+  sock.on('connect', () => sock.write(JSON.stringify({ type: 'elsewhere', session: ev.session_id, tool: ev.tool_name || 'tool' }) + '\n'));
+  sock.resume();
+}
+
 // One line to the deck for the session's life, reopened when the deck restarts. Ends with its parent.
 function bridge(session) {
   const parent = process.ppid;
@@ -140,10 +150,11 @@ function main() {
   const input = JSON.parse(readStdin() || '{}');
   if (mode === 'tell') return tell(input);
   if (!input.session_id || input.agent_id && mode === 'event') return;
-  if (mode === 'permission' && appOnly(input)) return writeState(input, stateFor(input));
   const next = stateFor(input);
   if (next) writeState(input, next);
-  if (mode === 'permission' && !WAITING_TOOLS.has(input.tool_name)) askDeck(input);
+  if (mode !== 'permission') return;
+  if (appOnly(input)) return holdOpen(input);
+  if (!WAITING_TOOLS.has(input.tool_name)) askDeck(input);
 }
 // Imported by the tests, run by the hooks.
 if (['event', 'permission', 'bridge', 'tell'].includes(mode)) { try { main(); } catch { process.exit(0); } }

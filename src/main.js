@@ -28,7 +28,7 @@ const C = require('./controls');
 const A = require('./actions');
 const Layout = require('./layout');
 const { Deck, isPresent } = require('./device');
-const { Store, loadConfig, configError, configStamp, DECK_DIR, STATE_DIR, CONFIG_FILE, readJson } = require('./store');
+const { Store, snapshot: takeSnapshot, loadConfig, configError, configStamp, DECK_DIR, STATE_DIR, CONFIG_FILE, readJson } = require('./store');
 const { createLayoutWatch } = require('./layout-watch');
 const { createPictures } = require('./pictures');
 const { writeEditorFiles } = require('./editor-files');
@@ -160,7 +160,7 @@ function getStore(pid, host) {
   let st = stores.get(key);
   if (st) return st;
   if (host === 'local') {
-    st = new Store(log, 'local', null, pid);
+    st = new Store(log, 'local', pid === 'claude' ? () => link.withWaiting(takeSnapshot(loadConfig(), pid)) : null, pid);
   } else {
     const urlPath = pid === 'claude' ? '/snapshot' : `/snapshot?provider=${encodeURIComponent(pid)}`;
     st = new Store(log, host, () => {

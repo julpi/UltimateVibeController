@@ -13,6 +13,7 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
   const file = path.join(dir, 'link.sock');
   const sessions = new Map(); // session id -> its command connection
   const asks = [];            // waiting requests, oldest first: { session, tool, summary, at, sock }
+  const phone = [];           // requests only the phone can answer: { session, tool, at, sock }
   const waiting = new Map();  // command id -> callback(ok, message)
   const models = new Map();   // session id -> the model it last said it uses
   // session id -> { level, was }: effort set from here. Claude Code only tells its hooks the effort,
@@ -28,7 +29,7 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
   // waits, the session is at work again. Its state file said "input" and nothing else would
   // correct it until the tool finishes, which can take minutes.
   function settle(session) {
-    if (asks.some(a => a.session === session)) return;
+    if ([...asks, ...phone].some(a => a.session === session)) return;
     correct(session, st => st.state === 'input' && st.event === 'PermissionRequest', 'working');
   }
 
@@ -62,6 +63,10 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
       sock.ask = { session: m.session, tool: String(m.tool || 'tool'), summary: String(m.summary || ''), at: now(), sock };
       asks.push(sock.ask);
       log(`link: ${m.session} asks to use ${sock.ask.tool}`);
+    } else if (m.type === 'elsewhere' && m.session) {
+      sock.phone = { session: m.session, tool: String(m.tool || 'tool'), at: now(), sock };
+      phone.push(sock.phone);
+      log(`link: ${m.session} waits on the phone to use ${sock.phone.tool}`);
     } else if (m.type === 'ack') {
       const cb = waiting.get(m.id);
       waiting.delete(m.id);
@@ -75,7 +80,7 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
       if (m.model) models.set(m.session, m.model);
       // It waited on someone and no longer does: whatever the keys still offer was answered elsewhere.
       if (m.status === 'idle' || (m.status === 'busy' && was.status === 'waiting')) {
-        for (const a of asksOf(m.session)) a.sock.destroy();
+        for (const a of [...asks, ...phone]) if (a.session === m.session) a.sock.destroy();
       }
       if (m.status === 'idle') idled(m.session);
     } else return;
@@ -91,10 +96,11 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
       log(`link: session ${sock.session} disconnected`);
       onChange();
     }
-    const i = asks.indexOf(sock.ask);
-    if (i !== -1) {
-      asks.splice(i, 1);
-      settle(sock.ask.session);
+    for (const [list, a] of [[asks, sock.ask], [phone, sock.phone]]) {
+      const i = list.indexOf(a);
+      if (i === -1) continue;
+      list.splice(i, 1);
+      settle(a.session);
       onChange();
     }
   }
@@ -129,7 +135,7 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
     if (!server) return;
     server.close();
     for (const s of sessions.values()) s.destroy();
-    for (const a of [...asks]) a.sock.destroy();
+    for (const a of [...asks, ...phone]) a.sock.destroy();
     try { fs.unlinkSync(file); } catch {}
   }
 
@@ -144,6 +150,18 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
   }
 
   const asksOf = session => asks.filter(a => a.session === session);
+
+  const elsewhere = session => phone.find(a => a.session === session) || null;
+
+  // A snapshot in which a session with a request on the phone waits, whatever its state file says:
+  // another tool of the same turn writes "working" there when it finishes.
+  function withWaiting(snap) {
+    const hooks = (snap.hooks || []).map(h => {
+      const a = h.linked && h.state === 'working' && elsewhere(h.cliSessionId);
+      return a ? { ...h, state: 'input', detail: `Allow ${a.tool}?`, at: a.at } : h;
+    });
+    return { ...snap, hooks };
+  }
 
   // Answers the request the keys show for this session (its oldest). `shownSince`: when the keys
   // turned to this session.
@@ -161,7 +179,7 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now }) {
   }
 
   return {
-    start, stop, send, answer, asksOf, file,
+    start, stop, send, answer, asksOf, elsewhere, withWaiting, file,
     status: session => (states.get(session) || {}).status || '',
     connected: session => sessions.has(session),
     ids: () => [...sessions.keys()],
