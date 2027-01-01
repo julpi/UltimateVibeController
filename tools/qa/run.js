@@ -54,6 +54,7 @@ async function one(check, kind, { tree, sessions, model, realModel, answerMs, pa
   const slow = [];
   const at = Date.now();
   let claude = null;
+  const usd = () => (kind === 'real' && claude ? { usd: claude.spent() } : {});
   const sim = await startSim({ pad, ...(mock || check.beside ? { sessions, open: check.open || 'login' } : {}) });
   try {
     const hand = hands(sim, slow, answerMs);
@@ -63,11 +64,11 @@ async function one(check, kind, { tree, sessions, model, realModel, answerMs, pa
     await check.run({ sim, claude, ready, ...hand });
     const faults = [...await sim.faults(), ...sim.log.filter(l => WRONG.test(l)), ...slow];
     if (faults.length) throw new Error(faults.slice(0, 5).join('\n'));
-    return { name: check.name, kind, passed: true, ms: Date.now() - at };
+    return { name: check.name, kind, passed: true, ms: Date.now() - at, ...usd() };
   } catch (e) {
     if (claude) claude.check();
     if (e instanceof Unavailable || /Unavailable|did not answer/.test(e.message)) throw e;
-    return { name: check.name, kind, passed: false, ms: Date.now() - at, why: e.message };
+    return { name: check.name, kind, passed: false, ms: Date.now() - at, ...usd(), why: e.message };
   } finally {
     if (claude) await claude.stop();
     await sim.stop();

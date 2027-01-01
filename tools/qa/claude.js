@@ -62,9 +62,14 @@ async function startClaude({ sim, plugin, url = '', model = 'haiku', env = proce
       if (bad) throw new Unavailable(`Claude did not answer: ${bad.result || bad.api_error_status || 'not signed in?'}`);
       if (over) throw new Unavailable(over);
     },
+    // What it has cost so far, at the price without a plan.
+    spent: () => Math.max(0, ...messages.map(m => m.total_cost_usd || 0)),
+    // Asked first: killed outright, it leaves its entry in the list of running sessions.
     async stop() {
-      if (!over) child.kill('SIGKILL');
+      if (!over) child.kill('SIGTERM');
+      const late = setTimeout(() => child.kill('SIGKILL'), 3000);
       await gone;
+      clearTimeout(late);
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };

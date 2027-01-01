@@ -737,8 +737,9 @@ tests what pull request 24 changes, and only that, as a person would use it: mer
 kind is always done. A change to what the deck does brings its own checks.
 
 The result is the status `qa` on the pull request's last commit. It passes only if all parts did, every
-pressed key reacted within 200 ms, and nothing is left unseen that could send an answer to the wrong
-place: such a point has to be tried by a person. A pass holds while the merged result stays the same.
+pressed key reacted within 200 ms, and the change leaves nothing unseen that could send an answer to the wrong
+place. Such a point waits for a person: once they have tried it and said it was fine,
+`npm run qa -- 24 --tried "what was done and seen"` makes it a pass. A pass holds while the merged result stays the same.
 Exit code 0 passed, 2 failed, 1 it broke.
 
 `real` and `tester` need Claude Code signed in on the computer it runs on, and use a little of its plan; the

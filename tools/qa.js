@@ -8,6 +8,8 @@
 //   node tools/qa.js 24 --full          everything. Slow and costly: for a release, when asked for
 //   ... --on pad                        on the pad on the desk instead of a simulated one, which shows the run with
 //                                       a striped band. The deck must be stopped, so ask its owner each time
+//   node tools/qa.js 24 --tried "what was done and seen"       a person has tried what the last run left to them,
+//                                       and it was fine: only when they said so. That makes it a pass
 //   ... --try                           the same without telling GitHub or keeping the result
 //   ... --only mock,scripted            some parts, for work on the change itself; implies --try
 //
@@ -48,8 +50,8 @@ function choose(checks, words) {
 
 // pull(): the pull request as GitHub gives it. status(sha, state, text, context): tells GitHub.
 // work: how each part is done, { tests, checks, tester }, for tests of this file.
-async function qa({ repo, number, pull, status, work, feature = '', words = [], full = false, pad = 'made-up', only = null, trial = !!only, log = console.log, env = process.env }) {
-  if (!full && !feature && !only) throw new Error('say what to test: --feature "what it changes, and what a person does with it". Everything is --full, for a release');
+async function qa({ repo, number, pull, status, work, feature = '', words = [], full = false, pad = 'made-up', tried = '', only = null, trial = !!only, log = console.log, env = process.env }) {
+  if (!full && !feature && !only && !tried) throw new Error('say what to test: --feature "what it changes, and what a person does with it". Everything is --full, for a release');
   const git = (...args) => execFileSync('git', args, { cwd: repo, env, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const p = pull();
   if (!p.head.repo || p.head.repo.full_name !== p.base.repo.full_name) throw new Error(`#${number} comes from another repository: its code is not run here`);
@@ -66,8 +68,9 @@ async function qa({ repo, number, pull, status, work, feature = '', words = [], 
   const done = (entry, again) => {
     const { checks, tester } = entry;
     const good = checks.filter(c => c.passed).length;
+    const waits = tester && !tester.passed && !tester.why;
     const said = entry.conflict ? `It conflicts with ${p.base.ref} ${base.slice(0, 7)}`
-      : `${entry.full ? 'Everything' : 'The feature'} on the ${entry.pad === 'real' ? 'real pad' : 'simulator'}: ${good} of ${checks.length} checks${tester ? `, tester: ${tester.passed ? `passed, ${tester.steps} steps` : tester.why || `waits for a person to try ${tester.waiting.length}`}` : ''}, ${merged}`;
+      : `${entry.full ? 'Everything' : 'The feature'} on the ${entry.pad === 'real' ? 'real pad' : 'simulator'}: ${good} of ${checks.length} checks${tester ? `, tester: ${tester.passed ? `passed, ${tester.steps} steps` : waits && entry.tried ? `passed, and a person tried ${tester.waiting.length}` : tester.why || `waits for a person to try ${tester.waiting.length}`}` : ''}, ${merged}`;
     tell(entry.passed ? 'success' : 'failure', said);
     log(`#${number} at ${head.slice(0, 7)}: ${entry.passed ? 'passed' : 'FAILED'}${again ? ' before, and nothing has changed' : ''}. ${said}`);
     if (!again || !entry.passed) report(entry, log);
@@ -78,6 +81,17 @@ async function qa({ repo, number, pull, status, work, feature = '', words = [], 
   try { tree = git('merge-tree', '--write-tree', base, head).split('\n')[0]; } catch (e) {
     if (e.status !== 1) throw e;
     return done({ head, base, tree: '', conflict: true, passed: false, checks: [] });
+  }
+  const keep = entry => {
+    fs.writeFileSync(`${file}.new`, `${JSON.stringify([...past, entry], null, 2)}\n`);
+    fs.renameSync(`${file}.new`, file);
+  };
+  if (tried) {
+    const last = past.findLast(e => e.tree === tree);
+    if (!last || last.passed || !last.checks.every(c => c.passed) || !last.tester || last.tester.why) throw new Error('the last run of this version left nothing that only a person has to try');
+    const entry = { ...last, head, passed: true, tried, at: new Date().toISOString() };
+    keep(entry);
+    return done(entry);
   }
   const before = !trial && past.findLast(e => e.tree === tree && (pad !== 'real' || e.pad === 'real') && (e.full || (!full && e.feature === feature)));
   if (before && before.passed) return done({ ...before, head }, true);
@@ -98,12 +112,9 @@ async function qa({ repo, number, pull, status, work, feature = '', words = [], 
     if (kinds.length) await work.checks({ tree: copy, kinds, pad, words: full || (only && !words.length) ? null : words, told });
     // A person would not go on with a deck that fails the basics.
     const sound = checks.every(c => c.passed);
-    const tester = parts.includes('tester') && sound ? await work.tester({ tree: copy, pad, pull: p, ...(full ? { diff: git('diff', base, commit) } : { feature }) }) : null;
+    const tester = parts.includes('tester') && sound ? await work.tester({ tree: copy, pad, pull: p, covered: checks.filter(c => c.kind !== 'tests').map(c => c.name), ...(full ? { diff: git('diff', base, commit) } : { feature }) }) : null;
     const entry = { head, base, tree, full, feature, pad, passed: sound && (tester ? tester.passed : !parts.includes('tester')), at: new Date().toISOString(), checks, tester };
-    if (!trial) {
-      fs.writeFileSync(`${file}.new`, `${JSON.stringify([...past, entry], null, 2)}\n`);
-      fs.renameSync(`${file}.new`, file);
-    }
+    if (!trial) keep(entry);
     return done(entry);
   } catch (e) {
     tell('error', 'QA did not finish: run it again');
@@ -116,10 +127,13 @@ async function qa({ repo, number, pull, status, work, feature = '', words = [], 
 
 function report({ checks, tester }, log) {
   for (const c of checks.filter(x => !x.passed)) log(`\nFAILED ${c.kind}: ${c.name}\n${c.why}`);
+  const usd = checks.reduce((n, c) => n + (c.usd || 0), 0);
+  if (usd) log(`The checks with real Claude used $${usd.toFixed(2)}.`);
   if (!tester) return;
   log(`\nThe tester${tester.cost ? ` (${tester.cost})` : ''}: ${tester.summary}`);
   for (const t of tester.tried) log(`${t.ok ? 'ok  ' : 'FAIL'} ${t.what}: ${t.saw}`);
   for (const f of tester.findings) log(`\n[${f.severity}] ${f.title}\n  steps: ${f.steps}\n  expected: ${f.expected}\n  saw: ${f.saw}`);
+  if ((tester.untried || []).length) log(`\nNot tried:\n${tester.untried.map(t => `- ${t}`).join('\n')}`);
   if (tester.not_verified.length) log('\nNot verified:');
   for (const n of tester.not_verified) log(`- ${n.what}: ${n.why}${n.wrong_place ? ' COULD SEND AN ANSWER TO THE WRONG PLACE: a person has to try it' : ''}`);
 }
@@ -171,7 +185,7 @@ if (require.main === module) {
   const [, name] = /[/:]([^/:]+\/[^/]+?)(?:\.git)?$/.exec(url);
   const gh = (...a) => JSON.parse(execFileSync('gh', ['api', ...a], { encoding: 'utf8', maxBuffer: 1 << 28 }));
   qa({
-    repo: ROOT, number, only, feature: after('--feature'), words: list('--checks'), full: args.includes('--full'), pad: on === 'pad' ? 'real' : 'made-up', trial: !!only || args.includes('--try'), work,
+    repo: ROOT, number, only, feature: after('--feature'), words: list('--checks'), full: args.includes('--full'), tried: after('--tried'), pad: on === 'pad' ? 'real' : 'made-up', trial: !!only || args.includes('--try'), work,
     pull: () => gh(`repos/${name}/pulls/${number}`),
     status: (sha, state, description, context) => gh('-X', 'POST', `repos/${name}/statuses/${sha}`, '-f', `state=${state}`, '-f', `context=${context}`, '-f', `description=${description}`),
   }).then(out => process.exit(out.passed ? 0 : 2), e => { console.error(`QA did not finish: ${e.message}`); process.exit(1); });

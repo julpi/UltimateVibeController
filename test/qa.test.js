@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { qa, choose } = require('../tools/qa');
-const { judge } = require('../tools/qa/tester');
+const { judge, desk } = require('../tools/qa/tester');
 const { answer } = require('../tools/qa/model');
 const { CHECKS } = require('../tools/qa/checks');
 const { KINDS } = require('../tools/qa/run');
@@ -130,6 +130,32 @@ test('what the tester finds, or could not see and matters, keeps it from passing
   tester = { ...tester, passed: false, why: '1 finding', findings: [{ severity: 'high', title: 't', steps: 's', expected: 'e', saw: 'w' }] };
   assert.equal((await run()).passed, false);
   assert.equal(told.at(-1).state, 'failure');
+});
+
+test('what only a person can try waits for them, and passes once they have', async () => {
+  await assert.rejects(run({ tried: 'looked' }), /left nothing/);
+  tester = { ...tester, passed: false, why: '', not_verified: [{ what: 'w', why: 'y', wrong_place: true }], waiting: [{ what: 'w' }] };
+  assert.equal((await run()).passed, false);
+  assert.match(told.at(-1).text, /waits for a person to try 1/);
+  ran.length = 0;
+  assert.equal((await run({ feature: '', tried: 'clicked Approve in the window' })).passed, true);
+  assert.match(told.at(-1).text, /a person tried 1/);
+  assert.equal((await run()).passed, true);
+  assert.deepEqual(ran, []);
+  onPull('new', 'two');
+  await assert.rejects(run({ tried: 'looked' }), /left nothing/);
+});
+
+test('the tester sees what came and went between two commands, and runs out of them', async () => {
+  const at = desk({ tree: path.join(__dirname, '..'), folder: dir, most: 4 });
+  await at.open();
+  try {
+    await at.run(['hand', 'window']);
+    await at.run(['keyboard', 'on']);
+    assert.match(await at.run(['press', 'key8']), /since the last command: .*the window gave it back/);
+    assert.match(await at.run(['open', 'docs']), /since the last command: .*key8 flashed red/);
+    await assert.rejects(at.run(['look']), /Write your report/);
+  } finally { await at.close(); }
 });
 
 test('it broke: an error, never a pass or a failure', async () => {
