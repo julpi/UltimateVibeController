@@ -285,7 +285,8 @@ function questionHere() {
   if (activeProviderId() !== 'claude' || activeHost() !== 'local') return {};
   const { focused, all } = active();
   const chat = focused && all.get(focused.id);
-  if (!chat || chat.onScreen === false || D.arriving()) return {}; // or the pad is on its way to another
+  // Only if the app says that chat is open, and the pad is not on its way to another.
+  if (!chat || chat.onScreen !== true || D.arriving()) return {};
   return { ask: chatQuestion(focused), title: chat.title };
 }
 // The answer to that question: null once sent, or why it was not.

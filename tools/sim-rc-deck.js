@@ -289,6 +289,13 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   const asked = again();
   await sleep(1800);
   out.app.onAgain = has(8, '>Answer<') && chatKey('d').includes('>question<');
+  // The app's log contradicts itself, so there is no telling which chat is open: the question waits.
+  fs.appendFileSync(logs, '2026-12-31 22:00:00 [info] [CCD] LocalSessions.sendMessage: sessionId=local_zz\n');
+  await sleep(1800);
+  out.app.noTelling = !has(8, '>Answer<') && !has(9, '>SKIP<') && chatKey('d').includes('>question<');
+  log8('local_d');
+  await sleep(1800);
+  out.app.toldAgain = has(8, '>Answer<');
   // Answered in the app just before the press: what was Answer is Approve now, and must not type that.
   chatState('d', 'input');
   await sleep(1200);
