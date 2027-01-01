@@ -593,10 +593,12 @@ const pageCount = () => Math.min(layout().pages, Math.max(2, pagesInUse()));
 // Inside a project the key names its session instead of a position.
 const slotFor = b => (b.face !== 'slot' ? null : 'thread' in b ? projectPage.session(b.thread) : active().slot(b.slot - 1 + page * slotsPerPage()));
 
-// The request of an rc session that Approve and Reject answer now, as a number; 0 for none.
+// The request that Approve and Reject answer now: a number for that of an rc session, and for the card open
+// in the app its chat and when it was asked. 0 for none that is certain.
 const askNumbers = new WeakMap();
 let lastAsk = 0;
 function askNumber() {
+  if (!aimed()) return meantFor(true) || 0;
   const a = aimedAsk();
   if (a && !askNumbers.has(a)) askNumbers.set(a, ++lastAsk);
   return a ? askNumbers.get(a) : 0;
@@ -804,6 +806,18 @@ function namedBy(b, face) {
   return [...C.GESTURES, ...C.TURNS].find(g => b[g] && A.action(b[g])?.face === face) || null;
 }
 
+// What is on the pad at `at`, a key or "strip:0", may still stand for another request than `ask`. Then the key,
+// or the control under that screen, gets a tint for a moment, also if the two look the same. Returns the color
+// that `index` has now, as in `flash`. Until the pad has that picture, a press does nothing (unseen).
+function flashOn(at, index, ask) {
+  const now = Date.now();
+  let f = flash.get(index);
+  if (f && f.until <= now) { flash.delete(index); f = undefined; }
+  const tint = deck && tintFor(painter.standsFor(at), ask, f && f.kind);
+  if (tint && tint !== (f && f.kind)) { f = { kind: tint, until: now + 350 }; flash.set(index, f); }
+  return f ? f.kind : null;
+}
+
 function drawStrip() {
   if (!drawing() || !protocol.stripCount) return;
   const screens = C.STRIPS.slice(0, protocol.stripCount);
@@ -823,13 +837,16 @@ function drawStrip() {
         svg = withHoldMark(svg, under, face, null, false, n === span - 1);
         svg = dimIfUnavailable(svg, bind(under)[namedBy(bind(under), face)]);
       }
-      // The screen above a control without one also says that its press or turn did nothing.
-      const f = flash.get(pressed(C.BY_ID[screens[i].below]).index);
-      const no = !!f && f.kind === 'alert' && f.until > Date.now();
-      if (no) svg = flashOverlay(svg, 'alert');
+      // The screen above a control without one also says that its press or turn did nothing, or that it
+      // is for another request now.
+      const below = bind(screens[i].below);
+      const ask = askOn(below);
+      let tint = flashOn(`strip:${i}`, pressed(C.BY_ID[screens[i].below]).index, ask);
+      if (tint === 'ok' && !ask) tint = null;
+      if (tint) svg = flashOverlay(svg, tint);
       if (show) svg = show.applyStrip(svg, i);
       virtual.show(`strip:${i}`, svg);
-      if (deck) painter.show(`strip:${i}`, svg, no);
+      if (deck) painter.show(`strip:${i}`, svg, !!tint, { is: purpose(below), ask, tint });
     });
   }
 }
@@ -838,7 +855,6 @@ function draw() {
   if (!drawing()) return;
   drawStrip();
   updateTarget();
-  const now = Date.now();
   for (const k of C.KEYS) {
     const b = bind(k.id);
     let svg = faceFor(b);
@@ -852,19 +868,14 @@ function draw() {
     }
     const marks = target && slot && slot.key === target.key ? target.key : null;
     if (marks) svg = R.markTarget(svg);
-    // Another request than the one the pad shows here: the key says so, even if it looks the same. Until
-    // the pad has that, a press does nothing (unseen).
     const ask = askOn(b);
-    let f = flash.get(k.index);
-    if (f && f.until <= now) { flash.delete(k.index); f = undefined; }
-    const tint = deck && tintFor(painter.standsFor(k.index), ask, f && f.kind);
-    if (tint && tint !== (f && f.kind)) { f = { kind: tint, until: now + 350 }; flash.set(k.index, f); }
-    if (f) svg = flashOverlay(svg, f.kind);
+    const tint = flashOn(k.index, k.index, ask);
+    if (tint) svg = flashOverlay(svg, tint);
     if (show) svg = show.apply(svg, k.row, k.col);
     virtual.show(k.index, svg);
     // The SVG string is the face's identity: one already there is not drawn again.
     // The border goes first, because until it has moved the keys wait (marksAnother).
-    if (deck) painter.show(k.index, svg, !!f || marks !== ((painter.standsFor(k.index) || {}).marks || null), { is: purpose(b), marks, ask, tint: f ? f.kind : null });
+    if (deck) painter.show(k.index, svg, !!tint || marks !== ((painter.standsFor(k.index) || {}).marks || null), { is: purpose(b), marks, ask, tint });
   }
   editor.refresh();
   tellHelp();
@@ -1550,10 +1561,12 @@ function wire(d, name, { knobReleases = false } = {}) {
   const outdated = (id, b) => JSON.stringify(b) !== JSON.stringify(bind(id));
   const dropped = new Set(); // presses that did nothing going down, so nothing either coming up
   // The face still to come stands for something else than the one you saw when you pressed, or none
-  // came yet.
-  const unseen = c => {
-    if (name !== 'pad' || c.kind !== 'key' || (painter.standsFor(c.index) || {}).is === purpose(bind(c.id))) return false;
-    log(`press on ${c.id} dropped: its new face was not on the pad yet`);
+  // came yet. A round button and the knob have theirs on the strip.
+  const faceOf = c => { const s = C.STRIPS.find(x => x.below === c.id); return c.kind === 'key' ? c.index : s && s.index < protocol.stripCount ? `strip:${s.index}` : null; };
+  const unseen = (c, what = `press on ${c.id}`) => {
+    const at = name === 'pad' ? faceOf(c) : null;
+    if (at === null || (painter.standsFor(at) || {}).is === purpose(bind(c.id))) return false;
+    log(`${what} dropped: its new face was not on the pad yet`);
     return true;
   };
   // `b`: what is set for the control pressed.
@@ -1623,7 +1636,7 @@ function wire(d, name, { knobReleases = false } = {}) {
   });
   // A knob detent runs the knob's left or right binding, once per detent.
   d.on('knob', delta => {
-    if (waited('knob turn') || elsewhere('knob turn', bind('knob'))) { showAlert('knob'); return; }
+    if (waited('knob turn') || unseen(C.KNOB, 'knob turn') || elsewhere('knob turn', bind('knob'))) { showAlert('knob'); return; }
     const action = bind('knob')[delta < 0 ? 'left' : 'right'];
     if (action && delta) perform(action, pressed(C.KNOB));
   });
@@ -1633,7 +1646,7 @@ function wire(d, name, { knobReleases = false } = {}) {
   let knobDownAt = 0;
   d.on('knobPress', () => {
     knobDownAt = 0;
-    if (waited('knob press') || elsewhere('knob press', bind('knob'))) { showAlert('knob'); return; }
+    if (waited('knob press') || unseen(C.KNOB, 'knob press') || elsewhere('knob press', bind('knob'))) { showAlert('knob'); return; }
     knobDownAt = Date.now();
     const snap = snapshot(C.KNOB);
     downBinding.set('knob', snap);

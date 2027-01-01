@@ -29,6 +29,8 @@ test('keys drive the chosen rc session', { skip: process.platform === 'win32' },
   assert.deepEqual(out.same, { shown: true, unseen: [], changed: true, answered: ['same allow'], third: [], thirdAfter: ['again allow'] });
   assert.deepEqual(out.frozenVoice, { sent: false, log: ['voice listening (claude)', 'voice stopped (claude), nothing sent'] });
   assert.deepEqual(out.refused, [true, true]);
+  assert.deepEqual(out.local, { unseen: 0, seen: true });
+  assert.deepEqual(out.round, { unseen: false, seen: true });
   assert.deepEqual(out.answersAfter, { a: 'deny', b: 'allow' });
   assert.deepEqual(out.question, {
     answer: true, skip: true, says: true, sessionsStay: true, page: true, send: true,

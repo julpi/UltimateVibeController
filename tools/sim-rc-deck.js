@@ -291,6 +291,39 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await opened('local_c');
   await sleep(1600);
   out.markOnC = { keys: marked(), c: slotKey('c') };
+  // A request of c makes way for another that looks the same: no Approve until the pad has shown a change.
+  const asksC = () => fs.writeFileSync(path.join(STATE, 'local_c.json'), JSON.stringify({
+    agent: 'claude', key: 'local_c', hostSessionId: 'local_c', cliSessionId: 'c', cwd: '/w/c', entrypoint: 'claude-desktop', state: 'input', event: 'PermissionRequest', detail: 'Allow Bash?', firstPrompt: 'Task c', at: Date.now(),
+  }));
+  asksC();
+  await sleep(1800);
+  const keysOn = Deck.prototype.setKeyImage;
+  const stripsOn = Deck.prototype.setStripImage;
+  let typedC = typed.length;
+  Deck.prototype.setKeyImage = async () => false;
+  asksC();
+  await sleep(1800);
+  await key(8);
+  out.local = { unseen: typed.length - typedC };
+  Deck.prototype.setKeyImage = keysOn;
+  await sleep(1500);
+  await key(8);
+  out.local.seen = typed.length > typedC;
+  asksC();
+  await sleep(1800);
+  // The layout turns a round button into another: it waits for its name on the strip.
+  const cfg8 = path.join(DECK_DIR, 'config.json');
+  const had8 = fs.existsSync(cfg8) ? fs.readFileSync(cfg8, 'utf8') : '{}';
+  const press1 = async () => { const m = typed.length; pad.emit('down', 'round', 0); await sleep(30); pad.emit('up', 'round', 0); await sleep(600); return typed.length > m; };
+  Deck.prototype.setStripImage = async () => false;
+  fs.writeFileSync(cfg8, JSON.stringify({ ...JSON.parse(had8), layout: { version: 1, controls: { round1: { single: 'ship' } } } }));
+  await sleep(1800);
+  out.round = { unseen: await press1() };
+  Deck.prototype.setStripImage = stripsOn;
+  await sleep(1500);
+  out.round.seen = await press1();
+  fs.writeFileSync(cfg8, had8);
+  await sleep(1800);
   const press8 = () => { const m = typed.length; pad.emit('down', 'key', 7); pad.emit('up', 'key', 7); return typed.length - m; };
   const log8 = id => fs.appendFileSync(logs, `2026-12-31 22:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=${id}\n`);
   let m = typed.length;
