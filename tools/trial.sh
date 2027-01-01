@@ -36,8 +36,6 @@ case "${1:-}" in
     plutil -replace WorkingDirectory -string "$ROOT" "$PLIST"
     # Restart it after a crash, not after Quit in the menu bar.
     plutil -replace KeepAlive -json '{"SuccessfulExit":false}' "$PLIST"
-    # Keep the menu bar icon already built: a fresh checkout's source looks newer than it.
-    if [ -x "$DIR/menubar/DeckMenu" ]; then touch -r "$DIR/menubar/DeckMenu" "$ROOT/src/menubar/DeckMenu.swift"; fi
     unload "$TRIAL"
     unload "$NORMAL"
     trap 'echo "the trial did not start; bringing the normal deck back" >&2; unload "$TRIAL"; normal' ERR

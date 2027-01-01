@@ -1,5 +1,7 @@
 // Runs the whole deck (src/main.js) with a made-up pad and no key sender, presses keys, and prints
 // what two connected rc sessions and the key sender received. Started by test/rc-deck.test.js.
+// The deck on a Mac, wherever this runs: nothing real is started below.
+Object.defineProperty(process, 'platform', { value: 'darwin' });
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
@@ -23,6 +25,10 @@ cp.spawn = (cmd, args) => {
   return p;
 };
 cp.execFile = () => new EventEmitter();
+// The made-up computer is set to English, whatever this one is set to.
+const { execFileSync } = cp;
+const system = { AppleLanguages: '( "en-US" )', AppleLocale: 'en_US' };
+cp.execFileSync = (cmd, args, ...more) => (String(cmd).endsWith('defaults') ? system[args.at(-1)] || '' : execFileSync(cmd, args, ...more));
 let pad;
 const faces = [];
 class Deck extends EventEmitter {
@@ -58,6 +64,8 @@ const session = id => connect({ type: 'session', session: id }, (m, s) => {
   got[id].push(m.op === 'command' ? `/${m.name} ${m.args || ''}`.trim() : m.op === 'prompt' ? m.text : m.op);
   line(s, { type: 'ack', session: id, id: m.id, ok: true, model: m.name === 'model' ? m.args : undefined });
 });
+const MARK = 'stroke="#ffffff" stroke-width="12"'; // the border of the session the keys act on
+const marked = () => faces.flatMap((f, i) => (f && f.includes(MARK) ? [i + 1] : []));
 const slotKey = id => faces.findIndex(f => f && f.includes(`>Task ${id}<`)) + 1;
 const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`), 'utf8')).state;
 
@@ -71,11 +79,12 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   session('b');
   await sleep(1800);
   const out = {};
+  out.english = faces[7].includes('>APPROVE<');
   await key(10); // Ship with two sessions and none chosen: goes to neither
   out.unaimed = [...got.a, ...got.b];
   typed.length = 0;
   await key(slotKey('b'));
-  out.ringOnB = faces[slotKey('b') - 1].includes('stroke="#ffffff" stroke-width="3"');
+  out.ringOnB = faces[slotKey('b') - 1].includes(MARK);
   await key(10);
   await key(13);
   await key(14);
@@ -134,7 +143,9 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await key(slotKey('b'));
   await opened('local_c');
   out.follow.push(await ship());
+  out.markStays = { keys: marked(), b: slotKey('b') };
   await opened('session_01X'); // a chat that runs elsewhere is a chat on screen too
+  out.markElsewhere = marked();
   out.follow.push(await ship());
   // c has a card and is on screen; you open another chat and press before the deck has looked again.
   fs.writeFileSync(path.join(STATE, 'local_c.json'), JSON.stringify({
@@ -142,6 +153,7 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   }));
   await opened('local_c');
   await sleep(1600);
+  out.markOnC = { keys: marked(), c: slotKey('c') };
   const press8 = () => { const m = typed.length; pad.emit('down', 'key', 7); pad.emit('up', 'key', 7); return typed.length - m; };
   const log8 = id => fs.appendFileSync(logs, `2026-12-31 22:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=${id}\n`);
   let m = typed.length;
@@ -158,6 +170,11 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   m = typed.length;
   log8('local_e'); pad.emit('down', 'key', 9); pad.emit('up', 'key', 9); await sleep(250);
   out.afterLeavingB = { b: got.b.length - sent, app: typed.length - m };
+  // No chat open and no rc session chosen: what acts on a chat is dim, the rest is not.
+  const dim = () => faces.flatMap((f, i) => (f && f.includes('fill="#000" opacity="0.6"') ? [i + 1] : []));
+  await opened('null');
+  await sleep(1200);
+  out.nothingOpen = { dim: dim(), marked: marked() };
   // b runs under a claude.ai session id, so the app can show it: its key also opens it there, and the
   // keys stay on b when the app comes to the front with it.
   await opened('local_c');

@@ -16,13 +16,15 @@
 
 // `linked`: the same thing for a `claude rc` session the keys are aimed at (aim.js), sent over the
 // link to that one session instead of typed into the app in front.
-// `elsewhere(d)`: what the key is for is in a chat that is not on screen, so it must not be typed.
-const typed = (label, description, face, cmd, linked, elsewhere) => ({
+// `not(d)`: why the key must not be typed now, if it must not: no chat is open, what it is for is in
+// a chat that is not on screen, or the chat on screen has a question open, which these keys are not for.
+const typed = (label, description, face, cmd, linked, not) => ({
   label, description, face,
   run(d, k) {
     const s = aimed(d);
     if (s) return linked ? linked(d, k, s) : d.alert(k.index);
-    if (elsewhere && elsewhere(d)) { d.log(`${face}: not sent, it is for a chat that is not on screen`); return d.alert(k.index); }
+    const why = not && not(d);
+    if (why) { d.log(`${face}: not sent, ${why}`); return d.alert(k.index); }
     const prov = d.provider();
     if (d.busyOpening(prov.id, k.index, d.host())) return;
     d.send(cmd(prov));
@@ -40,21 +42,35 @@ const anyInApp = (d, test) => [...d.store().all.values()].some(s => s.inApp && t
 // They reach the chat on screen, so only that one counts: any, while the app does not tell which it
 // is, and none while the pad is on its way to another.
 const arriving = d => !!(d.arriving && d.arriving());
-const here = (d, test) => !arriving(d) && anyInApp(d, s => s.onScreen !== false && test(s));
+// The app is closed: its log and its sessions still say what was open last.
+const closed = d => !!(d.appClosed && d.appClosed(d.provider().id, d.host()));
+const here = (d, test) => !arriving(d) && !closed(d) && anyInApp(d, s => s.onScreen !== false && test(s));
 const away = (d, test) => !here(d, test) && anyInApp(d, test);
 const hasCard = s => s.card;
+const hasQuestion = s => s.question;
 const works = s => s.state === 'working';
 // What waits on you where the deck looks now, longest wait first: the sessions of the chosen project,
 // or on All every session and the assistant's subthreads. (On the assistant's own page Needs you is
-// that page's.)
+// that page's.) Inside a Claude project, only its sessions.
 function needsYou(d) {
+  if (d.projectPage?.isPlace()) return d.projectPage.needs();
   const list = d.store().needsMe();
   return d.store().projectName() ? list : [...list, ...d.assistantNeeds()].sort((a, b) => a.since - b.since);
 }
 // Something waits for a yes or no: an open card, or a subthread while the assistant's page is open.
 // Not a chat whose turn is over and that waits for your next message: that has no card to answer.
 const canAnswer = d => (d.assistantWaiting && d.assistantWaiting()) ?? here(d, hasCard);
-const cardAway = d => (d.assistantWaiting && d.assistantWaiting()) === undefined && away(d, hasCard);
+const ELSEWHERE = 'it is for a chat that is not on screen';
+// What Ship, Plan and Review need: some chat to type into. A chat the deck does not list will do.
+const NO_CHAT = 'no chat is open';
+const noChat = d => (closed(d) || (d.store().openChat === null && !arriving(d)) ? NO_CHAT : null);
+const hasChat = d => !!aimed(d) || !noChat(d);
+function noAnswer(d) {
+  if ((d.assistantWaiting && d.assistantWaiting()) !== undefined || here(d, hasCard)) return null;
+  if (noChat(d)) return NO_CHAT;
+  if (here(d, hasQuestion)) return 'the chat on screen has a question open, not a request';
+  return away(d, s => s.card || s.question) ? ELSEWHERE : null;
+}
 
 // The session a slot key points at, on the page shown.
 // k.stride: the page offset when the press began, so a layout reload mid-press cannot shift it.
@@ -69,17 +85,22 @@ function stillOpening(d, k, what) {
 
 const ACTIONS = {
   'slot.jump': {
-    label: 'Slot', description: 'Jump to the session in this slot.', face: 'slot', needs: ['slot'],
+    label: 'Slot', description: 'Jump to the session in this slot, or open the Claude project it stands for.', face: 'slot', needs: ['slot'],
     run(d, k) {
+      const s = slotOf(d, k);
+      // The key of a Claude project: its sessions take the session keys (project-page.js).
+      if (s && s.group) { d.projectPage.open(d.store(), s, k); d.log(`inside project ${s.group}`); d.repaintAll(); return; }
       if (stillOpening(d, k, 'slot')) return;
-      d.jump(slotOf(d, k), k.index);
+      d.jump(s, k.index);
     },
   },
   'slot.hide': {
     label: 'Hide', description: 'Hide the session in this slot until it does something new.', face: 'slot', needs: ['slot'],
     run(d, k) {
-      if (stillOpening(d, k, 'slot')) return;
       const s = slotOf(d, k);
+      // A project's key hides nothing: there may be more behind it than you can see.
+      if (s && s.group) return;
+      if (stillOpening(d, k, 'slot')) return;
       // An empty slot has nothing to hide: it reacts like a tap on it.
       if (!s) return d.jump(s, k.index);
       d.store().hide(s.key);
@@ -92,7 +113,7 @@ const ACTIONS = {
     run(d, k) {
       const st = d.store();
       const prov = d.provider();
-      leaveAssistant(d);
+      leavePage(d);
       if (d.appClosed(prov.id, d.host())) { d.startWithPicks(prov, st, false); d.ok(k.index); return; }
       const cmds = prov.actions.newSession
         ? prov.actions.newSession(st.projectFolder(), st.projectName())
@@ -103,22 +124,22 @@ const ACTIONS = {
     },
   },
   approve: {
-    ...typed('Approve', 'Approve the open card.', 'approve', p => p.actions.approve(), answer('allow'), d => cardAway(d)),
+    ...typed('Approve', 'Approve the open card.', 'approve', p => p.actions.approve(), answer('allow'), d => noAnswer(d)),
     available: d => (aimed(d) ? !!d.ask() : canAnswer(d)),
   },
   reject: {
-    ...typed('Reject', 'Deny the open card.', 'reject', p => p.actions.reject(false), answer('deny'), d => cardAway(d)),
+    ...typed('Reject', 'Deny the open card.', 'reject', p => p.actions.reject(false), answer('deny'), d => noAnswer(d)),
     available: d => (aimed(d) ? !!d.ask() : canAnswer(d)),
   },
   'composer.clear': typed('Clear', 'Clear the message box.', 'reject', p => p.actions.reject(true)),
   stop: {
-    ...typed('Stop', 'Stop the agent.', 'stop', p => p.actions.stop(), tell({ op: 'stop' }), d => away(d, works)),
+    ...typed('Stop', 'Stop the agent.', 'stop', p => p.actions.stop(), tell({ op: 'stop' }), d => noChat(d) || (away(d, works) && ELSEWHERE)),
     available: d => (aimed(d) ? ['working', 'input'].includes(aimed(d).state) : here(d, works)),
   },
-  ship: typed('Ship', 'Type "push" and send it.', 'ship', p => p.actions.ship(), tell({ op: 'prompt', text: 'push' })),
+  ship: { ...typed('Ship', 'Type "push" and send it.', 'ship', p => p.actions.ship(), tell({ op: 'prompt', text: 'push' }), noChat), available: hasChat },
   // A session with no terminal has no /plan command, so an rc session is asked in words.
-  plan: typed('Plan', 'Type /plan and send it.', 'plan', p => p.actions.plan(false), tell({ op: 'prompt', text: 'Enter plan mode.' })),
-  'code-review': typed('Review', 'Type /code-review and send it.', 'plan', p => p.actions.plan(true), tell({ op: 'command', name: 'code-review' })),
+  plan: { ...typed('Plan', 'Type /plan and send it.', 'plan', p => p.actions.plan(false), tell({ op: 'prompt', text: 'Enter plan mode.' }), noChat), available: hasChat },
+  'code-review': { ...typed('Review', 'Type /code-review and send it.', 'plan', p => p.actions.plan(true), tell({ op: 'command', name: 'code-review' }), noChat), available: hasChat },
   'voice.toggle': {
     label: 'Voice', description: 'Tap to start dictation and tap again to send it, or hold to talk and let go to send.', face: 'voice',
     run: (d, k) => d.voice(k.index, false),
@@ -156,7 +177,7 @@ const ACTIONS = {
       if (list.length && list[0].url && !list[0].key) { d.openUrl(list[0].url); d.ok(k.index); return; }
       // Jump to whoever waited longest, if anyone, then scroll the chat on screen to the bottom
       // (where the waiting message is), after the jump has had time to land.
-      if (list.length) { leaveAssistant(d); d.jump(list[0], k.index); } else d.ok(k.index);
+      if (list.length) { if (!d.projectPage?.isPlace()) leavePage(d); d.jump(list[0], k.index); } else d.ok(k.index);
       if (aimed(d)) return; // no window to scroll
       const cmds = prov.actions.scrollBottom && prov.actions.scrollBottom();
       if (cmds) d.after(() => d.send(cmds, pid, host), list.length ? 600 : 0);
@@ -167,6 +188,11 @@ const ACTIONS = {
     available: d => d.store().projects.length > 0 || d.assistantCanOpen(),
     run(d, k) {
       const st = d.store();
+      const inside = d.projectPage;
+      if (inside?.isOpen()) {
+        project(d, k, s => { if (d.environmentPeek()) inside.peek(s); else { inside.close(); s.cycleProject(); } });
+        return;
+      }
       const onAssistant = d.assistantIsPlace();
       if (!onAssistant && !st.projectName() && d.assistantCanOpen()) { d.assistantOpen(k); d.ok(k.index); return; }
       project(d, k, s => {
@@ -182,6 +208,7 @@ const ACTIONS = {
     label: 'All projects', description: 'Back to every project.', face: 'project',
     available: d => d.store().projects.length > 0 || d.assistantCanOpen(),
     run: (d, k) => project(d, k, st => {
+      d.projectPage?.close();
       const wasOpen = d.assistantIsOpen();
       moveOn(d);
       // Clearing gives the sessions new keys, so only when there is a project to clear.
@@ -248,9 +275,10 @@ function turnPage(d, k, step) {
 const moveOn = d => (d.environmentPeek() ? d.assistantPeek() : d.assistantClose());
 
 // Off to a session, so the pad shows the sessions again.
-function leaveAssistant(d) {
-  if (!d.assistantIsOpen()) return;
+function leavePage(d) {
+  if (!d.assistantIsOpen() && !d.projectPage?.isOpen()) return;
   d.assistantClose();
+  d.projectPage?.close();
   d.repaintAll();
 }
 

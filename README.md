@@ -49,11 +49,17 @@ nine controls.
 
 <img src="docs/cheatsheet.png" width="600" alt="Cheat sheet: what a press and a hold do on every key, round button and the knob, in the default layout">
 
+A thick white border marks the session the keys act on: the chat on screen in the Claude app, or the
+`claude rc` session you chose. No key has it when that session is on another page or not listed, when
+no chat is open, while the app is still opening one, or when the app does not tell which one is on
+screen (always so in Codex and Antigravity).
+A session inside a project has it on its own key, so you see it once you open the project.
+
 The same, with each app's keystrokes (regenerate the picture with `node tools/cheatsheet.js`):
 
 | Key | Tap | Hold |
 |---|---|---|
-| **Slots 1-6** (in Codex, key 1 on the first page is your Dot) | Jump to that session (`claude://`, `codex://`, or Antigravity `Ctrl+K`) | Hide it until it does something new |
+| **Slots 1-6** (in Codex, key 1 on the first page is your Dot) | Jump to that session (`claude://`, `codex://`, or Antigravity `Ctrl+K`), or go inside a Claude project | Hide it until it does something new |
 | **New** | New session in the current project's folder | |
 | **Approve** | Approve the open card (Claude: `Ctrl+Enter`, Codex: `Enter`, Antigravity: `Alt+Enter`) | |
 | **Reject** | Deny it (Claude/Codex: `Esc`, Antigravity: `Alt+Shift+Backspace`) | Clear the message box |
@@ -181,7 +187,7 @@ and its key can show it in the Claude app, but the action keys cannot drive it. 
 for that.
 
 - An rc session takes a slot like any other, with an **RC** tag. Tap it and the action keys drive
-  it: the tag and a ring turn white. If the Claude app is open, it shows that session too; if it is
+  it: the tag turns white. If the Claude app is open, it shows that session too; if it is
   closed, it stays closed. Tap a desktop session, or open another chat in the app, to go back.
   With Claude Desktop closed, a single rc session is picked for you; with several, tap one.
 - **Approve** and **Reject** show the tool, what it wants to do, and the session. They answer
@@ -206,6 +212,10 @@ While the deck runs, a small pad icon sits in the menu bar. Its menu has:
 - **Open Sample Config**: opens `config.example.json`, every setting at its default, copied next to
   `config.json` each time the deck starts. Copy the lines you want into `config.json`; edits to the
   sample itself are not read.
+- **Language**: of every text the deck shows, on the pad and in this menu. **Use System** (the
+  default) follows the Mac's own language, or English where the deck does not have it.
+- **Region**: how dates, times and numbers are written, apart from the language, with an example
+  beside each country. **Use System** (the default) follows the Mac's own region.
 - **Quit Vibe Controller**: unloads the LaunchAgent (so it is not restarted), puts the pad to
   sleep and removes the icon. Start it again by logging in again, or with
   `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.vibecontroller.deck.plist`.
@@ -213,6 +223,28 @@ While the deck runs, a small pad icon sits in the menu bar. Its menu has:
 The icon is a small Swift helper (`src/menubar/DeckMenu.swift`), compiled with `swiftc` (Xcode
 Command Line Tools) into the deck folder the first time the deck starts, and again whenever the
 source changes. Set `"menubar": false` in `config.json` to go without it.
+
+### Language and region
+
+A choice in either menu shows on the pad at once. It is saved as `"language"` and `"region"` in
+`config.json`, where both can also be written by hand, on Windows too:
+
+- **`language`**: `"system"`, `"en"` or `"it"`.
+- **`region`**: `"system"`, a country (`"IT"`, `"CH"`), or a full locale where a country has more than
+  one way (`"fr-CA"`). Formats come from Node, which knows every country. Separators or date styles
+  changed by hand in System Settings are not read. So far the only things on the pad this can touch
+  are large counts: it shows no date, clock time or decimal yet.
+
+Project and session names, tool requests, models and effort levels (`high`, `xhigh`) come from the
+apps and stay as they are. So do names you give keys yourself (`label`). The log, the setup scripts
+and the files for layout editors are in English.
+
+To add a language, copy `src/lang/en.json` to `src/lang/<code>.json` and translate the values: it is
+on the menu by itself. Code that draws a text reads it with `t('some.key')` from `src/locale.js`, and
+prints a number, date or time with `number()`, `date()` or `time()` from there. `npm test` fails when
+a language lacks a text, when a text is written into the drawing code, or when a word does not fit
+its screen. On the deck itself a text a language lacks is shown in English, and one missing in English
+too as its key.
 
 ### Mac shortcuts
 
@@ -322,6 +354,7 @@ changing a setting.
   "windowHours": 12,
   "projectCount": 5,
   "environmentPeek": true,
+  "groupProjects": true,
   "effortApplyMs": 700,
   "voiceSendMs": 1000,
   "voiceHoldSendMs": 2500,
@@ -339,21 +372,25 @@ changing a setting.
   again past this time (default `5000`); releasing after that does nothing, so a long press
   is a way to change your mind.
 - **`dimUnavailable`**: draw keys that can do nothing right now under a black veil of this
-  opacity, from 0 to 1 (try `0.6`); 0 or unset turns it off. They follow what
+  opacity, from 0 to 1 (default `0.6`); 0 turns it off. They follow what
   the keys act on, and change with it, whether you move on the pad or in the app:
   - Approve and Reject light while the chat on screen in the Claude app has an open card (a
-    permission, a plan or a question), and Stop while that chat is working. A card in another chat
+    permission or a plan), and Stop while that chat is working. A question with choices lights only
+    Needs you: you answer it in the app. A card in another chat
     lights Needs you, not them: go to it with Needs you or its session key. A chat that ended its
     turn and waits for your reply lights only Needs you.
   - Once the keys drive a `claude rc` session (you tapped it, Needs you took you there, or it is the
     only one and the Claude app is closed), its own permission request or turn decides. Opening a
     chat in the app, or going to the app, hands the keys back to the chat on screen.
+  - Ship, Plan and Review dim with Approve, Reject and Stop when no chat is open in the Claude app,
+    or the app is closed, and no `claude rc` session is chosen. Then none of them sends anything.
   - Needs you dims when nothing needs you, and Project when there are no projects.
 
   Which chat is on screen comes from the Claude app's log (`main.log`). When that does not tell, and
   in the other apps, a card in any chat of the app counts.
   Dimmed keys still respond to presses, except that Approve, Reject and Stop send nothing while what
-  they are for is in a chat that is not on screen.
+  they are for is in a chat that is not on screen, nor Approve and Reject while the chat on screen
+  only has a question open.
 - **`pageCycle`**: which apps holding Page cycles through. `"all"` (the default) offers every
   supported app; `"running"` offers only the ones that are open (on macOS the list follows apps
   opening and quitting; on Windows it is checked once a minute). On a closed app (macOS), New opens
@@ -500,6 +537,20 @@ The deck picks up a saved change at once; no restart.
   **There is no real data behind the page yet**, so for now the key opens the Dot's own chat. Set
   `"assistantSample": true` next to `layout` to try the page in Codex with made-up subthreads, marked
   SAMPLE.
+- **Claude projects**: a project with a coordinator chat and two or more sessions on this computer
+  takes one session key, on all and in every folder it has a session in, next to the loose sessions.
+  The key shows the project's name, how many sessions it has, the most urgent state and how many
+  need you; a hold on it does nothing. Pressing it goes inside: that key is Back, the other session
+  keys are the project's sessions (tap to jump, hold to hide) and Page turns them. New becomes Chat,
+  which opens the project's own chat, and Needs you goes through that project only. Everything else
+  works as always. The Project key peeks from here too: the sessions stay, New and Needs you follow
+  the place it is on, and the project is one more place, after the one you came from. Held, it
+  leaves to all. With `"environmentPeek": false` it leaves the project instead of peeking.
+  `"groupProjects": false`, next to `layout`, gives every session its own key again, and so does a
+  layout with fewer than three session keys. A session set on a round button or the knob does nothing
+  while you are inside. Which project a session belongs to is read from files of the Claude app that
+  it does not document: when that fails, the session is an ordinary key. Projects without a coordinator chat, sessions of
+  `claude rc`, and threads that run only in the cloud are not grouped.
 - **`null`** for a control leaves it dark and doing nothing.
 - **Mistakes never stop the deck**: a control with an unknown action or face, or a missing slot
   number, is turned off and named in `deck.log`; the rest of the layout applies. When `config.json`
@@ -512,7 +563,7 @@ The old names from the `gestures` setting, such as `model` or `page`, still work
 
 | Action | What it does | Face |
 |---|---|---|
-| `slot.jump` | Jump to the session in this slot. Needs `slot`. | slot |
+| `slot.jump` | Jump to the session in this slot, or open the Claude project it stands for. Needs `slot`. | slot |
 | `slot.hide` | Hide the session in this slot until it does something new. Needs `slot`. | slot |
 | `new` | New session, in the chosen project's folder; opens the app if it is closed. | new |
 | `approve` | Approve the open card. | approve |
