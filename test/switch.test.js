@@ -135,6 +135,7 @@ test('a status hook changed by hand is left alone, and said', () => {
 
 test('status says which build runs, what is in it, and whether there is a newer one', () => {
   const r = rig();
+  assert.deepEqual([r.status().build, r.status().running], [null, true]); // a trial runs too
   r.to('develop');
   let s = r.status();
   assert.deepEqual([s.build, s.running, s.newer], ['develop', true, false]);

@@ -170,7 +170,7 @@ function status({ root, home, run, wait }) {
   git('fetch', '-q', 'origin', ...BUILDS.map(b => `+refs/heads/${b}:refs/remotes/origin/${b}`));
   const commit = git('rev-parse', 'HEAD');
   const { prs = [], leftOut = [] } = build === 'develop' ? JSON.parse(read(path.join(root, 'develop.json')) || '{}') : {};
-  return { build, commit, prs, leftOut, running: loaded(LABEL) !== null, newer: !!build && git('rev-parse', `origin/${build}`) !== commit };
+  return { build, commit, prs, leftOut, running: [LABEL, TRIAL].some(l => loaded(l) !== null), newer: !!build && git('rev-parse', `origin/${build}`) !== commit };
 }
 
 if (require.main === module) {
