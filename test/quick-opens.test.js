@@ -38,6 +38,15 @@ test('a newer open does not wait for the one before it to settle', { skip }, asy
   assert.equal(log.filter(l => l.startsWith('osascript')).length, 1); // only the last brings the app forward
 });
 
+test('nor while the pad\'s window is open, where each is followed by a question when it is done', { skip }, async () => {
+  const after = id => ({ op: 'after', id });
+  const { done, log } = await run([chat('a'), after('1'), chat('b'), after('2')], 20);
+  assert.deepEqual(done.map(d => d.id), ['a', '1', 'b', '2']);
+  assert.ok(done[2].at - done[0].at >= 380, 'the last one settles');
+  assert.ok(done[0].at < 400, `the first was done after ${done[0].at} ms`);
+  assert.equal(log.filter(l => l.startsWith('osascript')).length, 1);
+});
+
 test('keys after an open still wait until the app is in front', { skip }, async () => {
   const { done, log } = await run([chat('a'), { op: 'keys', keys: '{ENTER}', target: 'claude', id: 'k' }]);
   assert.ok(done[0].at >= 400, `the open settled after ${done[0].at} ms`);

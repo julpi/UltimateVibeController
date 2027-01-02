@@ -4,14 +4,14 @@ const assert = require('node:assert/strict');
 const { createVirtualPad, page } = require('../src/virtual-pad');
 
 const tick = () => new Promise(r => setImmediate(() => setImmediate(r)));
-function setup({ full = false, fresh } = {}) {
+function setup({ full = false, ...rest } = {}) {
   const out = [];
   const events = [];
   const timers = [];
   const pad = createVirtualPad({
     send: m => { out.push(m); return !full; },
     texts: () => ({ title: 'Virtual Pad' }),
-    fresh,
+    ...rest,
     timers: { setTimeout: (f, ms) => { const t = { f, ms }; timers.push(t); return t; }, clearTimeout: t => { if (timers.includes(t)) timers.splice(timers.indexOf(t), 1); } },
   });
   for (const e of ['down', 'up', 'knob', 'knobPress', 'knobRelease', 'gesture', 'gestureEnd', 'open']) pad.on(e, (...a) => events.push([e, ...a]));
@@ -154,6 +154,123 @@ test('a pad with the keyboard gives it back first, and what is typed keeps its o
   assert.deepEqual(typed, [1, 2, 3]);
   pad.beforeTyping(() => typed.push(4));
   assert.equal(typed.length, 4);
+});
+
+test('once it is typed, the window gets the keyboard back', () => {
+  const ends = [];
+  let dictating = true;
+  const { pad, out, run } = setup({ finished: then => ends.push(then), keep: () => dictating });
+  const back = () => out.filter(m => m.op === 'takeBack');
+  const typed = app => () => pad.typed(app);
+  pad.receive({ op: 'open' });
+  pad.receive({ op: 'keyboard', on: true });
+  pad.receive({ op: 'down', control: 'key10' });
+  pad.beforeTyping(typed('Claude'));
+  pad.receive({ op: 'keyboard', on: false });
+  run(500);
+  pad.beforeTyping(typed('Codex')); // the app has the keyboard: at once
+  assert.deepEqual(back(), []);
+  for (const e of ends.splice(0)) e(true);
+  run(120);
+  assert.deepEqual(back(), [], 'not while you dictate');
+  dictating = false;
+  run(400);
+  assert.deepEqual(back(), [{ op: 'takeBack', app: 'Codex' }]);
+  // A press right now waits, as the window may have it already.
+  const got = [];
+  pad.beforeTyping(() => got.push('typed'));
+  assert.equal(out.at(-1).op, 'giveBack');
+  pad.receive({ op: 'keyboard', on: true }); // the answer to takeBack
+  pad.receive({ op: 'keyboard', on: false });
+  run(500);
+  assert.deepEqual(got, ['typed']);
+});
+
+test('what may not be typed yet keeps the keyboard with the app, for good', () => {
+  const ends = [];
+  const { pad, out, run, timers } = setup({ finished: then => ends.push(then) });
+  const back = () => out.filter(m => m.op === 'takeBack').length;
+  const loan = () => { pad.receive({ op: 'keyboard', on: true }); pad.receive({ op: 'down', control: 'key10' }); pad.receive({ op: 'up', control: 'key10' }); pad.beforeTyping(() => pad.typed('Claude')); pad.receive({ op: 'keyboard', on: false }); run(500); };
+  pad.receive({ op: 'open' });
+  const typing = () => out.filter(m => m.op === 'typing').map(m => m.on);
+  loan();
+  assert.equal(timers.length, 0);
+  assert.equal(back(), 0, 'nobody said that it is typed');
+  for (const e of ends.splice(0)) { e(false); e(false); } // the helper ended, or took too long
+  assert.deepEqual(timers.map(t => t.ms), [5000]);
+  run(5000);
+  assert.deepEqual(typing(), [true], 'the window stays without it until that is known');
+  ends.pop()(true);
+  assert.deepEqual(typing(), [true, false]);
+  assert.equal(timers.length, 0);
+  assert.equal(back(), 0);
+  loan();
+  for (const e of ends.splice(0)) e(true);
+  run(120);
+  assert.equal(back(), 1);
+});
+
+test('the window is told while the deck types, whoever has the keyboard', () => {
+  const ends = [];
+  const { pad, out } = setup({ finished: then => ends.push(then) });
+  const typing = () => out.filter(m => m.op === 'typing').map(m => m.on);
+  pad.typed('Claude');
+  assert.equal(ends.length, 0, 'no window');
+  pad.receive({ op: 'open' });
+  pad.typed('Claude');
+  pad.typed('Claude');
+  ends[0](true);
+  assert.deepEqual(typing(), [true]);
+  ends[1](true);
+  assert.deepEqual(typing(), [true, false]);
+  pad.typed('Claude');
+  pad.receive({ op: 'close' });
+  pad.receive({ op: 'open' });
+  ends[2](true);
+  assert.deepEqual(typing(), [true, false, true]);
+});
+
+test('a press that is refused gets the window its keyboard back too', () => {
+  const { pad, out, run } = setup();
+  pad.receive({ op: 'open' });
+  pad.receive({ op: 'keyboard', on: true });
+  pad.receive({ op: 'down', control: 'key8' });
+  pad.giveBack();
+  pad.receive({ op: 'keyboard', on: false });
+  run(120);
+  assert.equal(out.at(-1).op, 'takeBack');
+});
+
+test('a press on another pad gives the keyboard to the app for good, so that the next one need not wait', () => {
+  const { pad, out, run } = setup();
+  const got = [];
+  const type = () => pad.beforeTyping(() => { got.push('typed'); pad.typed('Claude'); });
+  const loan = () => { pad.receive({ op: 'keyboard', on: true }); type(); pad.receive({ op: 'keyboard', on: false }); run(500); run(120); };
+  const back = () => out.filter(m => m.op === 'takeBack').length;
+  pad.receive({ op: 'open' });
+  pad.receive({ op: 'down', control: 'key10' });
+  pad.elsewhere();
+  loan();
+  assert.equal(back(), 0);
+  type();
+  assert.deepEqual(got, ['typed', 'typed'], 'at once');
+  pad.receive({ op: 'down', control: 'key11' });
+  loan();
+  assert.equal(back(), 1, 'a press in the window');
+  pad.elsewhere();
+  pad.receive({ op: 'turn', by: 1 });
+  loan();
+  assert.equal(back(), 2);
+});
+
+test('a keyboard you gave away yourself stays away', () => {
+  const { pad, out, timers } = setup();
+  pad.receive({ op: 'open' });
+  pad.receive({ op: 'keyboard', on: true });
+  pad.receive({ op: 'keyboard', on: false });
+  pad.beforeTyping(() => pad.typed('Claude'));
+  assert.equal(timers.length, 0);
+  assert.ok(!out.some(m => ['giveBack', 'takeBack'].includes(m.op)));
 });
 
 test('a keyboard not given back in time: nothing is typed, and the deck is told', () => {

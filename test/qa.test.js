@@ -173,7 +173,7 @@ test('the tester sees what came and went between two commands, and runs out of t
     const said = [];
     // The other chat at once, before the keys go out.
     for (const c of [['up', 'key8'], ['open', 'docs'], ['wait', '1500']]) said.push(await at.run(c));
-    assert.match(said.join('\n'), /since the last command: [^]*the window gave it back[^]*key8 flashed red/);
+    assert.match(said.join('\n'), /since the last command: [^]*the window lent it[^]*key8 flashed red/);
     await assert.rejects(at.run(['look']), /Write your report/);
   } finally { await at.close(); }
 });

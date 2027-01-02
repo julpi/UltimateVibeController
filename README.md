@@ -246,7 +246,7 @@ source changes. Set `"menubar": false` in `config.json` to go without it.
 
 ### Virtual pad
 
-The pad in a window that floats over the others, for when the real one is out of reach or not
+The pad in a window, for when the real one is out of reach or not
 plugged in. With a pad plugged in, both show the same and either can be pressed.
 
 | | Mouse | Keyboard |
@@ -258,18 +258,29 @@ plugged in. With a pad plugged in, both show the same and either can be pressed.
 | Double tap at once | Option (Alt) and a click | Option and the letter |
 | Triple tap at once | Option, Shift and a click | Option, Shift and the letter |
 
-**?**, on the window or typed while it has the keyboard, shows beside the pad what every button does and
-which key it is, read from the layout in force. A press with a modifier runs when you let the modifier
-go, unless the chat, the request or the button has changed by then. On a button that has nothing for it, it
-does nothing. Dictation that lasts as long as you hold needs
-the real hold: with Shift, Voice starts and the next press sends it.
+**?**, on the window or typed while it has the focus, shows beside the pad what every button does and
+which key it is, read from the layout in force. Its small arrow folds that legend to a narrow strip, which
+unfolds it again; the letters stay on the buttons as long as **?** is on. A press with a modifier runs when
+you let the modifier go, unless the chat, the request or the button has changed by then. On a button that
+has nothing for it, it does nothing. Dictation that lasts as long as you hold needs the real hold: with
+Shift, Voice starts and the next press sends it.
 
-Clicking it leaves the app you work in in front, so its keys act on the chat you see. It has the
-keyboard only after **Use the keyboard**, and gives it back on `Esc`, when you click elsewhere, or
-when a key you press has to type something in the app. That takes about half a second, because Claude
-ignores its shortcuts just after it gets the keyboard; if you open another chat meanwhile, or the
-request on screen is another one, nothing is typed and the key turns red. Drag the case to move the window, its edges to
-resize it.
+The window has the focus when it opens and after a click on its edge, its free space or what is at its
+bottom; then the keys are the pad's. A click on a button of the pad only presses it and leaves the focus
+where it was, so you go on writing in Claude. Either way the app you work in stays in front, and the keys
+act on the chat you see. `Esc`, or a click in another window, gives the keyboard back.
+
+With the focus on the pad, a press that types something in the app lends it the keyboard for that and gets
+it back after it. That takes about half a second, because Claude ignores its shortcuts just after it gets
+the keyboard, and a letter you type in that time goes to the app. The window then leaves the keyboard there,
+so that the rest of what you write does not press the pad's keys: click it to go on with them. For the same
+reason its keys start to work half a second after it got the keyboard again, and turn red until then. A press on
+the real pad while the window has the keyboard takes the same half second once; the app then keeps it. If you open another chat meanwhile, or
+the request on screen is another one, nothing is typed and the key turns red.
+
+Drag the edge of the pad to move the window, the window's own edges to resize it. It stays over the other
+windows; **Virtual Pad Always on Top** in the menu, or `"virtualPadOnTop": false` in `config.json`, makes
+it one among them.
 
 ### Language and region
 
@@ -871,6 +882,7 @@ would have sent. It touches no real app, session or pad, and can run beside the 
 | `npm run sim -- --scenario empty` | Other sessions to begin with: `busy` (the default), `quiet`, `empty` |
 | `npm run sim -- --language it` | Any setting of `config.json` |
 | `npm run sim -- --window` | In the window the menu bar opens, on a Mac. Not while the real deck runs |
+| `node tools/sim/steady.js` | On a Mac: clicks through that window for 45 seconds and says if any of the pad was gone for a moment |
 | `npm run sim -- --shot pad.png --press hold:key12` | A picture instead, here after holding a key |
 
 On a Mac only one Vibe Controller is in the menu bar at a time, whatever version or folder it comes

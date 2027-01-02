@@ -164,6 +164,7 @@ let opened = null; // { target, until }: the last one that opened, until it has 
 
 // `newerOpen()`: whether the next command waiting opens something else.
 async function handle(cmd, { newerOpen = () => false } = {}) {
+  if (cmd.op === 'after') return 'ok after'; // all before it is done, which its id tells the deck
   if (cmd.op !== 'fg' && cmd.op !== 'open' && !(await ensureRunning(cmd.target, !!cmd.launch))) {
     return `err ${cmd.target || 'claude'} is not running`;
   }
@@ -232,7 +233,8 @@ if (require.main === module) {
   // Commands run one at a time, in order, like the PowerShell helper.
   let chain = Promise.resolve();
   const waiting = []; // the commands not started yet
-  const newerOpen = () => !!waiting[0] && waiting[0].op === 'open';
+  // The one that only asks when all before it is done does not count.
+  const newerOpen = () => (waiting.find(c => !c || c.op !== 'after') || {}).op === 'open';
   readline.createInterface({ input: process.stdin }).on('line', line => {
     if (!line.trim()) return;
     let cmd = null;
@@ -254,4 +256,7 @@ if (require.main === module) {
   });
 }
 
-module.exports = { sendKeysToScript, handle };
+// How macOS tells an app in front from another: its bundle id, or its name.
+const appOf = id => LAUNCH_BUNDLE_IDS[id] || APP_NAMES[id] || null;
+
+module.exports = { sendKeysToScript, handle, appOf };
