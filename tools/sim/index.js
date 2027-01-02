@@ -52,6 +52,7 @@ async function startSim({ sessions = [], open = null, front = 'claude', config =
     else if (m.apps) apps = m.apps;
     else if ('asking' in m) asking = m.asking;
     else if (m.window) sim.onWindow(m.window);
+    else if (m.menu) sim.menu = m.menu;
     else if (m.answer) {
       const { yes, no } = answers.get(m.answer) || { yes() {}, no() {} }; // too late: the deck was given up
       answers.delete(m.answer);
@@ -117,6 +118,9 @@ async function startSim({ sessions = [], open = null, front = 'claude', config =
     // What the menu bar helper would pass on, both ways (src/virtual-pad.js).
     window: m => ask('window', m),
     onWindow: () => {},
+    // ---------- the menu in the menu bar ----------
+    menu: null, // what it shows, as the helper is told
+    choose: (key, value) => ask('choose', key, value),
     // ----------
     // Calls f after everything that happens, until the function it returns is called.
     watch(f) { watchers.add(f); return () => watchers.delete(f); },

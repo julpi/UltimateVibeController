@@ -18,8 +18,9 @@ function build() {
   return bin;
 }
 
-// Opens the window. `over` resolves when the helper quits, by itself or from its menu.
-function openWindow(sim, helper = build()) {
+// Opens the window. `over` resolves when the helper quits, by itself or from its menu. `other`: gets
+// what the helper says besides.
+function openWindow(sim, helper = build(), other = () => {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sim-window-'));
   const file = path.join(dir, 'virtual-pad.html');
   fs.writeFileSync(file, page());
@@ -31,11 +32,12 @@ function openWindow(sim, helper = build()) {
   readline.createInterface({ input: child.stdout }).on('line', l => {
     if (l === 'quit') close();
     else if (l.startsWith('pad ')) sim.window(JSON.parse(l.slice(4))).catch(e => console.error(e.message));
+    else other(l);
   });
   child.stdin.write('open pad\n');
-  const over = new Promise((done, fail) => { child.on('error', fail); child.on('exit', done); })
+  const over = new Promise((done, fail) => { child.on('error', fail); child.on('close', done); })
     .finally(() => { sim.onWindow = () => {}; fs.rmSync(dir, { recursive: true, force: true }); });
   return { close, over };
 }
 
-module.exports = { openWindow };
+module.exports = { openWindow, build, SOURCE };

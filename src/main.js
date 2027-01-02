@@ -18,10 +18,12 @@
 //   aim.js          which rc session the action keys drive
 //   open-chat.js    which chat the Claude app has on screen
 //   target.js       which session the keys act on
+//   only-one.js     one deck at a time: the one started last
 //   store.js        builds the session list from a provider's snapshot (sticky slots, projects)
 //   render.js       draws each key face and rasterises it
 //   sendkeys.ps1    detects front app, focuses the target app, and sends keystrokes (sendkeys-mac.js on macOS)
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { spawn, execFile } = require('node:child_process');
@@ -44,6 +46,7 @@ const { getProvider, listProviders, matchProvider } = require('./providers');
 const { createGestures } = require('./gestures');
 const { createLink, SETTLE_MS } = require('./link');
 const { readyHelper } = require('./menubar-build');
+const { claim, closeWindows } = require('./only-one');
 const { createAim } = require('./aim');
 const { createQuestionPage } = require('./question-page');
 const { createAllowPage } = require('./allow-page');
@@ -54,6 +57,7 @@ const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assist
 const { createProjectPage, canGroup } = require('./project-page');
 const { createPushToTalk } = require('./push-to-talk');
 const { createVirtualPad, page: virtualPadPage } = require('./virtual-pad');
+const { appOf } = require('./sendkeys-mac');
 const { createEditor } = require('./virtual-pad/editor');
 const { helpOf } = require('./virtual-pad/help');
 const { draftFaces } = require('./virtual-pad/draft-faces');
@@ -74,22 +78,10 @@ function log(msg) {
 process.on('uncaughtException', e => log(`uncaught: ${e.stack || e}`));
 process.on('unhandledRejection', e => log(`unhandled: ${(e && e.stack) || e}`));
 
-// Only one deck at a time. Windows let two processes open the pad at once, and they then
-// fight over it: doubled key presses and interleaved image writes.
-const LOCK_FILE = path.join(DECK_DIR, 'deck.pid');
-function claimLock() {
-  try {
-    const prev = Number(fs.readFileSync(LOCK_FILE, 'utf8'));
-    if (prev && prev !== process.pid) {
-      try { process.kill(prev, 0); } catch { fs.writeFileSync(LOCK_FILE, String(process.pid)); return true; }
-      log(`another deck is already running as pid ${prev}; exiting`);
-      return false;
-    }
-  } catch {}
-  fs.writeFileSync(LOCK_FILE, String(process.pid));
-  return true;
-}
-if (!claimLock()) process.exit(0);
+// Only one at a time: this one takes over from the deck that runs (only-one.js). Windows let two
+// processes open the pad at once, and they then fight over it: doubled key presses and interleaved
+// image writes.
+if (!claim(path.join(DECK_DIR, 'deck.pid'), { log })) process.exit(0);
 
 // ---------- key sender (one long-lived helper: PowerShell on Windows, Node + osascript on macOS) ----------
 let helper = null;
@@ -173,6 +165,7 @@ function sendLocal({ anyChat = false, refused = () => {}, ...cmd }) {
       openings.add(cmd.id);
     }
     try { sender().stdin.write(JSON.stringify(cmd) + '\n'); } catch (e) { openings.delete(cmd.id); log(`send failed: ${e.message}`); }
+    virtual.typed(appOf(cmd.target || 'claude'));
   };
   const press = pressing;
   const free = anyChat || cmd.launch || ['fg', 'open', 'focus'].includes(cmd.op);
@@ -395,13 +388,15 @@ function openRequests(id) {
 // moment to get to the buttons, so it gets what it takes to see that the chat and the request are still
 // the same: how far the app's log was read when the deck last made sure of the chat, and the hook's list.
 const CARD_MS = 6000;
+let atCard = 0; // how many are under way: the app keeps the keyboard, as its menu could close without it
 function cardCommand(ask, cmd, done) {
   const claude = getProvider('claude');
   const here = openChat() === ask.id && claude.openChatCertain();
   const read = claude.openChatWhere();
   if (!here || !read) { log('card: the chat is not on screen any more'); done(false, null); return; }
   let found = null;
-  const id = onDone(ok => { cardReads.delete(id); done(ok, found); }, 30000);
+  atCard++;
+  const id = onDone(ok => { atCard--; cardReads.delete(id); done(ok, found); }, 30000);
   if (cmd.do === 'read') cardReads.set(id, r => { found = r; });
   runAction([{
     op: 'card', ...cmd, chat: ask.id, log: read, request: { file: requestFile(ask.id), asks: ask.key }, until: Date.now() + CARD_MS, id,
@@ -415,7 +410,7 @@ function readCard(ask) {
   });
 }
 function cardNote(ask, k) {
-  cardCommand(ask, { do: 'note', label: allowPage.isOpen() ? ask.label : '' }, ok => { log(`card: note ${ok ? 'opened' : 'not opened'}`); if (!ok) showAlert(k.index); });
+  cardCommand(ask, { do: 'note', label: allowPage.isOpen() ? ask.label : '' }, ok => { log(`card: note ${ok ? 'opened' : 'not opened'}`); if (ok) virtual.stayInApp(); else showAlert(k.index); });
 }
 // Every answer names the request and the very option it is for, so the card must have been read.
 function answerCard(ask, behavior, picked, i) {
@@ -463,6 +458,8 @@ const virtual = createVirtualPad({
   send: m => (menubar ? menubar.stdin.write(`pad ${JSON.stringify(m)}\n`) : true),
   texts: () => L.padTexts(),
   fresh: async () => { followChat(); await active().refresh(); },
+  finished: then => { try { sender().stdin.write(`${JSON.stringify({ op: 'after', id: onDone(then) })}\n`); } catch (e) { log(`send failed: ${e.message}`); then(false); } },
+  keep: () => opening.size > 0 || atCard > 0 || Object.keys(listeningByProvider).some(pid => dictating(pid, 'local')),
   log,
 });
 // Its edit mode. Until it is saved, only that window shows the draft.
@@ -592,12 +589,13 @@ const layoutWatch = createLayoutWatch({
     const { changed, problems } = L.apply(cfg);
     for (const p of problems) log(p);
     if (changed) localeChanged();
-    if (JSON.stringify(Profiles.menu(cfg)) !== profileMenu) tellMenubar();
+    if (JSON.stringify([Profiles.menu(cfg), onTop(cfg)]) !== menuShown) tellMenubar();
   },
   onError: (e, unreadable) => { layoutError = e && { text: e, unreadable }; tellMenubar(); },
 });
 let menubar = null;     // the menu bar helper's process (startMenubar)
-let profileMenu = 'null'; // the Profile menu the helper has, as JSON
+const onTop = cfg => cfg.virtualPadOnTop !== false; // the virtual pad's window, over the others
+let menuShown = ''; // what the helper's menu has of config.json, as JSON
 let layoutError = null; // { text, unreadable }: why the default layout stands in for the one in config.json
 const pictures = createPictures({ dir: DECK_DIR, log, changed: () => draw() });
 const layout = () => Layout.forApp(layoutWatch.current(), activeProviderId());
@@ -1595,6 +1593,7 @@ function wire(d, name, { knobReleases = false } = {}) {
   const snapshot = c => { const b = bind(c.id); return { b, k: pressed(c, b) }; };
   // A press held across a layout change does nothing: the face no longer shows what it would do.
   const outdated = (id, b) => JSON.stringify(b) !== JSON.stringify(bind(id));
+  if (d !== virtual) for (const e of ['down', 'knob', 'knobPress']) d.on(e, () => virtual.elsewhere());
   d.on('down', (kind, index) => {
     const c = C.control(kind, index);
     downAt.set(`${kind}:${index}`, Date.now());
@@ -1768,8 +1767,9 @@ function localeChanged() {
 // A choice in the menu goes into config.json, and is in force and drawn before the next press.
 function setFromMenu(key, value) {
   const profile = key === 'profile' ? Profiles.fromMenu(loadConfig(), value) : undefined;
-  if (profile === undefined && !L.offers(key, value)) { log(`menubar: ${key} ${value} is not on the menu`); return; }
-  try { saveSettings(CONFIG_FILE, profile === undefined ? { [key]: value } : Profiles.choose(loadConfig(), profile)); } catch (e) { log(`${key} not changed: config.json: ${e.message}`); return; }
+  const top = key === 'virtualPadOnTop' && ['true', 'false'].includes(value);
+  if (profile === undefined && !top && !L.offers(key, value)) { log(`menubar: ${key} ${value} is not on the menu`); return; }
+  try { saveSettings(CONFIG_FILE, profile === undefined ? { [key]: top ? value === 'true' : value } : Profiles.choose(loadConfig(), profile)); } catch (e) { log(`${key} not changed: config.json: ${e.message}`); return; }
   layoutWatch.check(`${key} chosen in the menu`);
 }
 L.readSystem();
@@ -1784,7 +1784,7 @@ usePictures({ wait: true }); // nothing is on the pad yet
 // source changes; see menubar-build.js), and lives as long as the deck: it quits when its stdin closes.
 // The helper reads one line per change: "menu <json>" is all it shows, in the language in force,
 // with the Language and Region menus; "error <why>" turns the icon red, "ok" puts it back. It writes
-// "set <profile|language|region> <value>" for a choice, "system changed" when the Mac's own changes, and
+// "set <profile|language|region|virtualPadOnTop> <value>" for a choice, "system changed" when the Mac's own changes, and
 // "quit". Lines that begin with "pad" go between the deck and the virtual pad's window, both ways
 // (virtual-pad/index.js). An older helper skips the lines it does not know.
 function tellMenubar() {
@@ -1793,8 +1793,8 @@ function tellMenubar() {
     ? t('error.unreadable', { why: layoutError.unreadable })
     : t('error.notObject', { where: layoutError.text.split(':')[0] })).replace(/\s+/g, ' ');
   const profiles = Profiles.menu(loadConfig());
-  profileMenu = JSON.stringify(profiles);
-  const menu = { texts: L.menuTexts(), menus: [...(profiles ? [profiles] : []), ...L.menus()], error: why ? t('menu.layoutError', { why }) : '' };
+  menuShown = JSON.stringify([profiles, onTop(loadConfig())]);
+  const menu = { texts: L.menuTexts(), onTop: onTop(loadConfig()), menus: [...(profiles ? [profiles] : []), ...L.menus()], error: why ? t('menu.layoutError', { why }) : '' };
   try { menubar.stdin.write(`menu ${JSON.stringify(menu)}\n${why ? `error ${why}` : 'ok'}\n`); } catch (e) { log(`menubar: ${e.message}`); }
 }
 // A message from the virtual pad's window, which the helper passes on as "pad <json>".
@@ -1880,4 +1880,7 @@ link.start();
 // actions.json and layout.schema.json, for whoever edits the layout section.
 writeEditorFiles(DECK_DIR, log);
 connect();
-startMenubar();
+// The pad does not wait for it, but the icon does: a simulator window has the same one (only-one.js).
+// A simulated deck, which has a home folder of its own, closes nothing.
+const mine = process.platform === 'darwin' && os.homedir() === os.userInfo().homedir;
+(mine ? closeWindows({ log }) : Promise.resolve()).then(startMenubar);

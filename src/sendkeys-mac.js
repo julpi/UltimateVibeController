@@ -163,6 +163,7 @@ const LATE = 'err it waited too long';
 const tooLate = cmd => !!cmd.until && Date.now() > cmd.until;
 
 async function handle(cmd) {
+  if (cmd.op === 'after') return 'ok after'; // all keys before it are typed, which its id tells the deck
   if (cmd.op !== 'fg' && cmd.op !== 'open' && !(await ensureRunning(cmd.target, !!cmd.launch))) {
     return `err ${cmd.target || 'claude'} is not running`;
   }
@@ -266,4 +267,7 @@ if (require.main === module) {
   });
 }
 
-module.exports = { sendKeysToScript, handle, take };
+// How macOS tells an app in front from another: its bundle id, or its name.
+const appOf = id => LAUNCH_BUNDLE_IDS[id] || APP_NAMES[id] || null;
+
+module.exports = { sendKeysToScript, handle, take, appOf };

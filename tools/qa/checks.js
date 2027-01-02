@@ -172,16 +172,18 @@ const CHECKS = [
     },
   },
   {
-    name: 'the window has the keyboard: it gives it back before an answer goes out', kinds: ['mock'],
+    name: 'the window has the keyboard: it lends it to the app for an answer, and gets it again', kinds: ['mock'],
     async run({ sim, press, until }) {
       let given = 0;
-      sim.onWindow = m => { if (m.op === 'giveBack') { given = sim.sent.length + 1; sim.window({ op: 'keyboard', on: false }); } };
+      let back = null;
+      sim.onWindow = m => { if (m.op === 'takeBack') back = sim.sent.length; if (m.op === 'giveBack') { given = sim.sent.length + 1; sim.window({ op: 'keyboard', on: false }); } };
       await sim.window({ op: 'open' });
       await sim.window({ op: 'keyboard', on: true });
       await rest(READ_MS);
       await press('key8', { by: 'window' });
       await until(() => sim.session('login').state === 'working', 'the session goes on');
       must(given === 1, 'the answer was typed while the window had the keyboard');
+      await until(() => back === 1, 'the window gets the keyboard again, after the answer');
     },
   },
   {
