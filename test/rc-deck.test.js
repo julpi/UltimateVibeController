@@ -16,7 +16,7 @@ const ITALIAN = `import cp from 'node:child_process';
 async function simulate(...args) {
   const home = fs.mkdtempSync('/tmp/rc-deck-'); // short, for the socket's path
   const stdout = await new Promise((ok, no) => execFile(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(ITALIAN)}`, path.join(__dirname, '../tools/sim-rc-deck.js'), ...args],
-    { env: { ...process.env, HOME: home }, timeout: 90000 }, (e, o, err) => (e ? no(new Error(`${e.message}\n${o}\n${err}`)) : ok(o))));
+    { env: { ...process.env, HOME: home }, timeout: 240000 }, (e, o, err) => (e ? no(new Error(`${e.message}\n${o}\n${err}`)) : ok(o))));
   fs.rmSync(home, { recursive: true, force: true });
   return JSON.parse(stdout.split('\n').find(l => l.startsWith('RESULT ')).slice(7));
 }
@@ -55,6 +55,12 @@ test('keys drive the chosen rc session', { skip: process.platform === 'win32' },
   assert.equal(out.onScreen, true);
   assert.equal(out.justLeft, false);
   assert.deepEqual(out.afterLeavingB, { b: 0, app: 0 });
+  assert.equal(out.unknownChat, 'b');
+  assert.deepEqual(out.unreached, { no: true, typed: [], b: 1 });
+  assert.deepEqual(out.ignored, { typed: ['claude://code/session_01A'], b: 0, dim: [8, 9, 10, 14], yours: true, late: [] });
+  assert.deepEqual(out.inApp, {
+    sent: ['claude://code/session_01B'], onTheWay: 'b', there: 'b', back: 'b', left: 'app', byHand: 'b', gone: 'app', second: 'b', chatLast: 'app', late: 'b', missed: 'app', never: 'b', neverApprove: 'b', instead: 'b', closed: [],
+  });
 });
 
 test('a permission card of the Claude app: held, Approve shows what it offers and Reject opens its note', { skip: process.platform === 'win32' }, async () => {

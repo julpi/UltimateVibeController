@@ -187,11 +187,13 @@ does nothing.
 Every running `claude rc` session is on the deck, with or without the plugin, for as long as it
 runs. The plugin loads when a session starts, so one that was already running, or that runs in a
 folder without the plugin, has an outlined **RC** tag: you see whether it works, waits or is idle,
-but its keys only flash an alert. Restart `claude rc` to drive it.
+and its key can show it in the Claude app, but the action keys cannot drive it. Restart `claude rc`
+for that.
 
 - An rc session takes a slot like any other, with an **RC** tag. Tap it and the action keys drive
-  it: the tag turns white. Tap a desktop session, or bring the Claude app to the front, to
-  go back. With Claude Desktop closed, a single rc session is picked for you; with several, tap one.
+  it: the tag turns white. If the Claude app is open, it shows that session too; if it is
+  closed, it stays closed. Tap a desktop session, or open another chat in the app, to go back.
+  With Claude Desktop closed, a single rc session is picked for you; with several, tap one.
 - **Approve** and **Reject** show the tool, what it wants to do, and the session. They answer
   that one request, and you can still answer it on the phone instead: the first answer counts. Long
   commands are cut on the key; the phone shows them whole. Plans only show as "needs you":

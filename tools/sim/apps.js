@@ -8,6 +8,7 @@
 //   allowed what its last request was allowed with from its other choices: always or auto
 //   note    the card's field for a note is open
 //   rc      a `claude rc` session, reached over the deck's own line instead of the app
+//   inApp   one that the app can show too, as it is on claude.ai
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
@@ -30,8 +31,11 @@ function createApps({ dirs, watch, changed }) {
   let open = null;
   let front = 'claude';
   let made = 0;
+  let files = 0;
 
   const local = id => `local_${id}`;
+  // What the app calls a session: one from claude.ai has a name of its own there.
+  const named = id => ((sessions.get(id) || {}).inApp ? `session_${id}` : local(id));
   const write = (file, data) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(`${file}.tmp`, typeof data === 'string' ? data : JSON.stringify(data));
@@ -48,6 +52,12 @@ function createApps({ dirs, watch, changed }) {
     };
     if (s.rc) {
       write(path.join(dirs.state, `rc_${s.id}.json`), { ...hook, key: `rc_${s.id}`, linked: true, cliSessionId: s.id, pid: process.pid });
+      if (s.inApp) { // Claude Code's own note of the running session
+        s.file = s.file || ++files;
+        write(path.join(dirs.live, `${s.file}.json`), {
+          pid: process.pid, sessionId: s.id, bridgeSessionId: `session_${s.id}`, entrypoint: 'sdk-cli', name: s.title, cwd, startedAt: s.at, status: 'idle',
+        });
+      }
       return;
     }
     write(path.join(dirs.records, `${local(s.id)}.json`), {
@@ -132,7 +142,7 @@ function createApps({ dirs, watch, changed }) {
   function show(id) {
     open = id;
     fs.mkdirSync(dirs.logs, { recursive: true });
-    fs.appendFileSync(path.join(dirs.logs, 'main.log'), `2026-01-01 00:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=${id === null ? 'null' : local(id)}\n`);
+    fs.appendFileSync(path.join(dirs.logs, 'main.log'), `2026-01-01 00:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=${id === null ? 'null' : named(id)}\n`);
     tell();
   }
   function bring(app) {
@@ -150,7 +160,7 @@ function createApps({ dirs, watch, changed }) {
     if (target !== 'claude') return;
     if (cmd.op === 'open') {
       const url = new URL(cmd.url);
-      const chat = (url.searchParams.get('session') || '').replace(/^local_/, '');
+      const chat = (url.searchParams.get('session') || path.basename(url.pathname)).replace(/^(local|session)_/, '');
       if (sessions.has(chat)) show(chat);
       else if (/\/new$/.test(url.pathname)) {
         const id = `new-${++made}`;

@@ -82,6 +82,14 @@ test('the session of a `claude rc` run is driven over its own line, not typed in
   assert.equal(sim.sent.length, typed);
 });
 
+test('a `claude rc` session that is on claude.ai comes up in the app as well', async () => {
+  await sim.set('nightly', { rc: true, inApp: true, title: 'Nightly docs', state: 'done' });
+  await sim.until(() => sim.session('nightly').connected && sim.keyOf('Nightly docs'));
+  await sim.tap(sim.keyOf('Nightly docs'));
+  await sim.until(() => sim.app().open === 'nightly');
+  assert.equal(sim.sent.at(-1).url, 'claude://code/session_nightly');
+});
+
 test('it leaves nothing behind, and never uses the folder of a real deck', async t => {
   const other = await startSim({ config: { language: 'it' } });
   t.after(() => other.stop());
