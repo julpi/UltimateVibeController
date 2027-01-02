@@ -1,6 +1,8 @@
 // The virtual pad on the running deck: beside the real pad, and without one.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { startSim } = require('../tools/sim');
 
 let sim;
@@ -60,6 +62,36 @@ test('with the keyboard in its window, keys for the app wait until it is given b
   assert.equal(sim.sent.length, from);
   await sim.window({ op: 'keyboard', on: false });
   await sim.until(() => sim.sent.at(-1).text === 'push');
+  // And it gets it again. You have gone to another window meanwhile, so it stays there.
+  await sim.until(() => told.some(m => m.op === 'takeBack' && m.app === 'com.anthropic.claudefordesktop'));
+  await sim.window({ op: 'keyboard', on: false });
+});
+
+test('a press on the pad itself leaves the keyboard with the app, so the next one is typed at once', async () => {
+  await sim.window({ op: 'keyboard', on: true });
+  const from = sim.sent.length;
+  const before = told.length;
+  await sim.tap('key10');
+  await sim.until(() => told.slice(before).some(m => m.op === 'giveBack'));
+  await sim.window({ op: 'keyboard', on: false });
+  await sim.until(() => sim.sent.length === from + 1);
+  await new Promise(r => setTimeout(r, 400));
+  const at = Date.now();
+  await sim.tap('key10');
+  await sim.until(() => sim.sent.length === from + 2);
+  assert.ok(Date.now() - at < 400, `${Date.now() - at} ms`);
+  assert.ok(!told.slice(before).some(m => m.op === 'takeBack'));
+});
+
+test('whether the window stays over the others is a setting, in the menu too', async () => {
+  const file = path.join(sim.home, 'Library/Application Support/ClaudeDeck/config.json');
+  assert.equal(sim.menu.onTop, true);
+  await sim.choose('virtualPadOnTop', 'perhaps');
+  await sim.choose('virtualPadOnTop', 'false');
+  await sim.until(() => sim.menu.onTop === false);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).virtualPadOnTop, false);
+  await sim.config({ virtualPadOnTop: true });
+  await sim.until(() => sim.menu.onTop === true);
 });
 
 test('without a pad on USB it goes on alone', async () => {

@@ -33,7 +33,8 @@ before(async () => {
     open: 'login',
     config: { layout: { controls: { key9: { single: 'ship', double: 'stop' } } } },
   });
-  sim.onWindow = m => told.push(m);
+  // You have gone to the app each time, so the window does not take the keyboard again.
+  sim.onWindow = m => { told.push(m); if (m.op === 'takeBack') sim.window({ op: 'keyboard', on: false }).catch(() => {}); };
   await sim.window({ op: 'open' });
 });
 after(() => sim.stop());

@@ -4,13 +4,13 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { WIDTH, HEIGHT } = require('../src/virtual-pad/drawing');
+const { WIDTH, HEIGHT, PLACES } = require('../src/virtual-pad/drawing');
 const { withLooks, steady } = require('../tools/sim/steady');
 const os = require('node:os');
 
 const read = f => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8');
 const swift = read('menubar/DeckMenu.swift');
-const page = read('virtual-pad/page/pad.js') + read('virtual-pad/page/edit.js');
+const page = read('virtual-pad/page/pad.js') + read('virtual-pad/page/edit.js') + read('virtual-pad/page/help.js');
 
 test('the window has the shape of the drawing', () => {
   const [, w, h] = /shape = NSSize\(width: (\d+), height: (\d+)\)/.exec(swift);
@@ -57,6 +57,9 @@ test('what looks at the window for flashes still fits into the helper, and click
   assert.ok(whole.endsWith(`${looks}\napp.run()\n`));
   assert.match(looks, /^delegate\.item\.isVisible = false$/m, 'it runs beside the deck, so it has no icon');
   for (const [, id] of looks.matchAll(/click\("(\w+)"\)/g)) assert.match(page, new RegExp(`id = '${id}'`), id);
+  for (const [, id] of looks.matchAll(/mouse: "(\w+)"/g)) assert.ok(id === 'ask' || PLACES[id], id);
+  assert.match(swift, /typed > 0 && typed == lent\?\.typed/, 'not while you write in the app');
+  for (const [line] of looks.matchAll(/^func .*postMessage.*$/gm)) assert.match(line, /; null" }$/, 'what postMessage returns is an error to Swift');
 });
 
 test('a look for flashes that ends early, or saw one, is no pass', { skip: process.platform === 'win32' }, async () => {
@@ -66,7 +69,7 @@ test('a look for flashes that ends early, or saw one, is no pass', { skip: proce
     fs.writeFileSync(helper, `#!/bin/sh\n${lines.join('\n')}\n`, { mode: 0o755 });
     return steady({ window: async () => {} }, helper, () => {});
   };
-  const step = (gone, more = {}) => `echo 'steady ${JSON.stringify({ step: 'x', of: 1, arrived: true, missing: 0, alpha: 1, looks: 9, gone, wide: false, ...more })}'`;
+  const step = (gone, more = {}) => `echo 'steady ${JSON.stringify({ step: 'x', of: 1, arrived: true, missing: 0, alpha: 1, looks: 9, gone, width: 624, keys: false, ...more })}'`;
   try {
     assert.equal(await run(step(0), 'echo steady done'), true);
     assert.equal(await run(step(0)), false, 'it ended before it was done');

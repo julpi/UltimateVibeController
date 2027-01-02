@@ -6,7 +6,8 @@
 //
 // The deck writes one line to stdin per change:
 //   menu <json>    every text here in the deck's language, and the menus to choose from (Language,
-//                  Region): { texts, menus: [{ key, title, items: [{ value, title, example, on }] }], error }
+//                  Region): { texts, menus: [{ key, title, items: [{ value, title, example, on }] }], error,
+//                  onTop: whether the virtual pad stays over the other windows }
 //   pad <json>     for the virtual pad's page, passed on as it is
 //   open pad       open the virtual pad, like its menu item
 //   error <why>    its layout is broken: the icon turns red and the menu says why; "ok" puts both back
@@ -89,6 +90,7 @@ struct Content: Decodable {
   let texts: [String: String]
   let menus: [Choice]
   let error: String
+  let onTop: Bool?
 }
 
 func tell(_ line: String) {
@@ -97,9 +99,10 @@ func tell(_ line: String) {
 }
 
 // ---------- the virtual pad ----------
-// A panel in the shape of the pad, over the other windows. Clicking it neither brings this helper to
-// the front nor takes the keyboard, so the app you work in stays the one the deck's keys go to. It has
-// the keyboard only between "keyboard on" and "keyboard off".
+// A panel in the shape of the pad. It never brings this helper to the front, so the app you work in
+// stays the one the deck's keys go to, also while the panel has the focus: it then has the keyboard, and
+// lends it to that app for what the deck types there. It has it when it opens, and after a click that
+// presses nothing (page/pad.js); a click on a button of the pad leaves the keyboard where it is.
 final class PadPanel: NSPanel {
   var takesKeyboard = false
   override var canBecomeKey: Bool { takesKeyboard }
@@ -112,6 +115,7 @@ final class PadPage: WKWebView {
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func mouseDown(with event: NSEvent) {
     pressed = event
+    window?.orderFrontRegardless()  // another window may be over it
     super.mouseDown(with: event)
   }
 }
@@ -123,30 +127,38 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
   var page: PadPage?
   var isOpen: Bool { panel != nil }
 
+  // Over the other windows, or among them as any other.
+  var onTop = true { didSet { if onTop != oldValue { arrange() } } }
+  func arrange() {
+    panel?.level = onTop ? .floating : .normal
+    panel?.collectionBehavior = onTop ? [.canJoinAllSpaces, .fullScreenAuxiliary] : [.managed]
+  }
+
   init(file: URL) { self.file = file }
 
   // Edit mode needs room beside the pad (page/edit.js): the window grows to the right, or to the left
   // where the screen ends, and is as it was afterwards. That size is not the one to remember.
-  // `size`: what it was, to the pixel, or it would creep along with every change.
+  // `size`: what it was, to the pixel, or it would creep along with every change. `shift`: how far to
+  // the left it went for the room.
   var narrow: (size: NSSize, shift: CGFloat)?
+  var drawn = VirtualPad.shape  // what the page is drawn for now
   func reshape(_ shape: NSSize) {
-    guard let panel else { return }
+    guard let panel, shape != drawn else { return }
+    drawn = shape
     let wide = shape.width > Self.shape.width
-    if wide == (narrow != nil) { return }
     let now = panel.frame
-    var size = NSSize(width: now.height * shape.width / shape.height, height: now.height)
-    var x = now.minX
+    let was = narrow ?? (now.size, 0)
+    var size = was.size
+    var x = now.minX + was.shift
+    narrow = nil
     if wide {
       let screen = (panel.screen ?? NSScreen.main)?.visibleFrame ?? now
+      size.width = (size.height * shape.width / shape.height).rounded()
       if size.width > screen.width { size = NSSize(width: screen.width, height: screen.width * shape.height / shape.width) }
-      size.width.round()
-      x = max(screen.minX, min(x, screen.maxX - size.width))
-      narrow = (now.size, now.minX - x)
+      let left = x
+      x = max(screen.minX, min(left, screen.maxX - size.width))
+      narrow = (was.size, left - x)
       panel.setFrameAutosaveName("")
-    } else if let was = narrow {
-      size = was.size
-      x += was.shift
-      narrow = nil
     }
     // The limits come after the new size. While they are changed first, the page is drawn at the
     // smallest one for a moment.
@@ -224,7 +236,7 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
   }
 
   func open() {
-    if let panel { panel.orderFrontRegardless(); return }
+    if let panel { panel.orderFrontRegardless(); keyboard(true); return }
     let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
     let height = min(620, screen.height - 40)
     let size = NSSize(width: (height * Self.shape.width / Self.shape.height).rounded(), height: height)
@@ -233,8 +245,6 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
     panel.isReleasedWhenClosed = false
     panel.hidesOnDeactivate = false
     panel.animationBehavior = .none  // see keyboard()
-    panel.level = .floating
-    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     panel.isOpaque = false
     panel.backgroundColor = .clear
     panel.hasShadow = true
@@ -257,7 +267,9 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
     panel.contentView = page
     self.panel = panel
     self.page = page
+    arrange()
     panel.orderFrontRegardless()
+    keyboard(true)
   }
 
   func close() {
@@ -269,6 +281,7 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
     panel.delegate = nil
     panel.setFrameAutosaveName("")
     panel.close()
+    lent = nil
     tell("pad {\"op\":\"close\"}")
   }
 
@@ -278,15 +291,45 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
     guard let panel, let page, panel.takesKeyboard != on else { return }
     panel.takesKeyboard = on
     if on {
+      panel.orderFrontRegardless()
       panel.makeKeyAndOrderFront(nil)
       panel.makeFirstResponder(page)
     } else if panel.isKeyWindow {
       panel.orderOut(nil)
       panel.orderFrontRegardless()
     }
-    let message = "{\"op\":\"keyboard\",\"on\":\(on)}"
+    sayKeyboard()
+  }
+  func sayKeyboard() {
+    let message = "{\"op\":\"keyboard\",\"on\":\(panel?.takesKeyboard == true)}"
     toPage(message)
     tell("pad \(message)")
+  }
+
+  // The keyboard is with the app in front for what the deck types. Meanwhile you may click elsewhere,
+  // change to another app or write in this one, and then it is yours: the panel does not take it again,
+  // or the rest of what you write would press the pad's keys.
+  var lent: (app: pid_t?, clicks: Any?, clicked: Bool, typed: UInt32)? {
+    didSet { if lent == nil, let clicks = oldValue?.clicks { NSEvent.removeMonitor(clicks) } }
+  }
+  // How many keys went down on a real keyboard, which ones nobody learns. What programs type, as the
+  // deck does, is not in it. 0: the Mac does not say, and then the panel does not take the keyboard.
+  var typedByHand = { CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown) }
+  func lend() {
+    guard panel?.takesKeyboard == true else { sayKeyboard(); return }
+    lent = nil
+    let clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in self?.lent?.clicked = true }
+    lent = (NSWorkspace.shared.frontmostApplication?.processIdentifier, clicks, false, typedByHand())
+    keyboard(false)
+  }
+  // `app`: the one the deck typed in, which that may have brought to the front.
+  func takeBack(_ app: String?) {
+    let front = NSWorkspace.shared.frontmostApplication
+    let same = front?.processIdentifier == lent?.app || (app != nil && (front?.bundleIdentifier == app || front?.localizedName == app))
+    let typed = typedByHand()
+    let mine = lent != nil && lent?.clicked == false && same && typed > 0 && typed == lent?.typed
+    lent = nil
+    if mine { keyboard(true) } else { sayKeyboard() }
   }
   // You clicked another window.
   func windowDidResignKey(_ note: Notification) { keyboard(false) }
@@ -307,7 +350,10 @@ final class VirtualPad: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNa
     guard let m = message.body as? [String: Any], let op = m["op"] as? String else { return }
     switch op {
     case "drag": if let press = page?.pressed { panel?.performDrag(with: press) }
-    case "keyboard": keyboard(m["on"] as? Bool ?? false)
+    case "keyboard":
+      if m["lent"] != nil { lend() } else if m["back"] != nil { takeBack(m["app"] as? String) } else { lent = nil; keyboard(m["on"] as? Bool ?? false) }
+    // Loaded, or loaded anew: it knows nothing of the keyboard yet.
+    case "open": tell("pad {\"op\":\"open\"}"); sayKeyboard()
     case "watch": if let control = m["control"] as? String, let key = m["key"] as? Int { watch(control: control, key: CGKeyCode(key)) }
     case "close": close()
     case "shape": if let w = m["width"] as? Double, let h = m["height"] as? Double, w > 0, h > 0 { reshape(NSSize(width: w, height: h)) }
@@ -332,6 +378,7 @@ final class Menu: NSObject, NSApplicationDelegate {
   var texts: [String: String] = [
     "running": "Vibe Controller is running",
     "pad": "Virtual Pad",
+    "onTop": "Virtual Pad Always on Top",
     "login": "Launch at Login",
     "config": "Open Config File",
     "sample": "Open Sample Config",
@@ -344,6 +391,7 @@ final class Menu: NSObject, NSApplicationDelegate {
   let label = arg("--label")
   let pad = arg("--pad").map { VirtualPad(file: URL(fileURLWithPath: $0)) }
   let padItem = NSMenuItem(title: "", action: #selector(togglePad), keyEquivalent: "")
+  let onTopItem = NSMenuItem(title: "", action: #selector(toggleOnTop), keyEquivalent: "")
   let errorItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
   let titleItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
   let loginItem = NSMenuItem(title: "", action: #selector(toggleLogin), keyEquivalent: "")
@@ -368,6 +416,8 @@ final class Menu: NSObject, NSApplicationDelegate {
     padItem.target = self
     if pad != nil {
       menu.addItem(padItem)
+      onTopItem.target = self
+      menu.addItem(onTopItem)
       menu.addItem(.separator())
     }
     loginItem.target = self
@@ -400,6 +450,7 @@ final class Menu: NSObject, NSApplicationDelegate {
   func showTexts() {
     titleItem.title = text("running")
     padItem.title = text("pad")
+    onTopItem.title = text("onTop")
     loginItem.title = text("login")
     configItem.title = text("config")
     sampleItem.title = text("sample")
@@ -409,6 +460,7 @@ final class Menu: NSObject, NSApplicationDelegate {
   func show(content: Content) {
     texts.merge(content.texts) { _, new in new }
     layoutError = content.error.isEmpty ? nil : content.error
+    if let onTop = content.onTop { pad?.onTop = onTop }
     showTexts()
     guard let menu = item.menu else { return }
     for old in choiceItems { menu.removeItem(old) }
@@ -487,6 +539,13 @@ final class Menu: NSObject, NSApplicationDelegate {
     if pad.isOpen { pad.close() } else { pad.open() }
   }
 
+  // The deck saves it and says it back.
+  @objc func toggleOnTop() {
+    guard let pad else { return }
+    pad.onTop.toggle()
+    tell("set virtualPadOnTop \(pad.onTop)")
+  }
+
   @objc func openConfig() {
     let fm = FileManager.default
     if !fm.fileExists(atPath: configPath) {
@@ -512,6 +571,7 @@ extension Menu: NSMenuDelegate {
   func menuWillOpen(_ menu: NSMenu) {
     loginItem.state = loginEnabled() ? .on : .off
     padItem.state = pad?.isOpen == true ? .on : .off
+    onTopItem.state = pad?.onTop == true ? .on : .off
   }
 }
 

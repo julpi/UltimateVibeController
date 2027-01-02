@@ -35,7 +35,7 @@ const HELP = `./pad look                     a picture of the whole pad (read th
 ./pad turn N                   turn the knob N steps, to the left when negative
 ./pad wait MS                  let time pass
 ./pad hand window | usb        from now on presses are made in the pad's window, or on the pad on the cable (at first)
-./pad keyboard on | off        the window takes the Mac's keyboard, or gives it back
+./pad keyboard on | off        the window gets the focus, and with it the Mac's keyboard, or loses it
 ./pad with shift|option|both CONTROL     a click in the window with that key held: a hold, a double, a triple press
 ./pad window-help              what the window's ? shows: every button and what each press does
 ./pad edit start | save | cancel         the window's edit mode, and its two ways out
@@ -164,9 +164,10 @@ function desk({ tree, folder, realModel, pad, most = Infinity, start = startClau
     sim.onWindow = m => {
       if (m.op === 'edit' && 'on' in m && !m.busy) { edit = m; answers++; }
       if (m.op === 'help') help = m.rows;
-      if (m.op !== 'giveBack') return;
-      note('the deck asked for the keyboard and the window gave it back');
-      sim.window({ op: 'keyboard', on: false }).catch(() => {});
+      if (!['giveBack', 'takeBack'].includes(m.op)) return;
+      const on = m.op === 'takeBack';
+      note(on ? 'the window got the keyboard again' : 'the deck asked for the keyboard and the window lent it');
+      sim.window({ op: 'keyboard', on }).catch(() => {});
     };
     watch();
     await sim.window({ op: 'open' });

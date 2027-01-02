@@ -18,7 +18,10 @@
 //   deck to window   { op: 'texts', texts }
 //                    { op: 'screens', screens: { key1: '<svg …>' } }   the ones that changed
 //                    { op: 'help', rows }            as in help.js, whenever it changes
-//                    { op: 'giveBack' }              the keyboard, to the app in front
+//                    { op: 'giveBack' }              the keyboard, to the app in front: a loan
+//                    { op: 'typing', on }            whether the deck is typing in the app
+//                    { op: 'takeBack', app }         what the deck had to type is typed. `app`: who got it. The
+//                                                    window says 'keyboard' on, or off when you have gone elsewhere
 const fs = require('node:fs');
 const path = require('node:path');
 const EventEmitter = require('node:events');
@@ -29,6 +32,10 @@ const { WIDTH, HEIGHT, PLACES, padSvg } = require('./drawing');
 const GIVE_BACK_MS = 200;
 // Claude takes no shortcuts for a moment after its window gets the keyboard (sendkeys-mac.js).
 const SETTLE_MS = 500;
+// Nothing more to type for this long: the loan is over. And how often it looks while it may not end.
+const QUIET_MS = 120;
+const LATER_MS = 400;
+const AGAIN_MS = 5000; // until it asks anew whether all is typed, when nobody could tell
 const MOST_DETENTS = 10; // in one message
 const AS = ['double', 'triple', 'long'];
 
@@ -37,8 +44,10 @@ const pressable = id => C.PRESSABLE.find(c => c.id === id) || null;
 
 // send(message): false when the window has not taken what it was sent before; then call drained()
 // once it has. texts(): the window's words, in the language in force. fresh(): reads the apps again,
-// before keys that waited go out.
-function createVirtualPad({ send, texts, fresh = null, log = () => {}, timers = globalThis }) {
+// before keys that waited go out. finished(then): then(true) once all the deck gave out to be typed is
+// typed, then(false) when nobody can tell.
+// keep(): the app needs the keyboard a while longer, as it does while you dictate.
+function createVirtualPad({ send, texts, fresh = null, finished = then => then(true), keep = () => false, log = () => {}, timers = globalThis }) {
   const pad = new EventEmitter();
   let open = false;
   let editing = false; // it shows a draft, and its presses press nothing
@@ -94,7 +103,8 @@ function createVirtualPad({ send, texts, fresh = null, log = () => {}, timers = 
 
   // ---------- the keyboard ----------
   // What the deck types goes to whatever has the keyboard. If that is the pad's window, it must give
-  // the keyboard back to the app first, and it keeps nothing of it: you go on in the app.
+  // the keyboard back to the app first, and takes it again once that is done: the window you are in
+  // stays the one you are in.
   let waiting = []; // { type, refuse }, in order
   let timer = null;
   let round = 0;    // goes up when a wait ends, so that a reading begun for it changes nothing any more
@@ -103,7 +113,49 @@ function createVirtualPad({ send, texts, fresh = null, log = () => {}, timers = 
     timer = null;
     round++;
     for (const w of waiting.splice(0)) w[how]();
+    pad.typed();
   }
+  let asked = false; // it was asked to give the keyboard back
+  let lent = null;   // { app } while the app has the keyboard only for what the deck types
+  let here = false;  // whether the last press was in the window
+  // While the deck types, the window must not get the keyboard, by a click either, and presses nothing
+  // with a key that comes all the same.
+  let typing = false;
+  let last = 0;      // the number of the last thing given out to be typed
+  let ending = null; // what comes after it
+  function wait(ms, then) { timers.clearTimeout(ending); ending = timers.setTimeout(then, ms); }
+  // The deck has given something out to be typed, or to be opened, in `app`.
+  pad.typed = app => {
+    if (!open) return;
+    if (lent && app) lent = { app };
+    if (!typing) { typing = true; send({ op: 'typing', on: true }); }
+    timers.clearTimeout(ending);
+    untilTyped(++last);
+  };
+  function untilTyped(mine) {
+    let told = false;
+    finished(all => {
+      if (told || mine !== last) return;
+      told = true;
+      // Some of it may still come, and has to go to the app: it keeps the keyboard.
+      if (!all) { lent = null; wait(AGAIN_MS, () => untilTyped(mine)); return; }
+      typing = false;
+      send({ op: 'typing', on: false });
+      if (lent) wait(QUIET_MS, takeBack);
+    });
+  }
+  function takeBack() {
+    if (!lent || waiting.length) return;
+    if (keep()) { wait(LATER_MS, takeBack); return; }
+    const { app } = lent;
+    lent = null;
+    if (!here) return;
+    keyboard = true; // from here on keys would go to the window; it says so if they do not
+    send({ op: 'takeBack', app });
+  }
+  // A press on another pad. You are not at the window then, so what that press types leaves the keyboard
+  // with the app, and what the next one types goes there without a wait.
+  pad.elsewhere = () => { here = false; };
   function settled() {
     if (!fresh) { stopWaiting('type'); return; }
     const mine = round;
@@ -117,7 +169,7 @@ function createVirtualPad({ send, texts, fresh = null, log = () => {}, timers = 
   // Whether keys typed now would have to wait.
   pad.holdsKeys = () => keyboard || waiting.length > 0;
   pad.waiting = () => waiting.length > 0;
-  pad.giveBack = () => { if (keyboard && !waiting.length) send({ op: 'giveBack' }); };
+  pad.giveBack = () => { if (keyboard && !waiting.length) { asked = true; send({ op: 'giveBack' }); } };
   // `type` runs at once when it can, `refuse` when the window keeps the keyboard.
   pad.beforeTyping = (type, refuse = () => {}) => {
     if (!pad.holdsKeys()) { type(); return; }
@@ -129,7 +181,10 @@ function createVirtualPad({ send, texts, fresh = null, log = () => {}, timers = 
   function setKeyboard(on) {
     if (keyboard === on) return;
     keyboard = on;
-    if (!waiting.length) return;
+    const loan = asked && !on;
+    asked = false;
+    lent = loan ? { app: null } : null;
+    if (!waiting.length) { if (loan) pad.typed(); return; }
     if (on) stopWaiting('refuse'); // taken again: the keys would go to the window
     else after(SETTLE_MS, settled);
   }
@@ -147,6 +202,10 @@ function createVirtualPad({ send, texts, fresh = null, log = () => {}, timers = 
     shown.clear();
     next = {};
     setKeyboard(false);
+    lent = null;
+    typing = false;
+    last++;
+    timers.clearTimeout(ending);
     log('virtual pad closed');
     pad.emit('closed');
   };
@@ -168,11 +227,13 @@ function createVirtualPad({ send, texts, fresh = null, log = () => {}, timers = 
     else if (editing) return;
     else if (op === 'pressed') pressed(m.wait, m.on === true);
     else if (op === 'turn') {
+      here = true;
       const by = Math.max(-MOST_DETENTS, Math.min(MOST_DETENTS, Math.trunc(Number(m.by)) || 0));
       for (let i = 0; i < Math.abs(by); i++) pad.emit('knob', Math.sign(by));
     } else {
       const c = pressable(m && m.control);
       if (!c) return;
+      here = true;
       if (op === 'press') {
         if (!AS.includes(m.as)) return;
         if (!Number.isInteger(m.wait)) pad.emit('gesture', c, m.as);

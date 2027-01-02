@@ -56,6 +56,7 @@ const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assist
 const { createProjectPage, canGroup } = require('./project-page');
 const { createPushToTalk } = require('./push-to-talk');
 const { createVirtualPad, page: virtualPadPage } = require('./virtual-pad');
+const { appOf } = require('./sendkeys-mac');
 const { createEditor } = require('./virtual-pad/editor');
 const { helpOf } = require('./virtual-pad/help');
 const { draftFaces } = require('./virtual-pad/draft-faces');
@@ -155,6 +156,7 @@ function sendLocal({ anyChat = false, refused = () => {}, ...cmd }) {
       openings.add(cmd.id);
     }
     try { sender().stdin.write(JSON.stringify(cmd) + '\n'); } catch (e) { openings.delete(cmd.id); log(`send failed: ${e.message}`); }
+    virtual.typed(appOf(cmd.target || 'claude'));
   };
   const press = pressing;
   const free = anyChat || cmd.launch || ['fg', 'open', 'focus'].includes(cmd.op);
@@ -380,6 +382,8 @@ const virtual = createVirtualPad({
   send: m => (menubar ? menubar.stdin.write(`pad ${JSON.stringify(m)}\n`) : true),
   texts: () => L.padTexts(),
   fresh: async () => { followChat(); await active().refresh(); },
+  finished: then => { try { sender().stdin.write(`${JSON.stringify({ op: 'after', id: onDone(then) })}\n`); } catch (e) { log(`send failed: ${e.message}`); then(false); } },
+  keep: () => opening.size > 0 || Object.keys(listeningByProvider).some(pid => dictating(pid, 'local')),
   log,
 });
 // Its edit mode. Until it is saved, only that window shows the draft.
@@ -509,12 +513,13 @@ const layoutWatch = createLayoutWatch({
     const { changed, problems } = L.apply(cfg);
     for (const p of problems) log(p);
     if (changed) localeChanged();
-    if (JSON.stringify(Profiles.menu(cfg)) !== profileMenu) tellMenubar();
+    if (JSON.stringify([Profiles.menu(cfg), onTop(cfg)]) !== menuShown) tellMenubar();
   },
   onError: (e, unreadable) => { layoutError = e && { text: e, unreadable }; tellMenubar(); },
 });
 let menubar = null;     // the menu bar helper's process (startMenubar)
-let profileMenu = 'null'; // the Profile menu the helper has, as JSON
+const onTop = cfg => cfg.virtualPadOnTop !== false; // the virtual pad's window, over the others
+let menuShown = ''; // what the helper's menu has of config.json, as JSON
 let layoutError = null; // { text, unreadable }: why the default layout stands in for the one in config.json
 const pictures = createPictures({ dir: DECK_DIR, log, changed: () => draw() });
 const layout = () => Layout.forApp(layoutWatch.current(), activeProviderId());
@@ -1494,6 +1499,7 @@ function wire(d, name, { knobReleases = false } = {}) {
   const snapshot = c => { const b = bind(c.id); return { b, k: pressed(c, b) }; };
   // A press held across a layout change does nothing: the face no longer shows what it would do.
   const outdated = (id, b) => JSON.stringify(b) !== JSON.stringify(bind(id));
+  if (d !== virtual) for (const e of ['down', 'knob', 'knobPress']) d.on(e, () => virtual.elsewhere());
   d.on('down', (kind, index) => {
     const c = C.control(kind, index);
     downAt.set(`${kind}:${index}`, Date.now());
@@ -1667,8 +1673,9 @@ function localeChanged() {
 // A choice in the menu goes into config.json, and is in force and drawn before the next press.
 function setFromMenu(key, value) {
   const profile = key === 'profile' ? Profiles.fromMenu(loadConfig(), value) : undefined;
-  if (profile === undefined && !L.offers(key, value)) { log(`menubar: ${key} ${value} is not on the menu`); return; }
-  try { saveSettings(CONFIG_FILE, profile === undefined ? { [key]: value } : Profiles.choose(loadConfig(), profile)); } catch (e) { log(`${key} not changed: config.json: ${e.message}`); return; }
+  const top = key === 'virtualPadOnTop' && ['true', 'false'].includes(value);
+  if (profile === undefined && !top && !L.offers(key, value)) { log(`menubar: ${key} ${value} is not on the menu`); return; }
+  try { saveSettings(CONFIG_FILE, profile === undefined ? { [key]: top ? value === 'true' : value } : Profiles.choose(loadConfig(), profile)); } catch (e) { log(`${key} not changed: config.json: ${e.message}`); return; }
   layoutWatch.check(`${key} chosen in the menu`);
 }
 L.readSystem();
@@ -1683,7 +1690,7 @@ usePictures({ wait: true }); // nothing is on the pad yet
 // source changes; see menubar-build.js), and lives as long as the deck: it quits when its stdin closes.
 // The helper reads one line per change: "menu <json>" is all it shows, in the language in force,
 // with the Language and Region menus; "error <why>" turns the icon red, "ok" puts it back. It writes
-// "set <profile|language|region> <value>" for a choice, "system changed" when the Mac's own changes, and
+// "set <profile|language|region|virtualPadOnTop> <value>" for a choice, "system changed" when the Mac's own changes, and
 // "quit". Lines that begin with "pad" go between the deck and the virtual pad's window, both ways
 // (virtual-pad/index.js). An older helper skips the lines it does not know.
 function tellMenubar() {
@@ -1692,8 +1699,8 @@ function tellMenubar() {
     ? t('error.unreadable', { why: layoutError.unreadable })
     : t('error.notObject', { where: layoutError.text.split(':')[0] })).replace(/\s+/g, ' ');
   const profiles = Profiles.menu(loadConfig());
-  profileMenu = JSON.stringify(profiles);
-  const menu = { texts: L.menuTexts(), menus: [...(profiles ? [profiles] : []), ...L.menus()], error: why ? t('menu.layoutError', { why }) : '' };
+  menuShown = JSON.stringify([profiles, onTop(loadConfig())]);
+  const menu = { texts: L.menuTexts(), onTop: onTop(loadConfig()), menus: [...(profiles ? [profiles] : []), ...L.menus()], error: why ? t('menu.layoutError', { why }) : '' };
   try { menubar.stdin.write(`menu ${JSON.stringify(menu)}\n${why ? `error ${why}` : 'ok'}\n`); } catch (e) { log(`menubar: ${e.message}`); }
 }
 // A message from the virtual pad's window, which the helper passes on as "pad <json>".

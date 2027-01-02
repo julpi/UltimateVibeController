@@ -9,7 +9,7 @@ function createEdit({ root, post, add, place, app }) {
   let words = { edit: {}, controls: {} };
   const faces = {};   // control id or "<kind> <face>" -> address of its picture
   let drag = null;    // { from: id } or { item }, with x, y, moved, over
-  let typing = false; // the pad has the keyboard for a field
+  let typing = false; // someone writes in a field
   const ask = m => post({ op: 'edit', ...m });
   const fill = (text, a, b) => String(text).replace('{a}', a).replace('{b}', b);
 
@@ -135,7 +135,7 @@ function createEdit({ root, post, add, place, app }) {
     e.addEventListener('change', () => act(values[e.value].value));
     return e;
   }
-  // A field takes the Mac's keyboard while you write in it, and Enter or leaving it is the end.
+  // Enter or leaving it is the end of writing in a field.
   function field(parent, name, value, act, placeholder = '') {
     const e = add(parent, 'input');
     e.value = value || '';
@@ -143,9 +143,8 @@ function createEdit({ root, post, add, place, app }) {
     e.spellcheck = false;
     e.setAttribute('aria-label', name);
     let done = false;
-    const end = () => { if (done) return; done = true; keyboard(false); act(e.value.trim()); };
-    e.addEventListener('pointerdown', () => keyboard(true));
-    e.addEventListener('focus', () => { done = false; keyboard(true); });
+    const end = () => { if (done) return; done = true; typing = false; act(e.value.trim()); };
+    e.addEventListener('focus', () => { done = false; typing = true; });
     e.addEventListener('keydown', ev => {
       ev.stopPropagation();
       if (ev.key === 'Enter') e.blur();
@@ -153,11 +152,6 @@ function createEdit({ root, post, add, place, app }) {
     });
     e.addEventListener('blur', end);
     return e;
-  }
-  function keyboard(on) {
-    if (typing === on) return;
-    typing = on;
-    post({ op: 'keyboard', on });
   }
 
   let naming = false; // the profile's name is being written
@@ -279,8 +273,8 @@ function createEdit({ root, post, add, place, app }) {
     const ended = !m.on && s;
     s = m.on ? m : null;
     root.classList.toggle('editing', !!s);
-    if (began) { root.classList.remove('keys'); post({ op: 'keyboard', on: false }); post({ op: 'shape', width: WIDE, height: TALL }); }
-    if (ended) { naming = false; keyboard(false); side.textContent = ''; post({ op: 'shape', width: 624, height: TALL }); }
+    if (began) { post({ op: 'shape', width: WIDE, height: TALL }); }
+    if (ended) { naming = false; typing = false; side.textContent = ''; post({ op: 'shape', width: 624, height: TALL }); }
     if (s) draw();
     else if (m.said) sayFor(m.said);
   }

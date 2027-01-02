@@ -27,6 +27,7 @@
   "voiceHoldSendMs": 2500,
   "voiceHoldStartMs": 250,
   "menubar": true,
+  "virtualPadOnTop": true,
   "assistantSample": false,
   "easterEgg": "random",
 
