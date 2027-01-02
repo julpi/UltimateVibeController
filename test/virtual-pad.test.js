@@ -280,12 +280,25 @@ test('a keyboard not given back in time: nothing is typed, and the deck is told'
   pad.receive({ op: 'keyboard', on: true });
   pad.beforeTyping(() => got.push('typed'), () => got.push('refused'));
   run(200);
+  run(10);
   assert.deepEqual(got, ['refused']);
   // The window goes away meanwhile: the keyboard is the app's again.
   pad.beforeTyping(() => got.push('typed'));
   pad.closed();
   run(500);
   assert.deepEqual(got, ['refused', 'typed']);
+});
+
+test('a deck that was busy, as when it draws a whole page, still reads the answer that came meanwhile', () => {
+  const { pad, run } = setup();
+  const got = [];
+  pad.receive({ op: 'open' });
+  pad.receive({ op: 'keyboard', on: true });
+  pad.beforeTyping(() => got.push('typed'), () => got.push('refused'));
+  run(200);
+  pad.receive({ op: 'keyboard', on: false });
+  run(500);
+  assert.deepEqual(got, ['typed']);
 });
 
 test('the window takes the keyboard again before the keys went out: they are refused at once', () => {

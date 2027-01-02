@@ -14,7 +14,7 @@ const SETTLE_MS = 500;
 function createLink({ dir, log, onChange = () => {}, now = Date.now, chats = () => true }) {
   const file = path.join(dir, 'link.sock');
   const sessions = new Map(); // session id -> its command connection
-  const asks = [];            // waiting requests, oldest first: { session, chat, tool, summary, questions, at, sock }
+  const asks = [];            // waiting requests, oldest first: { session, chat, tool, summary, questions, choices, at, sock }
   const phone = [];           // requests only the phone can answer: { session, tool, sock }
   const waiting = new Map();  // command id -> callback(ok, message)
   const models = new Map();   // session id -> the model it last said it uses
@@ -66,7 +66,7 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now, chats = () 
       // `chat`: from a session of the Claude app, its id there ('' when the hook was not told it); else null.
       const chat = typeof m.chat === 'string' ? m.chat : null;
       if (chat !== null && !chats()) { sock.destroy(); return; }
-      sock.ask = { session: m.session, chat, tool: String(m.tool || 'tool'), summary: String(m.summary || ''), questions, at: now(), sock };
+      sock.ask = { session: m.session, chat, tool: String(m.tool || 'tool'), summary: String(m.summary || ''), questions, choices: Array.isArray(m.choices) ? m.choices : null, at: now(), sock };
       asks.push(sock.ask);
       log(`link: ${m.session} asks to use ${sock.ask.tool}`);
     } else if (m.type === 'settled' && m.session) {
@@ -196,14 +196,16 @@ function createLink({ dir, log, onChange = () => {}, now = Date.now, chats = () 
 
   // Answers the request the keys show for this session (its oldest). `shownSince`: when the keys
   // turned to this session. `answers`: for a question, its text -> the chosen label, a list of
-  // them, or your own words.
-  function answer(session, behavior, shownSince = 0, answers = null) {
+  // them, or your own words. `choice`: with allow, the id of one of the request's `choices`.
+  // `note`: with deny, your words for Claude.
+  function answer(session, behavior, shownSince = 0, answers = null, { choice, note } = {}) {
     const a = asksOf(session)[0];
     if (!a) return 'nothing to answer';
     if (a.questions && behavior === 'allow' && !answers) return 'a question needs an answer';
+    if (choice && !(a.choices || []).some(c => c && c.id === choice)) return 'that choice is not offered';
     // Answers were chosen for this very question after it came up, so they need no such moment.
     if (!answers && now() - Math.max(a.at, a.shownAt || 0, shownSince) < SETTLE_MS) return 'the request only just appeared';
-    say(a.sock, { behavior, ...(answers && { answers }) });
+    say(a.sock, { behavior, ...(answers && { answers }), ...(choice && { choice }), ...(note && { note }) });
     drop(a);
     onChange();
     return null;

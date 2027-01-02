@@ -68,10 +68,38 @@ n1.on('screens', slots => slots.forEach(s => say({ face: SLOT_IDS[s - 1], svg: d
 const started = {}; // the helper of each kind: { stdout, lines }
 function line(kind, text) { if (started[kind]) started[kind].stdout.write(`${text}\n`); }
 let typing = Promise.resolve();
+let looking = Promise.resolve();
+let asking = null; // the window for your own words (ask-text.js), while it is open: { shut(text) }
+function wordsWindow() {
+  const p = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), pid: 1 });
+  const me = { shut(text) {
+    if (asking !== me) return;
+    asking = null;
+    say({ asking: null });
+    p.stdout.write(JSON.stringify({ text }));
+    setImmediate(() => p.emit('close', 0));
+  } };
+  p.kill = () => me.shut(null);
+  let told = '';
+  p.stdin.on('data', d => { told += d; });
+  p.stdin.on('end', () => { asking = me; say({ asking: JSON.parse(told) }); });
+  return p;
+}
 const TAKES = {
   keys(l) {
     const { id, ...cmd } = JSON.parse(l);
     if (cmd.op === 'fg') return;
+    // Beside the keys, as in sendkeys-mac.js. It takes a while to look at a window.
+    if (cmd.op === 'card') {
+      looking = looking.then(async () => {
+        await new Promise(r => setTimeout(r, 300));
+        say({ sent: cmd });
+        const said = apps.card(cmd);
+        line('keys', said.startsWith('{') ? `card ${id} ${said}` : said);
+        line('keys', `done ${id} ${said.startsWith('err') ? 'err' : 'ok'}`);
+      });
+      return;
+    }
     // One at a time, as the real one; it takes a while over a link (sendkeys-mac.js).
     typing = typing.then(async () => {
       if (cmd.op === 'after') { line('keys', `done ${id} ok`); return; }
@@ -91,6 +119,7 @@ const { spawn } = cp;
 cp.spawn = (cmd, args, opts) => {
   // The deck's own process for a picture (pictures.js) reaches nothing outside: the real one.
   if (String(args[0]).endsWith('pictures.js')) return spawn(cmd, args, opts);
+  if (args.some(a => String(a).includes('ask-text'))) return wordsWindow();
   const kind = String(cmd).endsWith('DeckMenu') ? 'menu' : args.some(a => String(a).includes('frontmost')) ? 'front' : 'keys';
   const p = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, killed: false, kill() {} });
   let buf = '';
@@ -161,7 +190,9 @@ const DO = {
   },
   set: (id, changes) => { apps.set(id, changes); },
   open: id => apps.show(id),
+  closeNote: id => apps.closeNote(id),
   front: app => apps.bring(app),
+  typeIn(text) { if (!asking) throw new Error('no window for your words is open'); asking.shut(text); },
   window: m => line('menu', `pad ${JSON.stringify(m)}`),
   choose: (key, value) => line('menu', `set ${key} ${value}`),
 };

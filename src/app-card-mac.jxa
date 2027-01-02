@@ -1,0 +1,107 @@
+// Reads or presses the Claude app's permission card through accessibility. What it looks for is in
+// app-card.js, which is tested without a Mac.
+//
+// Its argument is JSON, with the path of app-card.js as `lib` (sendkeys-mac.js):
+//   {"do":"read"}                                what the card offers, as JSON
+//   {"do":"pick","choice":"always","name":"","label":""}   press that very option of the card with that label
+//   {"do":"tap","choice":"once"}                 Allow once or Deny, on the only card there is
+//   {"do":"note","label":""}                     open the card's note field
+// With `chat` and `log` ({ file, ino, pos, mark }: where() in open-chat.js, when the pad was pressed) nothing
+// is pressed once another chat came on screen; with `request` ({ file, asks }, see sameRequest) nor once
+// another request is open; nor after `until` (ms since 1970).
+//
+// Chromium shows its page to accessibility clients only once AXManualAccessibility is set on the
+// app, and then takes a moment to build the tree, hence the retries (as in call-button-mac.jxa).
+ObjC.import('AppKit');
+ObjC.import('ApplicationServices');
+
+const BUNDLE = 'com.anthropic.claudefordesktop';
+function attr(el, name) {
+  const ref = Ref();
+  if ($.AXUIElementCopyAttributeValue(el, $(name), ref) !== 0) return null;
+  const v = ObjC.castRefToObject(ref[0]);
+  return v && !v.isNil() ? v : null;
+}
+const NONE = [-25205, -25212]; // it has none: attribute unsupported, no value
+const text = (el, name) => {
+  const v = attr(el, name);
+  const s = v ? ObjC.unwrap(v) : '';
+  return typeof s === 'string' ? s : '';
+};
+
+const inode = file => {
+  const all = $.NSFileManager.defaultManager.attributesOfItemAtPathError($(file), null);
+  return all.isNil() ? -1 : Number(ObjC.unwrap(all.objectForKey('NSFileSystemFileNumber')));
+};
+const content = file => ObjC.unwrap($.NSString.stringWithContentsOfFileEncodingError($(file), $.NSUTF8StringEncoding, null));
+
+// What was added to the log, or null when it cannot be told. A full log is renamed and a new one begun,
+// so the file must be the same one before and after it is read; one written anew in place no longer has
+// the same bytes before pos.
+function since(log) {
+  if (!log || inode(log.file) !== log.ino) return null;
+  const h = $.NSFileHandle.fileHandleForReadingAtPath($(log.file));
+  if (!h || h.isNil()) return null;
+  const size = Number(h.seekToEndOfFile);
+  if (size < log.pos) return null; // emptied
+  const mark = $.NSData.alloc.initWithBase64EncodedStringOptions($(log.mark), 0);
+  const n = Number(mark.length);
+  h.seekToFileOffset(log.pos - n);
+  const data = h.readDataToEndOfFile;
+  h.closeFile;
+  const got = Number(data.length);
+  if (got < n || !data.subdataWithRange($.NSMakeRange(0, n)).isEqualToData(mark)) return null;
+  const text = $.NSString.alloc.initWithDataEncoding(data.subdataWithRange($.NSMakeRange(n, got - n)), $.NSISOLatin1StringEncoding);
+  return inode(log.file) === log.ino ? ObjC.unwrap(text) : null;
+}
+
+function run(argv) {
+  const cmd = JSON.parse(argv[0]);
+  if (!$.AXIsProcessTrusted()) return 'err no Accessibility permission';
+  const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(BUNDLE);
+  if (!Number(apps.count)) return 'err claude is not running';
+  const app = $.AXUIElementCreateApplication(apps.objectAtIndex(0).processIdentifier);
+  $.AXUIElementSetAttributeValue(app, $('AXManualAccessibility'), $.kCFBooleanTrue);
+  const ax = {
+    root: () => attr(app, 'AXFocusedWindow') || attr(app, 'AXMainWindow'),
+    role: el => text(el, 'AXRole') || null,
+    names: el => {
+      const out = [];
+      for (const name of ['AXDescription', 'AXTitle']) {
+        const ref = Ref();
+        const code = $.AXUIElementCopyAttributeValue(el, $(name), ref);
+        if (NONE.includes(code)) continue;
+        if (code !== 0) return null;
+        const v = ObjC.castRefToObject(ref[0]);
+        const s = v && !v.isNil() ? ObjC.unwrap(v) : '';
+        if (typeof s === 'string' && s.trim()) out.push(s.trim());
+      }
+      return out;
+    },
+    children: el => {
+      const ref = Ref();
+      const code = $.AXUIElementCopyAttributeValue(el, $('AXChildren'), ref);
+      if (NONE.includes(code)) return [];
+      if (code !== 0) return null;
+      const v = ObjC.castRefToObject(ref[0]);
+      const out = [];
+      for (let i = 0; v && i < Number(v.count); i++) out.push(v.objectAtIndex(i));
+      return out;
+    },
+    enabled: el => { const v = attr(el, 'AXEnabled'); return !v || !!ObjC.unwrap(v); },
+    expanded: el => { const v = attr(el, 'AXExpanded'); return v ? !!ObjC.unwrap(v) : null; },
+    press: el => $.AXUIElementPerformAction(el, $('AXPress')) === 0,
+    focus: el => $.AXUIElementSetAttributeValue(el, $('AXFocused'), $.kCFBooleanTrue),
+    wait: ms => delay(ms / 1000),
+    moved: () => !cmd.request || card.leftChat(since(cmd.log), cmd.chat) || !card.sameRequest(content(cmd.request.file), cmd.request.asks),
+    late: () => Date.now() > cmd.until,
+  };
+  const source = content(cmd.lib);
+  const card = new Function(`${source}\nreturn { cardIn, read, pick, tap, note, leftChat, sameRequest };`)();
+  for (let i = 0; i < 6 && !card.cardIn(ax); i++) delay(0.2);
+  if (cmd.do === 'read') return JSON.stringify(card.read(ax));
+  if (cmd.do === 'pick') return card.pick(ax, cmd);
+  if (cmd.do === 'tap') return card.tap(ax, cmd);
+  if (cmd.do === 'note') return card.note(ax, cmd);
+  return `err unknown ${cmd.do}`;
+}

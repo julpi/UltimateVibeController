@@ -168,19 +168,20 @@ function nextFace(n, failed) {
 
 // Approve and Reject while a `claude rc` session waits on a permission: which session, which tool
 // and what it wants to do, since that session is on no screen here.
-function askFace(name, { title, tool, text, more = 0, own = null }) {
+// `tap`: the choice a tap runs, in a circle at the top right; how many more wait then moves to the foot.
+function askFace(name, { title, tool, text, more = 0, own = null, tap = null }) {
   const c = own || KEY_BORDERS[name];
   const cut = (s, n) => (String(s).length > n ? `${String(s).slice(0, n - 1)}…` : String(s));
   let inner = `<defs><radialGradient id="g" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${c}" stop-opacity="0.5"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient></defs>` +
     `<rect ${CAP} fill="#e9eaee"/><rect ${CAP} fill="url(#g)"/><rect ${CAP} fill="none" stroke="${c}" stroke-width="6"/>`;
   inner += icon(name, 12, 12, 30, '#1c1d21', 2.2);
-  inner += `<text x="48" y="33" font-size="17" font-weight="700" fill="#1c1d21">${esc(cut(String(tool).split('__').pop(), more ? 6 : 9))}</text>`;
-  if (more) inner += `<text x="132" y="33" text-anchor="end" font-size="15" font-weight="700" fill="#5d6068">+${more}</text>`;
+  inner += `<text x="48" y="33" font-size="17" font-weight="700" fill="#1c1d21">${esc(cut(String(tool).split('__').pop(), more || tap ? 6 : 9))}</text>`;
+  if (more) inner += `<text x="132" y="${tap ? 133 : 33}" text-anchor="end" font-size="15" font-weight="700" fill="#5d6068">+${more}</text>`;
   wrap(text, 14, 4).forEach((ln, i) => {
     inner += `<text x="13" y="${60 + i * 17}" font-size="15" font-weight="600" fill="#1c1d21">${esc(ln)}</text>`;
   });
-  inner += `<text x="72" y="133" text-anchor="middle" font-size="13" font-weight="700" fill="#4a4d55">${esc(cut(title, 16))}</text>`;
-  return frame(inner);
+  inner += `<text x="${tap && more ? 60 : 72}" y="133" text-anchor="middle" font-size="13" font-weight="700" fill="#4a4d55">${esc(cut(title, tap && more ? 12 : 16))}</text>`;
+  return tapBadge(frame(inner), tap);
 }
 
 // ---------- a question with choices ----------
@@ -246,6 +247,41 @@ function questionFace(b, v) {
         wrap(v.waiting ? t('question.typing') : t('question.otherHint'), 17, 3).forEach((l, i) => { inner += textAt(14, 89 + i * 16, l, 13.5, '#9ea2ad'); });
       }
       return frame(inner);
+    }
+    default: return null;
+  }
+}
+
+// ---------- the other choices of a permission request ----------
+// The faces of allow-page.js. Amber: it reaches further than this one request, and the chip says how far.
+// Each choice has its own icon, and none is Approve's or Reject's: one step, a double check, fast forward.
+const CHOICE_ICONS = {
+  once: '<path d="M5 5l10 7-10 7zM19 5v14"/>',
+  always: '<path d="M2.5 12.5l4 4 8-9M10.5 15l1.5 1.5 8.5-9"/>',
+  auto: '<path d="M4 5l7 7-7 7zM12.5 5l7 7-7 7z"/>',
+};
+// The circle on Approve with the icon of the choice its tap runs.
+const tapBadge = (svg, id) => (id ? svg.replace(/<\/svg>$/, `<circle cx="119" cy="25" r="16" fill="${KEY_BORDERS.approve}"/>` +
+  `<g transform="translate(108.5 14.5) scale(0.875)" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">${CHOICE_ICONS[id]}</g></svg>`) : svg);
+const chipAt = (text, fill, ink) => `<rect x="10" y="116" width="124" height="22" rx="11" fill="${fill}"/>` +
+  `<text x="72" y="131.5" text-anchor="middle" font-size="${fit(text, 12, 0.8, 116)}" font-weight="700" fill="${ink}" letter-spacing="0.8">${esc(text)}</text>`;
+const mark = (path, color) => `<g transform="translate(12 10) scale(1.35)" fill="none" stroke="${color}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${path}</g>`;
+
+function allowFace(b, v) {
+  const amber = COLORS.input;
+  switch (b.face) {
+    case 'allow.once': return tapBadge(commandFace('approve', t('key.approve'), { inactive: !!(v && v.off) }), 'once');
+    case 'allow.reject': return commandFace('reject', t('key.reject'), { inactive: !!(v && v.off) });
+    case 'allow.card': return questionFace({ face: 'question.card' }, v);
+    case 'allow.choice': {
+      const color = v.id === 'once' ? KEY_BORDERS.approve : amber;
+      let inner = choiceCap(false, color, 5) + mark(CHOICE_ICONS[v.id], v.id === 'once' ? '#4ade80' : amber);
+      if (v.reading) inner += '<rect x="8" y="8" width="128" height="128" rx="12" fill="none" stroke="#fff" stroke-width="3"/>';
+      const name = wrap(v.label, 11, 2);
+      name.forEach((l, i) => { inner += textAt(14, 64 + i * 21, l, 19, '#fff', 700); });
+      if (v.detail) inner += textAt(14, 106, cut(v.detail, 16), 13, '#9ea2ad');
+      inner += chipAt(v.chip, color, v.id === 'once' ? '#fff' : '#1c1d21');
+      return frame(v.off ? `${inner}<rect ${CAP} fill="#000" opacity="0.6"/>` : inner);
     }
     default: return null;
   }
@@ -787,7 +823,7 @@ function assistantPageFace(b, view, tick) {
 }
 
 module.exports = {
-  assistantFace, assistantPageFace, questionFace, faceName, nextFace,
+  tapBadge, assistantFace, assistantPageFace, questionFace, allowFace, CHOICE_ICONS, faceName, nextFace,
   pictureFace, behindFace, shrinkPicture, stripWidget,
   markTarget, slotFace, commandFace, askFace, effortFace, pageFace, projectFace, modelFace, stripFace, offlineFace,
   toRgba, toPng, toJpeg, encodeJpeg, toDataUrl,

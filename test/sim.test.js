@@ -105,3 +105,29 @@ test('a deck that is stuck during a press is ended: the press cannot arrive late
     assert.throws(() => process.kill(stuck.pid, 0), { code: 'ESRCH' });
   } finally { await stuck.stop(); }
 });
+
+test('a permission card of the made-up app: it offers what the real one does, and is pressed the same way', async () => {
+  await sim.set('docs', { state: 'input', tool: 'Bash', summary: 'rm old.txt' });
+  await sim.open('docs');
+  await sim.until(() => sim.texts('key8').includes('APPROVE'));
+  await new Promise(r => setTimeout(r, 1200));
+  await sim.hold('key8');
+  await sim.until(() => sim.keyOf('FROM NOW ON'));
+  await new Promise(r => setTimeout(r, 600));
+  await sim.tap(sim.keyOf('FROM NOW ON'));
+  await sim.until(() => sim.session('docs').allowed === 'always');
+  assert.equal(sim.session('docs').state, 'working');
+});
+
+test('the window for your own words: what it asks, and an answer typed in it', async () => {
+  await sim.set('remote', { title: 'Over the line', project: 'rc', state: 'input', rc: true });
+  await sim.until(() => sim.keyOf('Over the line'));
+  await sim.tap(sim.keyOf('Over the line'));
+  await new Promise(r => setTimeout(r, 1200));
+  await sim.hold('key9');
+  await sim.until(() => sim.asking());
+  assert.equal(sim.asking().button, 'Reject with note');
+  await sim.typeIn('Use the Trash');
+  await sim.until(() => sim.session('remote').got.includes('deny: Use the Trash'));
+  assert.equal(sim.asking(), null);
+});

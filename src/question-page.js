@@ -67,11 +67,11 @@ const readingOf = once(q => {
 });
 
 // The keys the page takes: the session keys, the first of them for the question. Too few to choose
-// on: every key but those the page needs beside it.
-function areaOf(controls) {
+// on: every key but those the page needs beside it. `least`: how many it must have.
+function areaOf(controls, least = 3) {
   const has = (k, test) => test(controls[k.id] || {});
   let keys = C.KEYS.filter(k => has(k, b => b.face === 'slot' || b.single === 'assistant.open' || /^slot\./.test(b.single || '')));
-  if (keys.length < 3) keys = C.KEYS.filter(k => !has(k, b => ['approve', 'reject', 'page.toggle', 'page.prev', ...LEAVES].some(a => GESTURES.some(g => b[g] === a))));
+  if (keys.length < least) keys = C.KEYS.filter(k => !has(k, b => ['approve', 'reject', 'page.toggle', 'page.prev', ...LEAVES].some(a => GESTURES.some(g => b[g] === a))));
   const [card, ...rest] = keys.map(k => k.id);
   const turned = C.PRESSABLE.some(c => !keys.includes(c) && has(c, b => GESTURES.some(g => b[g] === 'page.toggle' || b[g] === 'page.prev')));
   return { card, rest, turned };
@@ -320,4 +320,5 @@ function createQuestionPage({ base, controls, canType = () => true, changed = ()
   return { update, bind, perform, close, show, strip, isOpen: () => open, page: () => (open ? Math.min(st.page, paging().pages - 1) : 0), pages: () => (open ? paging().pages : 1), perPage: () => (open ? paging().per : 1) };
 }
 
-module.exports = { createQuestionPage, SETTLE_MS };
+// The rest is for the page of a permission request's choices (allow-page.js).
+module.exports = { createQuestionPage, SETTLE_MS, OFF, LEAVES, areaOf, pieces, clean };

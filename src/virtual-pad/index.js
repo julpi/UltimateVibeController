@@ -30,6 +30,7 @@ const { WIDTH, HEIGHT, PLACES, padSvg } = require('./drawing');
 
 // The window answers in a few ms. One that does not: the press is refused while you still look at it.
 const GIVE_BACK_MS = 200;
+const UNREAD_MS = 10;
 // Claude takes no shortcuts for a moment after its window gets the keyboard (sendkeys-mac.js).
 const SETTLE_MS = 500;
 // Nothing more to type for this long: the loan is over. And how often it looks while it may not end.
@@ -156,6 +157,8 @@ function createVirtualPad({ send, texts, fresh = null, finished = then => then(t
   // A press on another pad. You are not at the window then, so what that press types leaves the keyboard
   // with the app, and what the next one types goes there without a wait.
   pad.elsewhere = () => { here = false; };
+  // You are to type in the app now: it keeps the keyboard it was lent.
+  pad.stayInApp = () => { lent = null; };
   function settled() {
     if (!fresh) { stopWaiting('type'); return; }
     const mine = round;
@@ -176,7 +179,8 @@ function createVirtualPad({ send, texts, fresh = null, finished = then => then(t
     pad.giveBack();
     waiting.push({ type, refuse });
     if (waiting.length > 1) return;
-    after(GIVE_BACK_MS, () => stopWaiting('refuse'));
+    // A deck that was busy meanwhile may have the answer before it, unread: that one comes first.
+    after(GIVE_BACK_MS, () => after(UNREAD_MS, () => stopWaiting('refuse')));
   };
   function setKeyboard(on) {
     if (keyboard === on) return;

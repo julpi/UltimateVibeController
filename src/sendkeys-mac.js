@@ -159,8 +159,11 @@ const focusLines = target => {
 };
 const systemEvents = body => ['tell application "System Events"', ...body, 'end tell'];
 
+const LATE = 'err it waited too long';
+const tooLate = cmd => !!cmd.until && Date.now() > cmd.until;
+
 async function handle(cmd) {
-  if (cmd.op === 'after') return 'ok after'; // all before it is done, which its id tells the deck
+  if (cmd.op === 'after') return 'ok after'; // all keys before it are typed, which its id tells the deck
   if (cmd.op !== 'fg' && cmd.op !== 'open' && !(await ensureRunning(cmd.target, !!cmd.launch))) {
     return `err ${cmd.target || 'claude'} is not running`;
   }
@@ -194,6 +197,18 @@ async function handle(cmd) {
       // "ok call start ..." or "ok call end ...", which the deck logs.
       return out.startsWith('ok ') ? `ok call ${out.slice(3)}` : out || 'err the call button script said nothing';
     }
+    case 'card': {
+      // The app's permission card (app-card.js). A reading is a "card" line with the command's id.
+      // It brings no app forward: that could catch a key meant for another one (take()).
+      if (tooLate(cmd)) return LATE;
+      const { do: what, choice, name, label, chat, log, request, until } = cmd;
+      const arg = JSON.stringify({ do: what, choice, name, label, chat, log, request, until, lib: path.join(__dirname, 'app-card.js') });
+      const out = await new Promise(resolve => {
+        execFile('osascript', ['-l', 'JavaScript', path.join(__dirname, 'app-card-mac.jxa'), arg], { timeout: 15000 },
+          (err, stdout, stderr) => resolve(err ? `err ${(stderr || err.message).trim().split('\n')[0]}` : stdout.trim()));
+      });
+      return out.startsWith('{') ? `card ${cmd.id} ${out}` : out || 'err the card script said nothing';
+    }
     case 'type': {
       const body = [`keystroke "${esc(cmd.text)}"`];
       if (cmd.enter) body.push('delay 0.12', `key code ${KEY_CODES.ENTER}`);
@@ -218,27 +233,41 @@ async function handle(cmd) {
   }
 }
 
+// Commands run one at a time, in order, like the PowerShell helper. Those about the app's card look at
+// the screen for a second or two, so they have a line of their own and no key waits behind them. A note
+// is for you to type, so the app then comes forward: in the line of the keys, which are typed into
+// whatever is in front, and without the wait that a key would need after it.
+const chains = { keys: Promise.resolve(), card: Promise.resolve() };
+const bringForward = cmd => osascript(focusLines(cmd.target).filter(l => !/^\s*delay /.test(l)));
+function take(line, say) {
+  let cmd = null;
+  let bad = null;
+  try { cmd = JSON.parse(line); } catch (e) { bad = e; }
+  const of = cmd && cmd.op === 'card' ? 'card' : 'keys';
+  chains[of] = chains[of].then(async () => {
+    let reply;
+    const t0 = Date.now();
+    try {
+      if (bad) throw bad;
+      reply = await handle(cmd);
+      if (of === 'card' && cmd.do === 'note' && !reply.startsWith('err')) await (chains.keys = chains.keys.then(() => bringForward(cmd)));
+    } catch (e) { reply = `err ${e.message}`; }
+    const ms = Date.now() - t0;
+    say(reply);
+    // Slow commands are reported, so lag shows up in the deck's log with the step that caused it.
+    if (ms > 400) say(`slow ${cmd ? cmd.op : '?'} ${ms}ms`);
+    // A command with an id is confirmed on its own line, so the deck can wait for it.
+    if (cmd && cmd.id) say(`done ${cmd.id} ${String(reply).startsWith('err') ? 'err' : 'ok'}`);
+  });
+}
+
 if (require.main === module) {
-  // Commands run one at a time, in order, like the PowerShell helper.
-  let chain = Promise.resolve();
   readline.createInterface({ input: process.stdin }).on('line', line => {
-    if (!line.trim()) return;
-    chain = chain.then(async () => {
-      let reply;
-      let cmd = null;
-      const t0 = Date.now();
-      try { cmd = JSON.parse(line); reply = await handle(cmd); } catch (e) { reply = `err ${e.message}`; }
-      const ms = Date.now() - t0;
-      process.stdout.write(reply + '\n');
-      // Slow commands are reported, so lag shows up in the deck's log with the step that caused it.
-      if (ms > 400) process.stdout.write(`slow ${cmd ? cmd.op : '?'} ${ms}ms\n`);
-      // A command with an id is confirmed on its own line, so the deck can wait for it.
-      if (cmd && cmd.id) process.stdout.write(`done ${cmd.id} ${String(reply).startsWith('err') ? 'err' : 'ok'}\n`);
-    });
+    if (line.trim()) take(line, l => process.stdout.write(l + '\n'));
   });
 }
 
 // How macOS tells an app in front from another: its bundle id, or its name.
 const appOf = id => LAUNCH_BUNDLE_IDS[id] || APP_NAMES[id] || null;
 
-module.exports = { sendKeysToScript, handle, appOf };
+module.exports = { sendKeysToScript, handle, take, appOf };

@@ -64,6 +64,14 @@ test('the window speaks the language of the deck', async () => {
   } finally { L.apply({}); }
 });
 
+test('a window for something else names its own button', async () => {
+  const r = rig();
+  r.ask({ question: 'Bash: rm x', button: 'Reject with note' }, () => {});
+  await new Promise(f => setImmediate(f));
+  const { button, cancel } = JSON.parse(r.spawned[0].p.said);
+  assert.deepEqual([button, cancel], ['Reject with note', 'Cancel']);
+});
+
 // macOS brings the app from before back when the window closes. That is not you going to it; anything else is.
 test('only the return to the Claude app that the closing window causes is not you going there', () => {
   const CLAUDE = { proc: 'Claude', pid: 1 }; const WINDOW = { proc: 'osascript', pid: 7 }; const OTHER = { proc: 'Safari', pid: 3 };

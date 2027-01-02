@@ -49,6 +49,7 @@ const { readyHelper } = require('./menubar-build');
 const { claim, closeWindows } = require('./only-one');
 const { createAim } = require('./aim');
 const { createQuestionPage } = require('./question-page');
+const { createAllowPage } = require('./allow-page');
 const { createAskText, createReturn } = require('./ask-text');
 const { targetOf, requestOn, placeOf } = require('./target');
 const { createArrival } = require('./open-chat');
@@ -105,6 +106,13 @@ function sender() {
         if (cb) cb(result === 'ok');
         continue;
       }
+      if (line.startsWith('card ')) {
+        const [, id] = line.split(' ');
+        const cb = cardReads.get(id);
+        cardReads.delete(id);
+        try { if (cb) cb(JSON.parse(line.slice(6 + id.length))); } catch (e) { log(`card: ${e.message}`); }
+        continue;
+      }
       if (line.startsWith('fg ')) {
         try { fgInfo = JSON.parse(line.slice(3)); } catch {}
         checkActiveTarget();
@@ -124,6 +132,7 @@ function sender() {
 }
 // Commands that carry an id get a "done <id> ok|err" line from the macOS helper once they ran.
 const doneCallbacks = new Map();
+const cardReads = new Map(); // id of a command that reads the app's card -> callback(what it offers)
 let doneSeq = 0;
 function onDone(cb, timeoutMs = 60000) {
   const id = `d${++doneSeq}`;
@@ -345,6 +354,90 @@ function answerQuestion(ask, behavior, answers) {
   log(`link: question ${behavior === 'allow' ? 'answered' : 'skipped'} on ${ask.chat || `rc_${ask.session}`}${why ? `: not sent, ${why}` : ''}`);
   return why;
 }
+// The same for a permission request, with one of its other choices or a note (allow-page.js).
+function answerRequest(ask, behavior, { choice, note } = {}, index) {
+  if (ask.app) return answerCard(ask, behavior, choice, index);
+  const why = link.asksOf(ask.session)[0] === ask ? link.answer(ask.session, behavior, aim.since(), null, { choice, note }) : 'the request is gone';
+  log(`link: ${behavior}${choice ? ` (${choice})` : ''}${note ? ' with a note' : ''} on rc_${ask.session}${why ? `: not sent, ${why}` : ''}`);
+  return why;
+}
+// A permission card open in the chat on screen in the Claude app, as a request for the same page. The
+// deck knows that it is there; what it offers is read off the card when Approve is held (app-card.js).
+let appCard = null;
+function appAsk() {
+  const chat = process.platform === 'darwin' && !aimed() && activeProviderId() === 'claude' && activeHost() === 'local'
+    && D.assistantWaiting() === undefined && !D.arriving() && !appClosed('claude', 'local') && active().all.get((active().focused || {}).id);
+  // Only a chat the app says is on screen: its buttons are pressed where nothing else tells whose they are.
+  const asks = chat && chat.card && chat.onScreen === true ? openRequests(chat.hostId) : null;
+  if (!asks) { appCard = null; return null; }
+  const key = JSON.stringify(asks);
+  if (!appCard || appCard.id !== chat.hostId || appCard.key !== key) {
+    appCard = { app: true, id: chat.hostId, key, title: chat.title, tool: asks[0].tool || 'Claude', label: '', summary: '', choices: [] };
+  }
+  return appCard;
+}
+// The requests open in a chat, as the hook keeps them: each with when it came, so the same command asked
+// again is another one. Null when they cannot be told apart, or one is a plan, which has its own buttons.
+const requestFile = id => path.join(STATE_DIR, `${id}.json`);
+function openRequests(id) {
+  const { asks } = (id && readJson(requestFile(id))) || {};
+  if (!Array.isArray(asks) || !asks.length || asks.some(a => a.tool === 'ExitPlanMode')) return null;
+  return new Set(asks.map(a => `${a.tool} ${a.call}`)).size === asks.length ? asks : null;
+}
+// Sends one command about that card. done(ok, found): `found` is what a reading gave. The helper needs a
+// moment to get to the buttons, so it gets what it takes to see that the chat and the request are still
+// the same: how far the app's log was read when the deck last made sure of the chat, and the hook's list.
+const CARD_MS = 6000;
+let atCard = 0; // how many are under way: the app keeps the keyboard, as its menu could close without it
+function cardCommand(ask, cmd, done) {
+  const claude = getProvider('claude');
+  const here = openChat() === ask.id && claude.openChatCertain();
+  const read = claude.openChatWhere();
+  if (!here || !read) { log('card: the chat is not on screen any more'); done(false, null); return; }
+  let found = null;
+  atCard++;
+  const id = onDone(ok => { atCard--; cardReads.delete(id); done(ok, found); }, 30000);
+  if (cmd.do === 'read') cardReads.set(id, r => { found = r; });
+  runAction([{
+    op: 'card', ...cmd, chat: ask.id, log: read, request: { file: requestFile(ask.id), asks: ask.key }, until: Date.now() + CARD_MS, id,
+  }], 'claude', 'local');
+}
+function readCard(ask) {
+  cardCommand(ask, { do: 'read' }, (ok, found) => {
+    if (!found || found.error) log(`card: not read, ${(found && found.error) || (ok ? 'no answer' : 'the helper failed')}`);
+    allowPage.fill(ask, found || { error: 'not read' });
+    draw();
+  });
+}
+// The requests a note was opened for from the pad, by chat. Its field takes the shortcuts of Approve
+// and Reject, and Approve's sends what is in it, as a rejection. So as long as one of them waits, a tap
+// presses the card's own button. Nothing tells when you close the field.
+const noted = new Map();
+function tapOnCard(name, i) {
+  if (!noted.size || aimed() || D.assistantWaiting() !== undefined || !['approve', 'reject'].includes(name) || activeProviderId() !== 'claude') return false;
+  const chat = active().all.get((active().focused || {}).id);
+  const was = chat && chat.card && noted.get(chat.hostId);
+  if (!was) return false;
+  const asks = openRequests(chat.hostId);
+  if (asks && !asks.some(a => was.includes(JSON.stringify(a)))) { noted.delete(chat.hostId); return false; }
+  const ask = appAsk();
+  if (!ask) { log(`${name}: not sent, a note may be open on the card`); showAlert(i); return true; }
+  cardCommand(ask, { do: 'tap', choice: name === 'approve' ? 'once' : 'deny' }, ok => { log(`card: ${name} ${ok ? 'pressed' : 'not pressed, its note may be open'}`); (ok ? showOk : showAlert)(i); });
+  return true;
+}
+function cardNote(ask, k) {
+  noted.set(ask.id, [...new Set([...(noted.get(ask.id) || []), ...JSON.parse(ask.key).map(a => JSON.stringify(a))])]);
+  cardCommand(ask, { do: 'note', label: allowPage.isOpen() ? ask.label : '' }, ok => { log(`card: note ${ok ? 'opened' : 'not opened'}`); if (ok) virtual.stayInApp(); else showAlert(k.index); });
+}
+// Every answer names the request and the very option it is for, so the card must have been read.
+function answerCard(ask, behavior, picked, i) {
+  if (appAsk() !== ask || openChat() !== ask.id) return 'the card is gone';
+  if (!ask.label) return 'the card was not read';
+  const choice = behavior === 'allow' ? picked || 'once' : 'deny';
+  const option = ask.choices.find(c => c.id === choice);
+  cardCommand(ask, { do: 'pick', label: ask.label, choice, name: option && option.name }, ok => { log(`card: ${choice} ${ok ? 'pressed' : 'failed'}`); if (!ok) showAlert(i); });
+  return null;
+}
 function answerAsk(s, behavior, i) {
   const why = link.answer(s.cliSessionId, behavior, aim.since());
   log(`link: ${behavior} on ${s.key}${why ? `: not sent, ${why}` : ''}`);
@@ -383,7 +476,7 @@ const virtual = createVirtualPad({
   texts: () => L.padTexts(),
   fresh: async () => { followChat(); await active().refresh(); },
   finished: then => { try { sender().stdin.write(`${JSON.stringify({ op: 'after', id: onDone(then) })}\n`); } catch (e) { log(`send failed: ${e.message}`); then(false); } },
-  keep: () => opening.size > 0 || Object.keys(listeningByProvider).some(pid => dictating(pid, 'local')),
+  keep: () => opening.size > 0 || atCard > 0 || Object.keys(listeningByProvider).some(pid => dictating(pid, 'local')),
   log,
 });
 // Its edit mode. Until it is saved, only that window shows the draft.
@@ -548,7 +641,15 @@ const questionPage = createQuestionPage({
   canType: () => process.platform === 'darwin',
   changed: same => dropTaps(same),
 });
-const bind = id => questionPage.bind(id);
+// Approve held on a permission request: its choices; Reject held: a note (allow-page.js). A request is a question or
+// not, so only one of the two pages is ever in play.
+const allowPage = createAllowPage({
+  base: id => questionPage.bind(id),
+  controls: () => controls(),
+  canType: () => process.platform === 'darwin',
+  changed: same => dropTaps(same),
+});
+const bind = id => allowPage.bind(id);
 let questionShown = null;
 let questionSince = 0; // when the keys turned to it
 function updateQuestion() {
@@ -556,8 +657,11 @@ function updateQuestion() {
   const { ask = null, title } = questionHere();
   if (ask !== questionShown) { questionShown = ask; questionSince = Date.now(); }
   questionPage.update(ask, { title });
+  // A request of the `claude rc` session the keys drive, or the card of the chat on screen in the app.
+  const request = aimedAsk() || appAsk();
+  allowPage.update(request, { title: title || (request && request.title) });
 }
-// The window for "Other". It comes to the front, and closing it brings the app from before back: that
+// The window for "Other", and for a note. It comes to the front, and closing it brings the app from before back: that
 // is not you going to that app (see watchFrontmost).
 const askText = createAskText({ spawn: (...a) => spawn(...a), log });
 const appReturn = createReturn({ isApp: info => matchProvider(info) === 'claude' });
@@ -600,10 +704,12 @@ function faceFor(b) {
   if (ask) {
     return R.askFace(b.single, {
       title: aimed().title, tool: ask.tool, text: ask.summary, more: link.asksOf(ask.session).length - 1,
+      tap: b.single === 'approve' ? allowPage.tap() : null,
     });
   }
   if (b.face === 'question.page') return R.pageFace(questionPage.page(), questionPage.pages(), 0, sourceInfo(), questionPage.perPage());
-  const over = R.questionFace(b, questionPage.show(b))
+  if (b.face === 'allow.page') return R.pageFace(0, 1, 0, sourceInfo(), slotsPerPage());
+  const over = R.questionFace(b, questionPage.show(b)) || R.allowFace(b, allowPage.show(b))
     || (b.face === 'focus.next' ? R.commandFace('page', t('page.of', { page: projectPage.page() + 1, pages: projectPage.pages() })) : R.assistantPageFace(b, assistantPage, tick));
   if (over) return over;
   const image = pictures.get('image', b.image);
@@ -617,7 +723,8 @@ function faceFor(b) {
   if (image) return R.pictureFace(image, label, { name: b.face, inactive });
   const symbol = pictures.get('icon', b.icon);
   if (b.face === 'blank' && !symbol && !label) return R.frame('');
-  return R.commandFace(b.face, label, { inactive, symbol });
+  const svg = R.commandFace(b.face, label, { inactive, symbol });
+  return b.single === 'approve' && b.face === 'approve' ? R.tapBadge(svg, allowPage.tap()) : svg;
 }
 
 function liveFace(b) {
@@ -702,7 +809,7 @@ function stripData() {
   const over = [assistantPage, projectPage].find(p => p.isOpen());
   return {
     tick,
-    question: questionPage.strip(),
+    question: questionPage.strip() || allowPage.strip(),
     providerAccent: prov.accent,
     providerLabel: prov.label,
     level: effort.level,
@@ -1251,7 +1358,11 @@ const D = {
   answer: (s, behavior, i) => answerAsk(s, behavior, i),
   tell: (s, cmd, i) => tellSession(s, cmd, i),
   answerQuestion: (ask, behavior, answers) => answerQuestion(ask, behavior, answers),
+  draw: () => draw(),
+  answerRequest: (ask, behavior, more, i) => answerRequest(ask, behavior, more, i),
   typeAnswer: (opts, done) => typeAnswer(opts, done),
+  readCard: ask => readCard(ask),
+  cardNote: (ask, k) => cardNote(ask, k),
   log: m => log(m),
   send: (cmds, pid, host) => runAction(cmds, pid, host),
   ok: i => showOk(i),
@@ -1312,8 +1423,9 @@ function carryOut(name, k) {
   // The same for a request that was answered elsewhere a moment ago: Answer and Skip have just turned
   // back into Approve and Reject, which would answer whatever card the app has open.
   if (['approve', 'reject'].includes(name) && Date.now() - questionSince < SETTLE_MS) { log(`${name}: not sent, the key only just turned to it`); return showAlert(k.index); }
-  if (questionPage.perform(D, name, k)) return;
+  if (questionPage.perform(D, name, k) || allowPage.perform(D, name, k)) return;
   if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
+  if (tapOnCard(name, k.index)) return;
   if (projectPage.perform(D, name, k) || A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
 }
 

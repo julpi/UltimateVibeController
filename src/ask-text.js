@@ -8,7 +8,7 @@ const SCRIPT = path.join(__dirname, 'ask-text-mac.jxa');
 function createAskText({ spawn, log }) {
   // Opens it. done(text), or done(null) when it was cancelled or could not open. Returns what
   // closes it, after which done is not called; its `pid` is the window's process.
-  return function ask({ title, question, ticked = [], text = '' }, done) {
+  return function ask({ title, question, ticked = [], text = '', button }, done) {
     const p = spawn('osascript', ['-l', 'JavaScript', SCRIPT], { stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
@@ -27,7 +27,7 @@ function createAskText({ spawn, log }) {
     p.stdin.end(JSON.stringify({
       title: t('window.asks', { name: title || 'Claude' }),
       message: question + (ticked.length ? `\n\n${t('window.ticked', { list: ticked.join(', ') })}` : ''),
-      text, button: t('window.answer'), cancel: t('window.cancel'),
+      text, button: button || t('window.answer'), cancel: t('window.cancel'),
     }));
     return Object.assign(() => { over = true; p.kill(); }, { pid: p.pid });
   };

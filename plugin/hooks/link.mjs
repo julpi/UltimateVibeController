@@ -86,6 +86,37 @@ export function questionsOf(ev) {
   return JSON.stringify(out).length > 60000 ? null : out;
 }
 
+// What a request can be allowed with besides "once", each with the permission updates it stands for:
+//   always  what Claude Code suggests for it. When that switches the session to Accept edits, the
+//           rule it would also save is left out, since the key only speaks of the mode.
+//   auto    allow, and switch the session to Auto
+// `scope` and `detail` say on the key how far it reaches. A suggestion of any other kind could loosen
+// more than the key says, so then Always allow is not offered.
+const SCOPES = ['userSettings', 'projectSettings', 'localSettings', 'session'];
+const ruleText = r => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : String(r.toolName));
+function understood(s) {
+  if (!s || !SCOPES.includes(s.destination)) return false;
+  if (s.type === 'setMode') return s.mode === 'acceptEdits' && s.destination === 'session';
+  if (s.type === 'addRules') return s.behavior === 'allow' && Array.isArray(s.rules) && s.rules.length > 0 && s.rules.every(r => r && r.toolName);
+  return s.type === 'addDirectories' && Array.isArray(s.directories) && s.directories.length > 0;
+}
+export function choicesOf(ev) {
+  const out = [];
+  const all = Array.isArray(ev.permission_suggestions) ? ev.permission_suggestions : [];
+  if (all.length && all.every(understood)) {
+    const edits = all.some(s => s.type === 'setMode');
+    const updates = edits ? all.filter(s => s.type !== 'addRules' && s.destination === 'session') : all;
+    const detail = updates.flatMap(s => (s.rules || []).map(ruleText).concat(s.directories || [])).join(', ');
+    // All of it is shown, on the key or by the knob, and where it is saved, or it is not offered.
+    const places = new Set(updates.map(s => s.destination));
+    if (detail.length <= 300 && places.size === 1) out.push({ id: 'always', scope: edits ? 'acceptEdits' : [...places][0], detail, updates });
+  }
+  if (!['auto', 'plan', 'bypassPermissions'].includes(ev.permission_mode)) {
+    out.push({ id: 'auto', scope: 'session', detail: '', updates: [{ type: 'setMode', mode: 'auto', destination: 'session' }] });
+  }
+  return out;
+}
+
 function writeState(ev, next) {
   const key = `rc_${ev.session_id}`;
   const file = path.join(STATE_DIR, `${key}.json`);
@@ -127,20 +158,24 @@ function lines(sock, onLine) {
 // Waits for the deck's word on one request. No deck, or a deck that goes away: no decision.
 // `chat`: the app's id of the chat, for a session of the Claude app.
 function askDeck(ev, questions, chat) {
+  const choices = questions ? [] : choicesOf(ev);
   const sock = net.connect(SOCKET);
   sock.on('error', () => process.exit(0));
   sock.on('close', () => process.exit(0));
   sock.on('connect', () => sock.write(JSON.stringify({
     type: 'permission', session: ev.session_id, tool: ev.tool_name || 'tool', summary: questions ? questions[0].question : summary(ev),
-    ...(questions && { questions }), ...(chat !== undefined && { chat }),
+    ...(questions ? { questions } : { choices: choices.map(({ updates, ...c }) => c) }), ...(chat !== undefined && { chat }),
   }) + '\n'));
   lines(sock, m => {
     if (m.behavior !== 'allow' && m.behavior !== 'deny') return;
     // Allowed without an answer, a question would come back empty.
     if (questions && m.behavior === 'allow' && !m.answers) process.exit(0);
+    // A choice this request did not offer is no answer at all.
+    const choice = m.choice && choices.find(c => c.id === m.choice);
+    if (m.choice && !choice) process.exit(0);
     const decision = m.behavior === 'allow'
-      ? { behavior: 'allow', ...(questions && { updatedInput: { ...ev.tool_input, answers: m.answers } }) }
-      : { behavior: 'deny', message: questions ? 'The user skipped this question on their desk controller, without answering.' : 'Rejected by the user on their desk controller.' };
+      ? { behavior: 'allow', ...(questions && { updatedInput: { ...ev.tool_input, answers: m.answers } }), ...(choice && { updatedPermissions: choice.updates }) }
+      : { behavior: 'deny', message: questions ? 'The user skipped this question on their desk controller, without answering.' : `Rejected by the user on their desk controller${m.note ? `, with this note: ${m.note}` : '.'}` };
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } }), () => process.exit(0));
   });
 }

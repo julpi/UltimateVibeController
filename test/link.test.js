@@ -464,3 +464,66 @@ test('with a session aimed at, the keys send nothing to the app in front', () =>
   assert.equal(available(d, 'approve'), true);
   assert.equal(available({ ...d, ask: () => null }, 'approve'), false);
 });
+
+// ---------- the other choices of a request ----------
+const SUGGEST = {
+  rule: { type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'npm test' }], behavior: 'allow', destination: 'localSettings' },
+  dir: { type: 'addDirectories', directories: ['/w/other'], destination: 'session' },
+  edits: { type: 'setMode', mode: 'acceptEdits', destination: 'session' },
+};
+async function choose(extra, choice, more = {}) {
+  const { dir, link, clock } = await deck();
+  const done = hook(dir, 'permission', request('a', extra));
+  await until(() => link.asksOf('a').length);
+  clock.t += SETTLE_MS;
+  const { choices } = link.asksOf('a')[0];
+  const why = link.answer('a', choice ? 'allow' : 'deny', 0, null, choice ? { choice, ...more } : more);
+  if (why) { link.asksOf('a')[0].sock.destroy(); await done; return { choices, why }; }
+  return { choices, decision: JSON.parse(await done).hookSpecificOutput.decision };
+}
+
+test('Always allow applies what Claude Code suggested, and the deck knows how far it reaches', async () => {
+  const r = await choose({ permission_mode: 'default', permission_suggestions: [SUGGEST.rule] }, 'always');
+  assert.deepEqual(r.choices, [{ id: 'always', scope: 'localSettings', detail: 'Bash(npm test)' }, { id: 'auto', scope: 'session', detail: '' }]);
+  assert.deepEqual(r.decision, { behavior: 'allow', updatedPermissions: [SUGGEST.rule] });
+});
+
+test('a suggestion too long to show whole is not offered', async () => {
+  const long = { ...SUGGEST.rule, rules: [{ toolName: 'Bash', ruleContent: 'x'.repeat(300) }, { toolName: 'Write' }] };
+  const r = await choose({ permission_suggestions: [long] }, 'always');
+  assert.deepEqual([r.choices.map(c => c.id), r.why], [['auto'], 'that choice is not offered']);
+});
+
+test('a suggestion saved in several places is not offered: the key names only one', async () => {
+  const r = await choose({ permission_suggestions: [SUGGEST.dir, { ...SUGGEST.rule, destination: 'projectSettings' }] }, 'always');
+  assert.deepEqual([r.choices.map(c => c.id), r.why], [['auto'], 'that choice is not offered']);
+});
+
+test('Always allow that switches the mode stays in the session: no rule is saved unsaid', async () => {
+  const r = await choose({ permission_suggestions: [SUGGEST.rule, SUGGEST.dir, SUGGEST.edits] }, 'always');
+  assert.deepEqual(r.choices[0], { id: 'always', scope: 'acceptEdits', detail: '/w/other' });
+  assert.deepEqual(r.decision.updatedPermissions, [SUGGEST.dir, SUGGEST.edits]);
+});
+
+test('Allow and switch to Auto', async () => {
+  const r = await choose({ permission_mode: 'default' }, 'auto');
+  assert.deepEqual(r.choices.map(c => c.id), ['auto']);
+  assert.deepEqual(r.decision, { behavior: 'allow', updatedPermissions: [{ type: 'setMode', mode: 'auto', destination: 'session' }] });
+});
+
+test('no choice is offered that would loosen more than the key can say, or change nothing', async () => {
+  const bad = [{ type: 'setMode', mode: 'bypassPermissions', destination: 'session' }, { type: 'removeRules', rules: [], behavior: 'deny', destination: 'userSettings' },
+    { ...SUGGEST.rule, behavior: 'deny' }, { type: 'setMode', mode: 'acceptEdits', destination: 'userSettings' }, null, { type: 'addRules' }, { ...SUGGEST.rule, destination: 'elsewhere' }];
+  for (const s of bad) {
+    const { choices, why } = await choose({ permission_mode: 'plan', permission_suggestions: [SUGGEST.dir, s] }, 'always');
+    assert.deepEqual(choices, []);
+    assert.match(why, /not offered/);
+  }
+  assert.deepEqual((await choose({ permission_mode: 'auto', permission_suggestions: 'x' }, 'auto')).choices, []);
+});
+
+test('a note goes to Claude with the rejection', async () => {
+  const { decision } = await choose({}, null, { note: 'Use the Trash' });
+  assert.equal(decision.behavior, 'deny');
+  assert.match(decision.message, /Rejected.*Use the Trash/s);
+});

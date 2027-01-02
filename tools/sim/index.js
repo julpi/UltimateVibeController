@@ -40,6 +40,7 @@ async function startSim({ sessions = [], open = null, front = 'claude', config =
   const watchers = new Set();
   const answers = new Map();
   let apps = { sessions: {}, open: null, front };
+  let asking = null;
   let said = '';
   let over = null; // why the deck is gone
   for (const s of [child.stdout, child.stderr]) s.on('data', d => { said += d; });
@@ -49,6 +50,7 @@ async function startSim({ sessions = [], open = null, front = 'claude', config =
     else if (m.sent) sent.push(m.sent);
     else if (m.log) log.push(m.log);
     else if (m.apps) apps = m.apps;
+    else if ('asking' in m) asking = m.asking;
     else if (m.window) sim.onWindow(m.window);
     else if (m.menu) sim.menu = m.menu;
     else if (m.answer) {
@@ -107,8 +109,12 @@ async function startSim({ sessions = [], open = null, front = 'claude', config =
     app: () => apps,
     set: (id, changes) => ask('set', id, changes),
     open: id => ask('open', id),
+    closeNote: id => ask('closeNote', id),
     front: app => ask('front', app),
     config: changes => ask('config', changes),
+    // The window for your own words: what it shows, { title, message, text, button }, or null; and an answer, null to cancel.
+    asking: () => asking,
+    typeIn: text => ask('typeIn', text),
     // ---------- the window of the virtual pad ----------
     // What the menu bar helper would pass on, both ways (src/virtual-pad.js).
     window: m => ask('window', m),
