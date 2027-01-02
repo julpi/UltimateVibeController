@@ -393,3 +393,34 @@ test('two cards of the same name cannot be told apart, in whatever order they co
   assert.match(read(a.ax).error, /more than one/);
   assert.deepEqual(a.pressed, []);
 });
+
+test('a name that could not be read may be that of another card: nothing is pressed', () => {
+  // As in the window of two chats: one card was read, then a second of the same name is there and the
+  // name of the first cannot be read, for a moment or for good.
+  for (const [what, run] of Object.entries({
+    once: ax => pick(ax, { label: LABEL, choice: 'once' }), deny: ax => pick(ax, { label: LABEL, choice: 'deny' }),
+    auto: ax => pick(ax, { label: LABEL, choice: 'auto', name: EN.auto }), tap: ax => tap(ax, { choice: 'once' }),
+    note: ax => note(ax, { label: LABEL }), 'note, unread': ax => note(ax, {}), read: ax => read(ax),
+  })) {
+    for (const last of [false, true]) {
+      const a = app();
+      const { root, names } = a.ax;
+      const other = { role: 'AXGroup', names: [LABEL], children: ['note', 'deny', 'once'].map(k => ({ role: 'AXButton', names: [EN[k]], key: `foreign ${k}` })) };
+      a.ax.root = () => { const r = root(); return { ...r, children: last ? [...r.children, other] : [other, ...r.children] }; };
+      a.ax.names = e => (e !== other && e.names.includes(LABEL) ? null : names(e));
+      const said = run(a.ax);
+      assert.match(said.error || said, /could not be read/, what);
+      assert.deepEqual([a.pressed, a.focused], [[], undefined], what);
+    }
+    // Unread only once: the look for a second card is taken again, and it goes on.
+    const went = [0, 1, 2, 3].filter(at => {
+      const b = app();
+      const { names } = b.ax;
+      let n = 0;
+      b.ax.names = e => (e.names.includes(LABEL) && n++ === at ? null : names(e));
+      const said = run(b.ax);
+      return !/^err/.test(said.error ? 'err' : said);
+    });
+    assert.ok(went.includes(2), `${what}: ${went}`);
+  }
+});

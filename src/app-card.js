@@ -7,7 +7,7 @@
 //
 // This file also runs inside osascript (app-card-mac.jxa), which has no require.
 // `ax`: { root(), role(el), names(el), children(el), enabled(el), expanded(el), press(el), focus(el), wait(ms),
-//         role and children give null when they could not be read,
+//         role, names and children give null when they could not be read,
 //         moved(): the chat or the request this is for may have changed, late(): it waited too long }
 const GROUP = /^(Permission request|Richiesta di autorizzazione): /;
 const MORE = ['More allow options', 'Altre opzioni di autorizzazione'];
@@ -26,7 +26,8 @@ const MAX_NODES = 8000;
 
 // The app can add text after a label, such as its shortcut.
 const starts = (name, words) => words.some(w => name === w || (name.startsWith(w) && !/[\p{L}\p{N}]/u.test(name[w.length])));
-const nameOf = (ax, el, words) => ax.names(el).find(n => starts(n, words) || (words === CHOICES.once && SHORT_ONCE.includes(n)));
+const namesOf = (ax, el) => ax.names(el) || [];
+const nameOf = (ax, el, words) => namesOf(ax, el).find(n => starts(n, words) || (words === CHOICES.once && SHORT_ONCE.includes(n)));
 
 // The first element test(el) accepts, with the ones above it, or null. Last children first: an open
 // card and its menu are at the end of the page, after a chat that can be long.
@@ -56,13 +57,13 @@ const button = (ax, from, words) => {
 function cardIn(ax) {
   const root = ax.root();
   if (!root) return null;
-  const group = find(ax, root, el => ax.role(el) === 'AXGroup' && ax.names(el).some(n => GROUP.test(n)));
-  if (group) return { el: group.el, label: ax.names(group.el).find(n => GROUP.test(n)) };
+  const group = find(ax, root, el => ax.role(el) === 'AXGroup' && namesOf(ax, el).some(n => GROUP.test(n)));
+  if (group) return { el: group.el, label: namesOf(ax, group.el).find(n => GROUP.test(n)) };
   const deny = find(ax, root, el => ax.role(el) === 'AXButton' && nameOf(ax, el, DENY));
   for (let at = deny && deny.up, n = 0; at && n < 6; at = at.up, n++) {
     if (!button(ax, at.el, [...MORE, ...CHOICES.always])) continue;
     for (let named = at, i = 0; named && i < 4; named = named.up, i++) {
-      const label = ax.role(named.el) === 'AXGroup' && ax.names(named.el)[0];
+      const label = ax.role(named.el) === 'AXGroup' && namesOf(ax, named.el)[0];
       if (label) return { el: at.el, label };
     }
     return { el: at.el, label: '' };
@@ -70,7 +71,7 @@ function cardIn(ax) {
   return null;
 }
 
-// The elements of a role in the window that test(el) accepts, or null when a part of it could not be read
+// The elements of a role in the window that test(el) accepts (null: it cannot tell), or null when a part of it could not be read
 // or it is too big to look through whole: then there could be more. No more than two are looked for. An
 // element can go away while the page is drawn, so it looks again before it gives up.
 function some(ax, wanted, test = () => true) {
@@ -81,17 +82,20 @@ function some(ax, wanted, test = () => true) {
     const missed = () => { whole = false; };
     find(ax, ax.root(), el => {
       const role = ax.role(el);
-      if (role === null) missed();
-      return role === wanted && test(el) && out.push(el) > 1;
+      const hit = role === wanted && test(el);
+      if (role === null || hit === null) missed();
+      return hit && out.push(el) > 1;
     }, missed);
     if (whole) return out;
   }
   return null;
 }
 const UNREAD = 'the window is too big or could not be read whole';
+// The groups with a name that test(name) accepts. One whose name could not be read may be one too.
+const groups = (ax, test) => some(ax, 'AXGroup', el => { const names = ax.names(el); return names && names.some(test); });
 // Why the card of this name cannot be told from another in the window, or null.
 function twin(ax, label) {
-  const all = some(ax, 'AXGroup', el => ax.names(el).includes(label));
+  const all = groups(ax, n => n === label);
   return !all ? UNREAD : all.length > 1 ? 'more than one request is open' : null;
 }
 const menus = ax => some(ax, 'AXMenu');
@@ -175,7 +179,7 @@ function pick(ax, { label, choice, name }) {
   if (not) return not;
   const menu = choice !== 'deny' && noMenu(ax);
   if (menu) return `err ${menu}`;
-  const the = el => (el && (plain || ax.names(el).includes(name)) ? el : null);
+  const the = el => (el && (plain || namesOf(ax, el).includes(name)) ? el : null);
   const onCard = c => the(button(ax, c.el, words));
   let no = null;
   // Everything is checked again right before the press. look(card): what to press.
@@ -205,7 +209,7 @@ function onlyCard(ax) {
   const card = cardIn(ax);
   if (!card) return { no: 'err no card on screen' };
   if (!GROUP.test(card.label)) return { no: 'err the card was not read' }; // no telling then how many there are
-  const all = some(ax, 'AXGroup', el => ax.names(el).some(n => GROUP.test(n)));
+  const all = groups(ax, n => GROUP.test(n));
   if (!all) return { no: `err ${UNREAD}` };
   return all.length > 1 ? { no: 'err more than one request is open' } : { name: card.label };
 }
@@ -225,7 +229,7 @@ function note(ax, { label }) {
   const only = label ? { name: label } : onlyCard(ax);
   if (only.no) return only.no;
   const { name } = only;
-  const mine = some(ax, 'AXGroup', el => ax.names(el).includes(name));
+  const mine = groups(ax, n => n === name);
   if (!mine) return `err ${UNREAD}`;
   if (mine.length > 1) return 'err more than one request is open';
   if (!mine.length) return cardIn(ax) ? 'err another request is open now' : 'err no card on screen';
@@ -240,7 +244,7 @@ function note(ax, { label }) {
     ax.press(add);
     for (let i = 0; i < 15 && !(hit = field(mine[0])); i++) ax.wait(80);
     // The app may have drawn the card anew.
-    const now = hit ? [] : some(ax, 'AXGroup', el => ax.names(el).includes(name));
+    const now = hit ? [] : groups(ax, n => n === name);
     if (now && now.length === 1) hit = field(now[0]);
   }
   if (!hit) return 'err the field for the note did not open';

@@ -22,6 +22,7 @@ function attr(el, name) {
   const v = ObjC.castRefToObject(ref[0]);
   return v && !v.isNil() ? v : null;
 }
+const NONE = [-25205, -25212]; // it has none: attribute unsupported, no value
 const text = (el, name) => {
   const v = attr(el, name);
   const s = v ? ObjC.unwrap(v) : '';
@@ -64,11 +65,23 @@ function run(argv) {
   const ax = {
     root: () => attr(app, 'AXFocusedWindow') || attr(app, 'AXMainWindow'),
     role: el => text(el, 'AXRole') || null,
-    names: el => ['AXDescription', 'AXTitle'].map(a => text(el, a).trim()).filter(Boolean),
+    names: el => {
+      const out = [];
+      for (const name of ['AXDescription', 'AXTitle']) {
+        const ref = Ref();
+        const code = $.AXUIElementCopyAttributeValue(el, $(name), ref);
+        if (NONE.includes(code)) continue;
+        if (code !== 0) return null;
+        const v = ObjC.castRefToObject(ref[0]);
+        const s = v && !v.isNil() ? ObjC.unwrap(v) : '';
+        if (typeof s === 'string' && s.trim()) out.push(s.trim());
+      }
+      return out;
+    },
     children: el => {
       const ref = Ref();
       const code = $.AXUIElementCopyAttributeValue(el, $('AXChildren'), ref);
-      if (code === -25205 || code === -25212) return []; // it has none: attribute unsupported, no value
+      if (NONE.includes(code)) return [];
       if (code !== 0) return null;
       const v = ObjC.castRefToObject(ref[0]);
       const out = [];
