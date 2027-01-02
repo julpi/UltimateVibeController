@@ -190,6 +190,7 @@ const DO = {
   },
   set: (id, changes) => { apps.set(id, changes); },
   open: id => apps.show(id),
+  closeNote: id => apps.closeNote(id),
   front: app => apps.bring(app),
   typeIn(text) { if (!asking) throw new Error('no window for your words is open'); asking.shut(text); },
   window: m => line('menu', `pad ${JSON.stringify(m)}`),

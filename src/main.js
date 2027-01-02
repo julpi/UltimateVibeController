@@ -409,7 +409,23 @@ function readCard(ask) {
     draw();
   });
 }
+// The chat and the requests a note was opened for from the pad. Its field takes the shortcuts of Approve
+// and Reject, and Approve's sends what is in it, as a rejection. So as long as one of them waits, a tap
+// presses the card's own button. Nothing tells when you close the field.
+let noted = null; // { id, asks }
+function tapOnCard(name, i) {
+  if (!noted || aimed() || D.assistantWaiting() !== undefined || !['approve', 'reject'].includes(name) || activeProviderId() !== 'claude') return false;
+  const chat = active().all.get((active().focused || {}).id);
+  if (!chat || chat.hostId !== noted.id || !chat.card) return false;
+  const asks = openRequests(noted.id);
+  if (asks && !asks.some(a => noted.asks.includes(JSON.stringify(a)))) { noted = null; return false; }
+  const ask = appAsk();
+  if (!ask) { log(`${name}: not sent, a note may be open on the card`); showAlert(i); return true; }
+  cardCommand(ask, { do: 'tap', choice: name === 'approve' ? 'once' : 'deny' }, ok => { log(`card: ${name} ${ok ? 'pressed' : 'not pressed, its note may be open'}`); (ok ? showOk : showAlert)(i); });
+  return true;
+}
 function cardNote(ask, k) {
+  noted = { id: ask.id, asks: JSON.parse(ask.key).map(a => JSON.stringify(a)) };
   cardCommand(ask, { do: 'note', label: allowPage.isOpen() ? ask.label : '' }, ok => { log(`card: note ${ok ? 'opened' : 'not opened'}`); if (ok) virtual.stayInApp(); else showAlert(k.index); });
 }
 // Every answer names the request and the very option it is for, so the card must have been read.
@@ -1408,6 +1424,7 @@ function carryOut(name, k) {
   if (['approve', 'reject'].includes(name) && Date.now() - questionSince < SETTLE_MS) { log(`${name}: not sent, the key only just turned to it`); return showAlert(k.index); }
   if (questionPage.perform(D, name, k) || allowPage.perform(D, name, k)) return;
   if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
+  if (tapOnCard(name, k.index)) return;
   if (projectPage.perform(D, name, k) || A.perform(D, name, k)) setTimeout(refreshAndDraw, 50);
 }
 

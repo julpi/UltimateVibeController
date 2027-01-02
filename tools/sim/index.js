@@ -109,6 +109,7 @@ async function startSim({ sessions = [], open = null, front = 'claude', config =
     app: () => apps,
     set: (id, changes) => ask('set', id, changes),
     open: id => ask('open', id),
+    closeNote: id => ask('closeNote', id),
     front: app => ask('front', app),
     config: changes => ask('config', changes),
     // The window for your own words: what it shows, { title, message, text, button }, or null; and an answer, null to cancel.

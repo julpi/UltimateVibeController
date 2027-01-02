@@ -193,19 +193,35 @@ function pick(ax, { label, choice, name }) {
   return 'err the card is still open after the press';
 }
 
+// The name of the only card in the window, for what comes before the pad has read it: { name }, or { no }.
+function onlyCard(ax) {
+  const card = cardIn(ax);
+  if (!card) return { no: 'err no card on screen' };
+  if (!GROUP.test(card.label)) return { no: 'err the card was not read' }; // no telling then how many there are
+  const all = some(ax, 'AXGroup', el => ax.names(el).some(n => GROUP.test(n)));
+  if (!all) return { no: `err ${UNREAD}` };
+  return all.length > 1 ? { no: 'err more than one request is open' } : { name: card.label };
+}
+// Allow once or Deny, as a tap on Approve or Reject says, by the card's own button: a shortcut would go
+// into a note that is open. A card with its note open has neither.
+function tap(ax, { choice }) {
+  if (!['once', 'deny'].includes(choice)) return `err unknown choice ${choice}`;
+  const { no, name } = onlyCard(ax);
+  return no || pick(ax, { label: name, choice });
+}
+
 // Opens the card's own field for a note, with the cursor in it. It denies only once you send it. Without
 // a label the pad has not read the card yet: then it must be the only one in the window.
 function note(ax, { label }) {
   const no = over(ax);
   if (no) return no;
-  const card = cardIn(ax);
-  const name = label || (card && card.label);
-  if (!name) return card ? 'err the card has no name' : 'err no card on screen';
-  if (!label && !GROUP.test(name)) return 'err the card was not read'; // no telling then how many there are
-  const mine = some(ax, 'AXGroup', el => ax.names(el).some(n => n === name || (!label && GROUP.test(n))));
+  const only = label ? { name: label } : onlyCard(ax);
+  if (only.no) return only.no;
+  const { name } = only;
+  const mine = some(ax, 'AXGroup', el => ax.names(el).includes(name));
   if (!mine) return `err ${UNREAD}`;
   if (mine.length > 1) return 'err more than one request is open';
-  if (!mine.length) return card ? 'err another request is open now' : 'err no card on screen';
+  if (!mine.length) return cardIn(ax) ? 'err another request is open now' : 'err no card on screen';
   // Only within that card: another one may have its field open.
   const field = at => find(ax, at, el => /^AXText(Area|Field)$/.test(ax.role(el)) && nameOf(ax, el, FIELD));
   let hit = field(mine[0]);
@@ -239,4 +255,4 @@ function sameRequest(text, asks) {
   try { return !!asks && JSON.stringify(JSON.parse(text).asks) === asks; } catch { return false; }
 }
 
-if (typeof module !== 'undefined') module.exports = { cardIn, read, pick, note, leftChat, sameRequest };
+if (typeof module !== 'undefined') module.exports = { cardIn, read, pick, tap, note, leftChat, sameRequest };

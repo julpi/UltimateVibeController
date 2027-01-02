@@ -2,7 +2,7 @@
 // names (src/app-card.js). The app here is a made-up tree that reacts to presses like the real card.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { cardIn, read, pick, note, leftChat, sameRequest } = require('../src/app-card');
+const { cardIn, read, pick, tap, note, leftChat, sameRequest } = require('../src/app-card');
 
 const EN = { group: 'Permission request: Run rm made.txt', note: 'Add note', deny: 'Deny', more: 'More allow options', field: 'Note for Claude', always: 'Always allow', once: 'Allow once', auto: 'Allow and switch to Auto' };
 const IT = { group: 'Richiesta di autorizzazione: rm made.txt', note: 'Aggiungi nota', deny: 'Nega', more: 'Altre opzioni di autorizzazione', field: 'Nota per Claude', always: 'Consenti sempre', once: 'Consenti una volta', auto: 'Consenti e passa alla modalità automatica' };
@@ -345,4 +345,24 @@ test('a note goes to the field of its own card, never to one that is open on ano
   blind.ax.children = e => (e.names[0] === 'Chat' ? null : children(e));
   assert.match(note(blind.ax, { label: LABEL }), /^err the window/);
   assert.deepEqual(blind.pressed, []);
+});
+
+test('a tap for a card the pad has not read: on the one card in the window, and never into a note', () => {
+  for (const names of [EN, IT]) {
+    for (const [choice, pressed] of [['once', ['more', 'once']], ['deny', ['deny']]]) {
+      const a = app({ names });
+      assert.equal(tap(a.ax, { choice }), `ok ${choice}`);
+      assert.deepEqual(a.pressed, pressed);
+      const writing = app({ names });
+      writing.typing = true; // the card has its field for a note instead of its buttons
+      assert.match(tap(writing.ax, { choice }), /^err the card does not offer/);
+      const two = app({ names });
+      const { root } = two.ax;
+      two.ax.root = () => { const r = root(); return { ...r, children: [...r.children, { role: 'AXGroup', names: [`${names.group} twice`], children: [] }] }; };
+      assert.match(tap(two.ax, { choice }), /^err more than one/);
+      assert.deepEqual([...writing.pressed, ...two.pressed], []);
+    }
+  }
+  assert.match(tap(app().ax, { choice: 'always' }), /^err/, 'only what Approve and Reject say');
+  assert.match(tap(app({ names: { ...IT, group: 'Richiesta: rm' } }).ax, { choice: 'deny' }), /^err the card was not read/);
 });

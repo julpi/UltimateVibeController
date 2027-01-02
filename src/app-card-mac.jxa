@@ -4,6 +4,7 @@
 // Its argument is JSON, with the path of app-card.js as `lib` (sendkeys-mac.js):
 //   {"do":"read"}                                what the card offers, as JSON
 //   {"do":"pick","choice":"always","name":"","label":""}   press that very option of the card with that label
+//   {"do":"tap","choice":"once"}                 Allow once or Deny, on the only card there is
 //   {"do":"note","label":""}                     open the card's note field
 // With `chat` and `log` ({ file, ino, pos, mark }: where() in open-chat.js, when the pad was pressed) nothing
 // is pressed once another chat came on screen; with `request` ({ file, asks }, see sameRequest) nor once
@@ -83,10 +84,11 @@ function run(argv) {
     late: () => Date.now() > cmd.until,
   };
   const source = content(cmd.lib);
-  const card = new Function(`${source}\nreturn { cardIn, read, pick, note, leftChat, sameRequest };`)();
+  const card = new Function(`${source}\nreturn { cardIn, read, pick, tap, note, leftChat, sameRequest };`)();
   for (let i = 0; i < 6 && !card.cardIn(ax); i++) delay(0.2);
   if (cmd.do === 'read') return JSON.stringify(card.read(ax));
   if (cmd.do === 'pick') return card.pick(ax, cmd);
+  if (cmd.do === 'tap') return card.tap(ax, cmd);
   if (cmd.do === 'note') return card.note(ax, cmd);
   return `err unknown ${cmd.do}`;
 }

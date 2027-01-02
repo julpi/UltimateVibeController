@@ -164,7 +164,8 @@ function createApps({ dirs, watch, changed }) {
     const [, name, value] = /^\/(model|effort) (\S+)/.exec(cmd.text || '') || [];
     if (name) { s[name] = value; set(s.id, { ago: (Date.now() - s.at) / 60e3 }); }
     else if (cmd.op === 'type' && cmd.enter) run(s.id);
-    else if (cmd.op === 'keys' && s.state === 'input' && cmd.keys.includes('{ENTER}')) run(s.id);
+    // In the field for a note it sends that note, which denies.
+    else if (cmd.op === 'keys' && s.state === 'input' && cmd.keys.includes('{ENTER}')) { if (s.note) set(s.id, { state: 'done' }); else run(s.id); }
     else if (cmd.op === 'keys' && ((s.state === 'input' && cmd.keys === '#.') || (s.state === 'working' && cmd.keys === '{ESC}'))) set(s.id, { state: 'done' });
   }
 
@@ -201,7 +202,10 @@ function createApps({ dirs, watch, changed }) {
     return said;
   }
 
-  return { set, show, bring, running, take, card, tell };
+  // You close the card's field for a note, and the card has its buttons again.
+  function closeNote(id) { sessions.get(id).note = false; tell(); }
+
+  return { set, show, bring, running, take, card, tell, closeNote };
 }
 
 module.exports = { createApps, FRONT };

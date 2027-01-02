@@ -339,6 +339,9 @@ buttons by their names, in English or Italian, through Accessibility
 ([`src/app-card.js`](src/app-card.js)), and only on the request shown on the pad. When the app ignores
 a press the key flashes red and the log says why. macOS only.
 
+In that note's field the app takes `Cmd+Enter` as Deny and send. So once the pad has opened a note, Approve
+and Reject press the card's own buttons for that request, and flash red while the field is open.
+
 `node tools/try-key.js '#.'` sends one shortcut to Claude after a 3 s countdown, to test it.
 The argument is a SendKeys string: `^` Ctrl, `+` Shift, `%` Option, `#` Cmd, plus
 `{WAIT 450}` for a pause.

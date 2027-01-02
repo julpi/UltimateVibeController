@@ -311,6 +311,30 @@ const CHECKS = [
     },
   },
   {
+    name: 'a note open on a card of the app: a tap on Approve does not send it, and allows once the note is closed', kinds: ['mock'],
+    async run({ sim, until }) {
+      await rest(READ_MS);
+      await sim.hold('key9');
+      await until(() => sim.session('login').note, 'the card has its field open');
+      await rest(600);
+      for (const key of ['key8', 'key9']) {
+        await sim.tap(key);
+        await rest(1500);
+        must(sim.session('login').state === 'input' && sim.session('login').note, 'a tap sent the note, which denies');
+      }
+      await sim.closeNote('login');
+      await rest(300);
+      await sim.tap('key8');
+      await until(() => sim.session('login').state === 'working', 'Approve allows it');
+      must(!typed(sim, s => s.includes('ENTER')).length, 'a shortcut was typed');
+      // The next request is none of that: Approve is a shortcut again.
+      await sim.set('login', { state: 'input', summary: 'npm publish' });
+      await rest(READ_MS);
+      await sim.tap('key8');
+      await until(() => typed(sim, s => s.includes('ENTER')).length && sim.session('login').state === 'working', 'the next request is allowed');
+    },
+  },
+  {
     name: 'Approve held: Allow once from the choices runs the command', kinds: ['scripted', 'real'],
     async run({ sim, claude, press, shows, until, ready }) {
       await ready();
