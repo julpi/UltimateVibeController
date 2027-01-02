@@ -1,0 +1,23 @@
+{
+  "main": "3af72c6f2d356c51fab1bef7d7342e9f32b6cbbf",
+  "prs": [
+    {
+      "number": 27,
+      "head": "6e198f9b8542bc4f4355d42942100e0f1c1fea56",
+      "title": "feat: hold Approve for every way to allow, hold Reject for a note"
+    },
+    {
+      "number": 33,
+      "head": "26a81d87c1994720c25313c60398ed5c59c1aebb",
+      "title": "feat(claude): a claude rc session's key also shows it in the Claude app"
+    },
+    {
+      "number": 34,
+      "head": "ca1e8792dca3c66bb28a81a94fcf2e1456d94180",
+      "title": "fix: the pad answers at once, whatever it is doing"
+    }
+  ],
+  "leftOut": [],
+  "fixes": [],
+  "waiting": []
+}
