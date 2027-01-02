@@ -20,6 +20,8 @@
 //   target.js       which session the keys act on
 //   only-one.js     one deck at a time: the one started last
 //   store.js        builds the session list from a provider's snapshot (sticky slots, projects)
+//   painter.js      puts the faces on the pad one at a time, so a press never waits for all
+//   freeze.js       tells presses that waited while the deck stood still
 //   render.js       draws each key face and rasterises it
 //   sendkeys.ps1    detects front app, focuses the target app, and sends keystrokes (sendkeys-mac.js on macOS)
 const fs = require('node:fs');
@@ -57,6 +59,8 @@ const { createAssistantPage, offered, OPEN: OPEN_ASSISTANT } = require('./assist
 const { createProjectPage, canGroup } = require('./project-page');
 const { createPushToTalk } = require('./push-to-talk');
 const { createVirtualPad, page: virtualPadPage } = require('./virtual-pad');
+const { createPainter, tintFor } = require('./painter');
+const { createFreeze } = require('./freeze');
 const { appOf } = require('./sendkeys-mac');
 const { createEditor } = require('./virtual-pad/editor');
 const { helpOf } = require('./virtual-pad/help');
@@ -147,6 +151,8 @@ function onDone(cb, timeoutMs = 60000) {
 // `null`: an answer with no telling which request it is for, as in an app that does not say which chat
 // is on screen.
 const ANSWERS = ['approve', 'reject'];
+// What acts on the session with the white border.
+const ON_TARGET = [...ANSWERS, 'composer.clear', 'stop', 'ship', 'plan', 'code-review', 'voice.toggle', 'voice.send-slow', 'voice.call', 'voice.hold', 'model.next', 'model.default', 'effort.down', 'effort.up', 'effort.apply'];
 function meantFor(answers) {
   const store = active();
   if (answers) return requestOn({ store, arriving: D.arriving(), closed: appClosed(activeProviderId()) });
@@ -513,8 +519,16 @@ function tellHelp() {
 const drawing = () => !!deck || virtual.isOpen();
 let page = 0;
 let tick = 0;
-const lastSent = new Map();  // key index -> hash of the image last written
-const flash = new Map();     // key index -> { kind: 'ok'|'alert', until }
+const painter = createPainter({
+  encode: (target, svg) => (typeof target === 'number' ? protocol.encodeImage(svg) : protocol.encodeImage(svg, protocol.stripPx)),
+  send: (target, image) => {
+    if (!deck) return null;
+    if (typeof target === 'number') return deck.setKeyImage(target, image);
+    return deck.setStripImage(Number(target.slice('strip:'.length)), image);
+  },
+  log: m => log(m),
+});
+const flash = new Map();     // key index -> { kind: 'ok'|'alert'|'new'|'newer', until }
 
 let effortPick = null;
 let effortPickAt = 0;
@@ -696,12 +710,34 @@ const pageCount = () => Math.min(layout().pages, Math.max(2, pagesInUse()));
 // Inside a project the key names its session instead of a position.
 const slotFor = b => (b.face !== 'slot' ? null : 'thread' in b ? projectPage.session(b.thread) : active().slot(b.slot - 1 + page * slotsPerPage()));
 
+// The request that Approve and Reject answer now: a number for that of an rc session, and for the card open
+// in the app its chat and when it was asked. 0 for none that is certain.
+const askNumbers = new WeakMap();
+let lastAsk = 0;
+function askNumber() {
+  if (!aimed()) return meantFor(true) || 0;
+  const a = aimedAsk();
+  if (a && !askNumbers.has(a)) askNumbers.set(a, ++lastAsk);
+  return a ? askNumbers.get(a) : 0;
+}
+// What a press on a key with this binding is for: the binding, the session it lists and the request it answers.
+const askOn = b => ([...C.GESTURES, ...C.TURNS].some(g => ANSWERS.includes(b[g])) ? askNumber() : 0);
+const purpose = b => JSON.stringify([b, (slotFor(b) || {}).key, askOn(b)]);
+
 // The session the keys act on, whose key gets the white border. Worked out once per redraw.
 let target = null;
 function updateTarget() {
   // On the assistant's own page Approve and Reject answer its subthreads, not the chat on screen.
   target = D.assistantWaiting() !== undefined ? null
     : targetOf({ aimed: aimed(), store: active(), arriving: D.arriving(), closed: appClosed() });
+}
+// The session the keys act on as of this moment, and not of the last redraw.
+function targetNow() { updateTarget(); return target ? target.key : null; }
+// Whether the pad still has the border on another session: the press is for that one. Also while it is not
+// known yet which one comes next.
+function marksAnother() {
+  const now = targetNow();
+  return C.KEYS.some(k => { const on = painter.standsFor(k.index); return !!on && !!on.marks && on.marks !== now; });
 }
 
 // A key's face with its own picture, symbol or name on it, where the layout gives it one. A
@@ -801,7 +837,7 @@ function dimIfUnavailable(svg, action) {
 
 // A pressed key gets a brief tint so you can see the deck registered it.
 function flashOverlay(svg, kind) {
-  const c = kind === 'alert' ? R.COLORS.error : R.COLORS.done;
+  const c = { alert: R.COLORS.error, new: R.COLORS.input, newer: R.COLORS.working }[kind] || R.COLORS.done;
   return svg.replace(/<\/svg>$/, `<rect width="100%" height="100%" fill="${c}" opacity="0.28"/></svg>`);
 }
 
@@ -890,6 +926,18 @@ function namedBy(b, face) {
   return [...C.GESTURES, ...C.TURNS].find(g => b[g] && A.action(b[g])?.face === face) || null;
 }
 
+// What is on the pad at `at`, a key or "strip:0", may still stand for another request than `ask`. Then the key,
+// or the control under that screen, gets a tint for a moment, also if the two look the same. Returns the color
+// that `index` has now, as in `flash`; `svg`: the picture without it. Until the pad has that picture, a press does nothing (unseen).
+function flashOn(at, index, ask, svg) {
+  const now = Date.now();
+  let f = flash.get(index);
+  if (f && f.until <= now) { flash.delete(index); f = undefined; }
+  const tint = deck && tintFor(painter.standsFor(at), ask, f && f.kind, painter.shows(at, svg));
+  if (tint && tint !== (f && f.kind)) { f = { kind: tint, until: now + 350 }; flash.set(index, f); }
+  return f ? f.kind : null;
+}
+
 function drawStrip() {
   if (!drawing() || !protocol.stripCount) return;
   const screens = C.STRIPS.slice(0, protocol.stripCount);
@@ -909,14 +957,16 @@ function drawStrip() {
         svg = withHoldMark(svg, under, face, null, false, n === span - 1);
         svg = dimIfUnavailable(svg, bind(under)[namedBy(bind(under), face)]);
       }
+      // The screen above a control without one also says that its press or turn did nothing, or that it
+      // is for another request now.
+      const below = bind(screens[i].below);
+      const ask = askOn(below);
+      let tint = flashOn(`strip:${i}`, pressed(C.BY_ID[screens[i].below]).index, ask, svg);
+      if (tint === 'ok' && !ask) tint = null;
+      if (tint) svg = flashOverlay(svg, tint);
       if (show) svg = show.applyStrip(svg, i);
-      const key = `strip:${i}`;
-      virtual.show(key, svg);
-      if (!deck || lastSent.get(key) === svg) return;
-      lastSent.set(key, svg);
-      try {
-        deck.setStripImage(i, protocol.encodeImage(svg, protocol.stripPx));
-      } catch (e) { log(`strip ${i}: ${e.message}`); }
+      virtual.show(`strip:${i}`, svg);
+      if (deck) painter.show(`strip:${i}`, svg, !!tint, { is: purpose(below), ask, tint });
     });
   }
 }
@@ -925,7 +975,6 @@ function draw() {
   if (!drawing()) return;
   drawStrip();
   updateTarget();
-  const now = Date.now();
   for (const k of C.KEYS) {
     const b = bind(k.id);
     let svg = faceFor(b);
@@ -937,27 +986,23 @@ function draw() {
       svg = withHoldMark(svg, k.id, b.face, slot);
       svg = dimIfUnavailable(svg, b.single);
     }
-    if (target && slot && slot.key === target.key) svg = R.markTarget(svg);
-    const f = flash.get(k.index);
-    if (f) {
-      if (f.until > now) svg = flashOverlay(svg, f.kind);
-      else flash.delete(k.index);
-    }
+    const marks = target && slot && slot.key === target.key ? target.key : null;
+    if (marks) svg = R.markTarget(svg);
+    const ask = askOn(b);
+    const tint = flashOn(k.index, k.index, ask, svg);
+    if (tint) svg = flashOverlay(svg, tint);
     if (show) svg = show.apply(svg, k.row, k.col);
     virtual.show(k.index, svg);
-    // Cheap change test: the SVG string is the face's identity.
-    if (!deck || lastSent.get(k.index) === svg) continue;
-    lastSent.set(k.index, svg);
-    let image;
-    try { image = protocol.encodeImage(svg); } catch (e) { log(`render key ${k.index}: ${e.message}`); continue; }
-    deck.setKeyImage(k.index, image);
+    // The SVG string is the face's identity: one already there is not drawn again.
+    // The border goes first, because until it has moved the keys wait (marksAnother).
+    if (deck) painter.show(k.index, svg, !!tint || marks !== ((painter.standsFor(k.index) || {}).marks || null), { is: purpose(b), marks, ask, tint });
   }
   editor.refresh();
   tellHelp();
 }
 
 function repaintAll() {
-  lastSent.clear();
+  painter.forget();
   draw();
 }
 
@@ -1055,6 +1100,7 @@ function startWithPicks(prov, st, voice) {
 }
 
 function jump(s, i) {
+  if (s && s.key !== targetNow()) dropEffort();
   // An rc session's key turns the action keys to it, and shows it in the Claude app if that is
   // open. It never starts the app: rc sessions are there to work without it.
   if (s && s.linked) {
@@ -1082,6 +1128,8 @@ function jump(s, i) {
 
 function applyEffort(i) {
   clearTimeout(effortTimer);
+  followChat(); // you may have gone to another chat since the last look, which drops it
+  if (!effortPick) return;
   const prov = activeProvider();
   if (!aimed() && dictating(prov.id) && !picksHeld(prov) && effortPick) {
     // Typing /effort now would land in the message being dictated: wait until it has been sent.
@@ -1344,6 +1392,17 @@ function modelPress(i, long) {
   applyModel(next, i);
 }
 
+// An effort still being picked is for the chat you turned the knob in, and not for the next one.
+function dropEffort() {
+  if (!effortPick && !effortDelta) return;
+  log('effort change dropped: the keys went to another session first');
+  effortPick = null;
+  effortDelta = 0;
+  effortDeferred = null;
+  clearTimeout(effortTimer);
+  showAlert('knob');
+}
+
 // The knob's effort pick, applied now (reachable only from a binding).
 function effortPress(i) {
   const prov = activeProvider();
@@ -1439,6 +1498,10 @@ function carryOut(name, k) {
   // The same for a request that was answered elsewhere a moment ago: Answer and Skip have just turned
   // back into Approve and Reject, which would answer whatever card the app has open.
   if (['approve', 'reject'].includes(name) && Date.now() - questionSince < SETTLE_MS) { log(`${name}: not sent, the key only just turned to it`); return showAlert(k.index); }
+  // The request you pressed for is gone, and another one is in its place.
+  if (ANSWERS.includes(name) && k.ask !== undefined && k.ask !== askNumber()) { log(`${name}: not sent, another request took the place of the one it was for`); return showAlert(k.index); }
+  // Held, or still being counted, while the keys went to another session.
+  if (ON_TARGET.includes(name) && k.target !== undefined && k.target !== targetNow()) { log(`${name}: not sent, the keys went to another session since the press`); return showAlert(k.index); }
   if (questionPage.perform(D, name, k) || allowPage.perform(D, name, k)) return;
   if (name !== OPEN_ASSISTANT && assistantPage.perform(D, name, k)) return;
   if (tapOnCard(name, k.index)) return;
@@ -1508,6 +1571,7 @@ function followChat() {
   lastOpenChat = id;
   undecided = false;
   log(`chat on screen: ${id === undefined ? 'unknown' : id || 'none'}`);
+  if (!aimed() && activeProviderId() === 'claude' && activeHost() === 'local') dropEffort();
   // Opening a chat in the app hands the keys to it, like going to the app does.
   // After two keys in a row the app may show the first one in between: the keys stay with the last.
   const how = id ? arrival.lands(id) : null;
@@ -1539,10 +1603,9 @@ function checkActiveTarget() {
     }
     lastApp = appKey();
     updateAssistant();
-    effortPick = null;
-    effortDelta = 0;
-    effortDeferred = null;
+    dropEffort();
     clearTimeout(effortTimer);
+    effortDeferred = null;
     modelPick = null;
     repaintAll();
     refreshAndDraw();
@@ -1575,7 +1638,7 @@ function startShow() {
     show.step();
     showBusy = true;
     draw();
-    Promise.resolve(deck && deck.queue).then(() => { showBusy = false; }, () => { showBusy = false; });
+    painter.idle().then(() => deck && deck.queue).then(() => { showBusy = false; }, () => { showBusy = false; });
   }, 120);
 }
 
@@ -1587,6 +1650,7 @@ const gesturesOf = () => createGestures({
   loadConfig,
   bindings: bind,
   run: perform,
+  nothing: k => showAlert(k.index),
   log,
   where: targetKey,
   // A tap that stops a dictation does not wait for a second tap, which could start a call; nor
@@ -1600,7 +1664,7 @@ const talkOf = G => createPushToTalk({
   voice: {
     listening: isListening,
     current: () => ({ pid: activeProviderId(), host: activeHost() }),
-    start: k => { const s = voiceStart(); showOk(k.index); talkDone(); return s; },
+    start: k => { const s = voiceStart(); if (s) showOk(k.index); else showAlert(k.index); talkDone(); return s; },
     finish: s => { voiceStop(s); talkDone(); },
     cancel: s => { voiceStop(s, { send: false }); talkDone(); },
   },
@@ -1624,7 +1688,7 @@ const { hasHold, holdCancelMs } = inputs.pad.G;
 // `stride`: the page offset of the layout the press began under.
 function pressed(c, b = bind(c.id), stride = slotsPerPage()) {
   const index = c.kind === 'round' ? -1 - c.index : c.kind === 'knob' ? 'knob' : c.index;
-  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride, thread: b.thread, option: b.option, on: b.on, q: b.q };
+  return { id: c.id, index, slot: b.slot ? b.slot - 1 : null, stride, thread: b.thread, option: b.option, on: b.on, q: b.q, ask: askNumber(), target: targetNow() };
 }
 
 // What a press is for, beside its binding: the chat on screen or the request it answers, and the session
@@ -1637,7 +1701,8 @@ function aimOf(k, name) {
   return JSON.stringify([targetKey(), page, meant, on && on.key]);
 }
 
-// `knobReleases`: this pad is known to report when its knob is let go.
+const freeze = createFreeze();
+// `name`: 'pad' or 'window'. `knobReleases`: this pad is known to report when its knob is let go.
 function wire(d, name, { knobReleases = false } = {}) {
   const { G, talk } = inputs[name];
   const downAt = new Map(); // "type:index" -> when it went down
@@ -1646,9 +1711,32 @@ function wire(d, name, { knobReleases = false } = {}) {
   const snapshot = c => { const b = bind(c.id); return { b, k: pressed(c, b) }; };
   // A press held across a layout change does nothing: the face no longer shows what it would do.
   const outdated = (id, b) => JSON.stringify(b) !== JSON.stringify(bind(id));
+  const dropped = new Set(); // presses that did nothing going down, so nothing either coming up
+  // The face still to come stands for something else than the one you saw when you pressed, or none
+  // came yet. A round button and the knob have theirs on the strip.
+  const faceOf = c => { const s = C.STRIPS.find(x => x.below === c.id); return c.kind === 'key' ? c.index : s && s.index < protocol.stripCount ? `strip:${s.index}` : null; };
+  const unseen = (c, what = `press on ${c.id}`) => {
+    const at = name === 'pad' ? faceOf(c) : null;
+    if (at === null || (painter.standsFor(at) || {}).is === purpose(bind(c.id))) return false;
+    log(`${what} dropped: its new face was not on the pad yet`);
+    return true;
+  };
+  // `b`: what is set for the control pressed.
+  const elsewhere = (what, b) => {
+    if (name !== 'pad' || !Object.values(b).some(a => ON_TARGET.includes(a)) || !marksAnother()) return false;
+    log(`${what} dropped: the pad still marked another session`);
+    return true;
+  };
+  const waited = (what, since) => freeze.waited(since) && (log(`${what} dropped: the deck stood still while it waited`), true);
   if (d !== virtual) for (const e of ['down', 'knob', 'knobPress']) d.on(e, () => virtual.elsewhere());
   d.on('down', (kind, index) => {
     const c = C.control(kind, index);
+    dropped.delete(`${kind}:${index}`);
+    if (c && (waited(`press on ${c.id}`) || unseen(c) || elsewhere(`press on ${c.id}`, bind(c.id)))) {
+      dropped.add(`${kind}:${index}`);
+      showAlert(pressed(c).index); // not in silence: press again
+      return;
+    }
     downAt.set(`${kind}:${index}`, Date.now());
     if (!c) return;
     const snap = snapshot(c);
@@ -1659,17 +1747,23 @@ function wire(d, name, { knobReleases = false } = {}) {
   // `cancelled`: let go without meaning it (the virtual pad's window closed under the finger).
   d.on('up', (kind, index, cancelled = false) => {
     const id = `${kind}:${index}`;
-    const held = Date.now() - (downAt.get(id) || Date.now());
-    downAt.delete(id);
     const c = C.control(kind, index);
-    if (!c) { log(`press on unmapped key ${id}`); return; }
+    if (!c) { downAt.delete(id); log(`press on unmapped key ${id}`); return; }
+    if (dropped.delete(id)) return;
+    const since = downAt.get(id) || Date.now();
+    const held = Date.now() - since;
+    downAt.delete(id);
     holdEnd(name, c.id);
     const { b, k } = downBinding.get(c.id) || snapshot(c);
     downBinding.delete(c.id);
     if (cancelled) talk.drop(); // as when the pad goes away: a dictation it started stops, unsent
     // Even across a layout change: dictation must not stay on after the button is let go.
     const stale = cancelled || outdated(c.id, b);
-    if (talk.release(k, b, held, stale)) return;
+    const late = waited(`press on ${c.id}`, since);
+    if (late) showAlert(k.index);
+    const moved = !!k.target && k.target !== targetNow();
+    if (talk.release(k, b, held, stale || late, moved || late)) { if (moved) showAlert(k.index); return; }
+    if (late) return;
     if (stale) { log(`press on ${c.id} dropped: ${cancelled ? 'cancelled' : 'the layout changed while it was held'}`); return; }
     const where = kind === 'round' ? `round ${index + 1}` : `key ${index + 1} (r${c.row + 1}c${c.col + 1})`;
     log(`press ${where} -> ${b.single || b.face || 'nothing'}${k.slot !== null ? ` #${k.slot + 1}` : ''}${held > C.HOLD_MS ? ' HOLD' : ''} ${held}ms [${targetKey()}]`);
@@ -1695,6 +1789,7 @@ function wire(d, name, { knobReleases = false } = {}) {
   });
   // A knob detent runs the knob's left or right binding, once per detent.
   d.on('knob', delta => {
+    if (waited('knob turn') || unseen(C.KNOB, 'knob turn') || elsewhere('knob turn', bind('knob'))) { showAlert('knob'); return; }
     const action = bind('knob')[delta < 0 ? 'left' : 'right'];
     if (action && delta) perform(action, pressed(C.KNOB));
   });
@@ -1703,6 +1798,8 @@ function wire(d, name, { knobReleases = false } = {}) {
   // has, a press is timed from down to up, so the knob gets a long press too.
   let knobDownAt = 0;
   d.on('knobPress', () => {
+    knobDownAt = 0;
+    if (waited('knob press') || unseen(C.KNOB, 'knob press') || elsewhere('knob press', bind('knob'))) { showAlert('knob'); return; }
     knobDownAt = Date.now();
     const snap = snapshot(C.KNOB);
     downBinding.set('knob', snap);
@@ -1711,11 +1808,13 @@ function wire(d, name, { knobReleases = false } = {}) {
   });
   d.on('knobRelease', (cancelled = false) => {
     if (!knobReleases) { knobReleases = true; log('the knob reports releases'); return; }
+    if (!knobDownAt) return; // it was dropped when it went down
     const held = Date.now() - knobDownAt;
     holdEnd(name, 'knob');
     const { b, k } = downBinding.get('knob') || snapshot(C.KNOB);
     downBinding.delete('knob');
     if (cancelled) { log('knob press dropped: cancelled'); return; }
+    if (waited('knob press', knobDownAt)) { showAlert('knob'); return; }
     if (outdated('knob', b)) { log('knob press dropped: the layout changed while it was held'); return; }
     G.release(k, held, { dropTaps: false, binding: b });
   });
@@ -1724,7 +1823,7 @@ function wire(d, name, { knobReleases = false } = {}) {
     talk.drop();
     try { d.close(); } catch {}
     deck = null;
-    lastSent.clear();
+    painter.drop();
     setTimeout(connect, 2000);
   });
 }
@@ -1769,7 +1868,8 @@ function watchFrontmost() {
       const line = buf.slice(0, i).trim();
       buf = buf.slice(i + 1);
       if (line.startsWith('apps ')) {
-        try { setRunningApps(JSON.parse(line.slice(5))); } catch {}
+        try { setRunningApps(JSON.parse(line.slice(5))); } catch { continue; }
+        draw(); // an app that opens or quits can take the keys or lose them
         continue;
       }
       if (!line.startsWith('fg ')) continue;
@@ -1812,6 +1912,7 @@ setInterval(() => {
   draw();
 }, 600);
 setInterval(refreshAndDraw, 1500);
+setInterval(freeze.beat, 200);
 
 // ---------- language and region ----------
 // Every text is read as it is drawn, so drawing shows a new language, on the keys where it differs.

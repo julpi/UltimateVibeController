@@ -16,7 +16,7 @@ const ITALIAN = `import cp from 'node:child_process';
 async function simulate(...args) {
   const home = fs.mkdtempSync('/tmp/rc-deck-'); // short, for the socket's path
   const stdout = await new Promise((ok, no) => execFile(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(ITALIAN)}`, path.join(__dirname, '../tools/sim-rc-deck.js'), ...args],
-    { env: { ...process.env, HOME: home }, timeout: 240000 }, (e, o, err) => (e ? no(new Error(`${e.message}\n${o}\n${err}`)) : ok(o))));
+    { env: { ...process.env, HOME: home }, timeout: 300000 }, (e, o, err) => (e ? no(new Error(`${e.message}\n${o}\n${err}`)) : ok(o))));
   fs.rmSync(home, { recursive: true, force: true });
   return JSON.parse(stdout.split('\n').find(l => l.startsWith('RESULT ')).slice(7));
 }
@@ -30,6 +30,13 @@ test('keys drive the chosen rc session', { skip: process.platform === 'win32' },
   assert.equal(out.approveFace, true);
   assert.deepEqual(out.answers, { b: 'allow' });
   assert.deepEqual(out.states, ['input', 'working']);
+  assert.deepEqual(out.request, { first: true, unseen: [], next: true, seen: ['two allow'], held: ['two allow'], last: ['two allow', 'four allow'] });
+  assert.deepEqual(out.same, { shown: true, unseen: [], changed: true, answered: ['same allow'], third: [], thirdAfter: ['again allow'] });
+  assert.deepEqual(out.frozenVoice, { sent: false, log: ['voice listening (claude)', 'voice stopped (claude), nothing sent'] });
+  assert.deepEqual(out.refused, [true, true]);
+  assert.deepEqual(out.local, { unseen: 0, seen: true });
+  assert.deepEqual(out.round, { unseen: false, seen: true });
+  assert.deepEqual(out.turn, { unseen: false, seen: true });
   assert.deepEqual(out.answersAfter, { a: 'deny', b: 'allow' });
   const { ms, ...allow } = out.allow;
   assert.deepEqual(allow, { page: true, lit: true, sent: [{ behavior: 'allow', choice: 'auto' }, { behavior: 'deny', note: 'Use the Trash' }] });

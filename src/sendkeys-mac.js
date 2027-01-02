@@ -162,16 +162,27 @@ const systemEvents = body => ['tell application "System Events"', ...body, 'end 
 const LATE = 'err it waited too long';
 const tooLate = cmd => !!cmd.until && Date.now() > cmd.until;
 
-async function handle(cmd) {
-  if (cmd.op === 'after') return 'ok after'; // all keys before it are typed, which its id tells the deck
+const OPEN_SETTLE_MS = 400; // before the app is brought forward with what it opened
+let opened = null; // { target, until }: the last one that opened, until it has settled
+
+// `newerOpen()`: whether the next command waiting opens something else.
+async function handle(cmd, { newerOpen = () => false } = {}) {
+  if (cmd.op === 'after') return 'ok after'; // all before it is done, which its id tells the deck
   if (cmd.op !== 'fg' && cmd.op !== 'open' && !(await ensureRunning(cmd.target, !!cmd.launch))) {
     return `err ${cmd.target || 'claude'} is not running`;
   }
   switch (cmd.op) {
     case 'open': {
-      const failed = await new Promise(r => execFile('open', [cmd.url], { timeout: 15000 }, err => r(!!err)));
+      const failed = await new Promise(r => execFile('open', [String(cmd.url)], { timeout: 15000 }, err => r(!!err)));
+      if (!failed) opened = { target: cmd.target, until: Date.now() + OPEN_SETTLE_MS };
+      // When this one did not open, the one before it may still be on its way.
+      while (opened && Date.now() < opened.until) {
+        // Pressing one session key after another: the next open settles for this one too.
+        if (newerOpen()) break;
+        await new Promise(r => setTimeout(r, 20));
+      }
+      if (opened && !newerOpen()) { await osascript(focusLines(opened.target)); opened = null; }
       if (failed) return `err could not open ${cmd.url}`;
-      await osascript(['delay 0.4', ...focusLines(cmd.target)]);
       return 'ok open';
     }
     case 'focus': {
@@ -239,23 +250,28 @@ async function handle(cmd) {
 // whatever is in front, and without the wait that a key would need after it.
 const chains = { keys: Promise.resolve(), card: Promise.resolve() };
 const bringForward = cmd => osascript(focusLines(cmd.target).filter(l => !/^\s*delay /.test(l)));
+const waiting = []; // the commands in the line of the keys that are not started yet
+// The one that only asks when all before it is done does not count.
+const newerOpen = () => (waiting.find(c => !c || c.op !== 'after') || {}).op === 'open';
 function take(line, say) {
   let cmd = null;
   let bad = null;
   try { cmd = JSON.parse(line); } catch (e) { bad = e; }
   const of = cmd && cmd.op === 'card' ? 'card' : 'keys';
+  if (of === 'keys') waiting.push(cmd);
   chains[of] = chains[of].then(async () => {
+    if (of === 'keys') waiting.shift();
     let reply;
     const t0 = Date.now();
     try {
       if (bad) throw bad;
-      reply = await handle(cmd);
+      reply = await handle(cmd, { newerOpen });
       if (of === 'card' && cmd.do === 'note' && !reply.startsWith('err')) await (chains.keys = chains.keys.then(() => bringForward(cmd)));
     } catch (e) { reply = `err ${e.message}`; }
     const ms = Date.now() - t0;
     say(reply);
     // Slow commands are reported, so lag shows up in the deck's log with the step that caused it.
-    if (ms > 400) say(`slow ${cmd ? cmd.op : '?'} ${ms}ms`);
+    if (ms > (cmd && cmd.op === 'open' ? OPEN_SETTLE_MS : 0) + 400) say(`slow ${cmd ? cmd.op : '?'} ${ms}ms`);
     // A command with an id is confirmed on its own line, so the deck can wait for it.
     if (cmd && cmd.id) say(`done ${cmd.id} ${String(reply).startsWith('err') ? 'err' : 'ok'}`);
   });
