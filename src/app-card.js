@@ -143,8 +143,8 @@ function read(ax) {
   return { label: card.label, summary: card.label.replace(GROUP, ''), note: canNote, choices: LASTING.filter(id => found[id]).map(id => found[id]) };
 }
 
-// Why it is no longer the moment for a press, or null.
-const over = ax => (ax.late() ? 'err it waited too long' : ax.moved() ? 'err the chat or the request changed' : null);
+// Why it is no longer the moment for a press, or null. The time last: the rest takes a while to read.
+const over = ax => (ax.moved() ? 'err the chat or the request changed' : ax.late() ? 'err it waited too long' : null);
 // The card that was read (`label`), as it is now: { card }, or { no } when nothing may be pressed on it.
 // What is pressed is looked up on this very card, never on one that another look found.
 function theCard(ax, label) {
@@ -209,6 +209,7 @@ function note(ax, { label }) {
     for (let i = 0; i < 15 && !(hit = field()); i++) ax.wait(80);
   }
   if (!hit) return 'err the field for the note did not open';
+  if (ax.moved()) return 'err the chat or the request changed';
   ax.focus(hit.el);
   return 'ok note';
 }

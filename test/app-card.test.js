@@ -283,19 +283,22 @@ test('Deny is pressed on the card that was read, and on no other', () => {
 });
 
 test('the chat, the request or the time changes at any moment of the last look: nothing is pressed after it', () => {
-  const KINDS = [['once', undefined], ['deny', undefined], ['auto', EN.auto], ['always', EN.always]];
-  for (const [choice, name] of KINDS) {
+  const asked = (choice, name) => ax => pick(ax, { label: LABEL, choice, name });
+  const KINDS = { once: asked('once'), deny: asked('deny'), auto: asked('auto', EN.auto), always: asked('always', EN.always), note: ax => note(ax, { label: LABEL }) };
+  for (const [kind, run] of Object.entries(KINDS)) {
     for (const why of ['moved', 'late']) {
       for (let at = 0; ; at++) {
         const a = app();
         let n = 0;
-        const { root, children, press } = a.ax;
+        const { root, children, press, focus } = a.ax;
         const tick = () => { if (n++ === at) a[why] = true; };
         Object.assign(a.ax, {
           root: () => { tick(); return root(); }, children: e => { tick(); return children(e); },
-          press: e => { assert.ok(!a[why] || e.key === 'more', `${choice}: pressed after it ${why}, at ${at}`); return press(e); },
+          moved: () => { tick(); return !!a.moved; }, // reads files, which takes a moment too
+          press: e => { assert.ok(!a[why] || e.key === 'more', `${kind}: pressed after it ${why}, at ${at}`); return press(e); },
+          focus: e => { assert.ok(!a.moved, `${kind}: the field of another chat, at ${at}`); return focus(e); },
         });
-        pick(a.ax, { label: LABEL, choice, name });
+        run(a.ax);
         if (n <= at) break; // the whole of it went by
       }
     }
