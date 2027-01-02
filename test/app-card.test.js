@@ -304,3 +304,50 @@ test('the chat, the request or the time changes at any moment of the last look: 
     }
   }
 });
+
+test('a note goes to the field of its own card, never to one that is open on another', () => {
+  // A second card in the window, as in a side chat. `typing`: its field for a note is open.
+  const beside = (a, { label, typing, last, names = EN }) => {
+    const root = a.ax.root;
+    const other = { role: 'AXGroup', names: [label], children: typing ? [{ role: 'AXTextArea', names: [names.field], key: 'foreign field' }]
+      : ['note', 'deny', 'always'].map(k => ({ role: 'AXButton', names: [names[k]], key: `foreign ${k}` })) };
+    a.ax.root = () => { const r = root(); return { ...r, children: last ? [...r.children, other] : [other, ...r.children] }; };
+    return a;
+  };
+  for (const [names, foreign] of [[EN, 'Permission request: Run ls'], [IT, 'Richiesta: ls']]) {
+    for (const last of [false, true]) {
+      for (const typing of [false, true]) {
+        for (const mine of [false, true]) { // its own field is open already
+          const make = label => { const a = beside(app({ names }), { label, typing, last, names }); a.typing = mine; return a; };
+          const a = make(foreign);
+          assert.equal(note(a.ax, { label: names.group }), 'ok note');
+          assert.deepEqual([a.pressed, a.focused], [mine ? [] : ['note'], 'field']);
+          const same = make(names.group);
+          assert.match(note(same.ax, { label: names.group }), /^err more than one/, 'two of the same name');
+          assert.deepEqual([same.pressed, same.focused], [[], undefined]);
+          if (names === IT && (typing || mine)) continue; // below: no telling whose field it is
+          const unread = make(foreign);
+          assert.match(note(unread.ax, {}), /^err/, 'the pad has not read which one it is');
+          assert.deepEqual([unread.pressed, unread.focused], [[], undefined]);
+        }
+      }
+    }
+  }
+  const gone = beside(app(), { label: 'Permission request: Run ls', typing: true });
+  gone.gone = true;
+  assert.match(note(gone.ax, { label: LABEL }), /^err another request/);
+  assert.equal(gone.focused, undefined);
+  // In another language an open field alone does not say that it is a card's.
+  const open = app({ names: IT });
+  assert.equal(note(open.ax, {}), 'ok note');
+  assert.equal(open.focused, 'field');
+  open.focused = undefined;
+  assert.match(note(open.ax, {}), /^err no card/);
+  assert.equal(open.focused, undefined);
+  // What could not be read may be another card.
+  const blind = app();
+  const { children } = blind.ax;
+  blind.ax.children = e => (e.names[0] === 'Chat' ? null : children(e));
+  assert.match(note(blind.ax, { label: LABEL }), /^err the window/);
+  assert.deepEqual(blind.pressed, []);
+});

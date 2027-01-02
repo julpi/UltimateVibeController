@@ -70,10 +70,10 @@ function cardIn(ax) {
   return null;
 }
 
-// The menus open in the window, or null when a part of it could not be read or it is too big to look
-// through whole: then there could be more. No more than two are looked for. An element can go away while
-// the page is drawn, so it looks again before it gives up.
-function menus(ax) {
+// The elements of a role in the window that test(el) accepts, or null when a part of it could not be read
+// or it is too big to look through whole: then there could be more. No more than two are looked for. An
+// element can go away while the page is drawn, so it looks again before it gives up.
+function some(ax, wanted, test = () => true) {
   for (let i = 0; i < 3; i++) {
     if (i) ax.wait(50);
     const out = [];
@@ -82,16 +82,18 @@ function menus(ax) {
     find(ax, ax.root(), el => {
       const role = ax.role(el);
       if (role === null) missed();
-      return role === 'AXMenu' && out.push(el) > 1;
+      return role === wanted && test(el) && out.push(el) > 1;
     }, missed);
     if (whole) return out;
   }
   return null;
 }
+const UNREAD = 'the window is too big or could not be read whole';
+const menus = ax => some(ax, 'AXMenu');
 // Why no menu can be used now, or null.
 function noMenu(ax) {
   const open = menus(ax);
-  return !open ? 'the window is too big or could not be read whole' : open.length ? 'a menu is open already' : null;
+  return !open ? UNREAD : open.length ? 'a menu is open already' : null;
 }
 const menuItem = (ax, menu, words) => {
   const hit = find(ax, menu, el => ax.role(el) === 'AXMenuItem' && ax.enabled(el) && nameOf(ax, el, words));
@@ -191,22 +193,33 @@ function pick(ax, { label, choice, name }) {
   return 'err the card is still open after the press';
 }
 
-// Opens the card's own field for a note, with the cursor in it. It denies only once you send it.
+// Opens the card's own field for a note, with the cursor in it. It denies only once you send it. Without
+// a label the pad has not read the card yet: then it must be the only one in the window.
 function note(ax, { label }) {
-  const field = () => find(ax, ax.root(), el => /^AXText(Area|Field)$/.test(ax.role(el)) && nameOf(ax, el, FIELD));
   const no = over(ax);
   if (no) return no;
-  let hit = field();
+  const card = cardIn(ax);
+  const name = label || (card && card.label);
+  if (!name) return card ? 'err the card has no name' : 'err no card on screen';
+  const mine = some(ax, 'AXGroup', el => ax.names(el).some(n => n === name || (!label && GROUP.test(n))));
+  const others = label || GROUP.test(name) ? [] : // a language whose name for a card is not known
+    some(ax, 'AXButton', el => nameOf(ax, el, DENY));
+  if (!mine || !others) return `err ${UNREAD}`;
+  if (mine.length > 1 || others.length > 1) return 'err more than one request is open';
+  if (!mine.length) return card ? 'err another request is open now' : 'err no card on screen';
+  // Only within that card: another one may have its field open.
+  const field = at => find(ax, at, el => /^AXText(Area|Field)$/.test(ax.role(el)) && nameOf(ax, el, FIELD));
+  let hit = field(mine[0]);
   if (!hit) {
-    const card = cardIn(ax);
-    if (!card) return 'err no card on screen';
-    if (label && card.label !== label) return 'err another request is open now';
-    const add = button(ax, card.el, NOTE);
+    const add = button(ax, mine[0], NOTE);
     if (!add) return 'err the card takes no note';
     const late = over(ax);
     if (late) return late;
     ax.press(add);
-    for (let i = 0; i < 15 && !(hit = field()); i++) ax.wait(80);
+    for (let i = 0; i < 15 && !(hit = field(mine[0])); i++) ax.wait(80);
+    // The app may have drawn the card anew.
+    const now = hit ? [] : some(ax, 'AXGroup', el => ax.names(el).includes(name));
+    if (now && now.length === 1) hit = field(now[0]);
   }
   if (!hit) return 'err the field for the note did not open';
   if (ax.moved()) return 'err the chat or the request changed';
