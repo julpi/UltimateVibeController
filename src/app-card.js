@@ -9,7 +9,7 @@
 // `ax`: { root(), role(el), names(el), children(el), enabled(el), expanded(el), press(el), focus(el), wait(ms),
 //         role and children give null when they could not be read,
 //         moved(): the chat or the request this is for may have changed, late(): it waited too long }
-const GROUP = /^Permission request: /;
+const GROUP = /^(Permission request|Richiesta di autorizzazione): /;
 const MORE = ['More allow options', 'Altre opzioni di autorizzazione'];
 const DENY = ['Deny', 'Nega'];
 const NOTE = ['Add note', 'Note', 'Aggiungi nota', 'Nota'];
@@ -201,11 +201,10 @@ function note(ax, { label }) {
   const card = cardIn(ax);
   const name = label || (card && card.label);
   if (!name) return card ? 'err the card has no name' : 'err no card on screen';
+  if (!label && !GROUP.test(name)) return 'err the card was not read'; // no telling then how many there are
   const mine = some(ax, 'AXGroup', el => ax.names(el).some(n => n === name || (!label && GROUP.test(n))));
-  const others = label || GROUP.test(name) ? [] : // a language whose name for a card is not known
-    some(ax, 'AXButton', el => nameOf(ax, el, DENY));
-  if (!mine || !others) return `err ${UNREAD}`;
-  if (mine.length > 1 || others.length > 1) return 'err more than one request is open';
+  if (!mine) return `err ${UNREAD}`;
+  if (mine.length > 1) return 'err more than one request is open';
   if (!mine.length) return card ? 'err another request is open now' : 'err no card on screen';
   // Only within that card: another one may have its field open.
   const field = at => find(ax, at, el => /^AXText(Area|Field)$/.test(ax.role(el)) && nameOf(ax, el, FIELD));

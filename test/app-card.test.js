@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { cardIn, read, pick, note, leftChat, sameRequest } = require('../src/app-card');
 
 const EN = { group: 'Permission request: Run rm made.txt', note: 'Add note', deny: 'Deny', more: 'More allow options', field: 'Note for Claude', always: 'Always allow', once: 'Allow once', auto: 'Allow and switch to Auto' };
-const IT = { group: 'Richiesta: rm made.txt', note: 'Aggiungi nota', deny: 'Nega', more: 'Altre opzioni di autorizzazione', field: 'Nota per Claude', always: 'Consenti sempre', once: 'Consenti una volta', auto: 'Consenti e passa alla modalità automatica' };
+const IT = { group: 'Richiesta di autorizzazione: rm made.txt', note: 'Aggiungi nota', deny: 'Nega', more: 'Altre opzioni di autorizzazione', field: 'Nota per Claude', always: 'Consenti sempre', once: 'Consenti una volta', auto: 'Consenti e passa alla modalità automatica' };
 
 // `lead`: the button beside the menu. `menu`: what the menu holds; none: no menu.
 function app({ names = EN, lead = 'always', menu = ['once', 'auto'], withNote = true, deaf = false, off = [], onWait = () => {} } = {}) {
@@ -58,8 +58,11 @@ test('says how far a choice reaches, by the name the card gives it', () => {
   assert.deepEqual(['Allow for this session', 'Allow session', 'Allow for all tasks', 'Always allow reads on this host', 'Always allow ⇧⌘⏎'].map(scope), ['session', 'session', 'userSettings', 'lasting', 'lasting']);
 });
 
-test('finds the card in Italian, where its own name is not known', () => {
-  const a = app({ names: IT });
+test('finds the card in Italian, also by its buttons when its name is another one', () => {
+  assert.equal(read(app({ names: IT }).ax).summary, 'rm made.txt');
+  const a = app({ names: { ...IT, group: 'Richiesta: rm made.txt' } });
+  assert.match(note(a.ax, {}), /^err/, 'nobody can tell that it is the only one');
+  assert.deepEqual(a.pressed, []);
   const r = read(a.ax);
   assert.deepEqual([r.choices.map(c => c.id), r.note], [['always', 'auto'], true]);
   assert.equal(pick(a.ax, { label: r.label, choice: 'auto', name: IT.auto }), 'ok auto');
@@ -314,7 +317,7 @@ test('a note goes to the field of its own card, never to one that is open on ano
     a.ax.root = () => { const r = root(); return { ...r, children: last ? [...r.children, other] : [other, ...r.children] }; };
     return a;
   };
-  for (const [names, foreign] of [[EN, 'Permission request: Run ls'], [IT, 'Richiesta: ls']]) {
+  for (const [names, foreign] of [[EN, 'Permission request: Run ls'], [IT, 'Richiesta di autorizzazione: ls']]) {
     for (const last of [false, true]) {
       for (const typing of [false, true]) {
         for (const mine of [false, true]) { // its own field is open already
@@ -325,7 +328,6 @@ test('a note goes to the field of its own card, never to one that is open on ano
           const same = make(names.group);
           assert.match(note(same.ax, { label: names.group }), /^err more than one/, 'two of the same name');
           assert.deepEqual([same.pressed, same.focused], [[], undefined]);
-          if (names === IT && (typing || mine)) continue; // below: no telling whose field it is
           const unread = make(foreign);
           assert.match(note(unread.ax, {}), /^err/, 'the pad has not read which one it is');
           assert.deepEqual([unread.pressed, unread.focused], [[], undefined]);
@@ -337,13 +339,6 @@ test('a note goes to the field of its own card, never to one that is open on ano
   gone.gone = true;
   assert.match(note(gone.ax, { label: LABEL }), /^err another request/);
   assert.equal(gone.focused, undefined);
-  // In another language an open field alone does not say that it is a card's.
-  const open = app({ names: IT });
-  assert.equal(note(open.ax, {}), 'ok note');
-  assert.equal(open.focused, 'field');
-  open.focused = undefined;
-  assert.match(note(open.ax, {}), /^err no card/);
-  assert.equal(open.focused, undefined);
   // What could not be read may be another card.
   const blind = app();
   const { children } = blind.ax;
