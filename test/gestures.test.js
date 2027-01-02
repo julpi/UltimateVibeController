@@ -8,7 +8,7 @@ const { resolve } = require('../src/layout');
 
 const WINDOW = 350;
 let cfg;
-let ran;
+let ran, nothing;
 let g;
 
 // A hand-driven clock, so the tests run on any Node with node:test.
@@ -38,8 +38,10 @@ beforeEach(() => {
   clock = fakeClock();
   cfg = { tapWindowMs: WINDOW, holdCancelMs: 5000 };
   ran = [];
+  nothing = [];
   g = createGestures({
     loadConfig: () => cfg,
+    nothing: k => nothing.push(k.id),
     // Bindings from the layout, with the old per-action "gestures" setting folded in.
     bindings: id => resolve(cfg).controls[id],
     run: name => { if (name !== 'none') ran.push(name); },
@@ -163,10 +165,11 @@ test('exactly the hold time is still a tap', () => {
   assert.deepEqual(ran, ['reject']);
 });
 
-test('long press on an action without a hold does nothing', () => {
+test('long press on an action without a hold does nothing but say so', () => {
   g.release(key('approve'), 1500);
   clock.tick(WINDOW);
   assert.deepEqual(ran, []);
+  assert.deepEqual(nothing, ['key8']);
 });
 
 test('a long binding gives any action a hold', () => {

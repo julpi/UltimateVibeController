@@ -123,9 +123,10 @@ class Deck extends EventEmitter {
     this.dev.write(buf);
   }
 
-  // Queue work so an image transaction is never split by anything else.
+  // Queue work so an image transaction is never split by anything else. Resolves to whether it went
+  // well; what comes after it goes on either way.
   _serial(fn) {
-    this.queue = this.queue.then(fn).catch(e => { this.log(`device write failed: ${e.message}`); });
+    this.queue = this.queue.then(fn).then(() => true, e => { this.log(`device write failed: ${e.message}`); return false; });
     return this.queue;
   }
 

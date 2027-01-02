@@ -159,16 +159,27 @@ const focusLines = target => {
 };
 const systemEvents = body => ['tell application "System Events"', ...body, 'end tell'];
 
-async function handle(cmd) {
+const OPEN_SETTLE_MS = 400; // before the app is brought forward with what it opened
+let opened = null; // { target, until }: the last one that opened, until it has settled
+
+// `newerOpen()`: whether the next command waiting opens something else.
+async function handle(cmd, { newerOpen = () => false } = {}) {
   if (cmd.op === 'after') return 'ok after'; // all before it is done, which its id tells the deck
   if (cmd.op !== 'fg' && cmd.op !== 'open' && !(await ensureRunning(cmd.target, !!cmd.launch))) {
     return `err ${cmd.target || 'claude'} is not running`;
   }
   switch (cmd.op) {
     case 'open': {
-      const failed = await new Promise(r => execFile('open', [cmd.url], { timeout: 15000 }, err => r(!!err)));
+      const failed = await new Promise(r => execFile('open', [String(cmd.url)], { timeout: 15000 }, err => r(!!err)));
+      if (!failed) opened = { target: cmd.target, until: Date.now() + OPEN_SETTLE_MS };
+      // When this one did not open, the one before it may still be on its way.
+      while (opened && Date.now() < opened.until) {
+        // Pressing one session key after another: the next open settles for this one too.
+        if (newerOpen()) break;
+        await new Promise(r => setTimeout(r, 20));
+      }
+      if (opened && !newerOpen()) { await osascript(focusLines(opened.target)); opened = null; }
       if (failed) return `err could not open ${cmd.url}`;
-      await osascript(['delay 0.4', ...focusLines(cmd.target)]);
       return 'ok open';
     }
     case 'focus': {
@@ -221,17 +232,24 @@ async function handle(cmd) {
 if (require.main === module) {
   // Commands run one at a time, in order, like the PowerShell helper.
   let chain = Promise.resolve();
+  const waiting = []; // the commands not started yet
+  // The one that only asks when all before it is done does not count.
+  const newerOpen = () => (waiting.find(c => !c || c.op !== 'after') || {}).op === 'open';
   readline.createInterface({ input: process.stdin }).on('line', line => {
     if (!line.trim()) return;
+    let cmd = null;
+    let bad = null;
+    try { cmd = JSON.parse(line); } catch (e) { bad = e; }
+    waiting.push(cmd);
     chain = chain.then(async () => {
+      waiting.shift();
       let reply;
-      let cmd = null;
       const t0 = Date.now();
-      try { cmd = JSON.parse(line); reply = await handle(cmd); } catch (e) { reply = `err ${e.message}`; }
+      try { if (bad) throw bad; reply = await handle(cmd, { newerOpen }); } catch (e) { reply = `err ${e.message}`; }
       const ms = Date.now() - t0;
       process.stdout.write(reply + '\n');
       // Slow commands are reported, so lag shows up in the deck's log with the step that caused it.
-      if (ms > 400) process.stdout.write(`slow ${cmd ? cmd.op : '?'} ${ms}ms\n`);
+      if (ms > (cmd && cmd.op === 'open' ? OPEN_SETTLE_MS : 0) + 400) process.stdout.write(`slow ${cmd ? cmd.op : '?'} ${ms}ms\n`);
       // A command with an id is confirmed on its own line, so the deck can wait for it.
       if (cmd && cmd.id) process.stdout.write(`done ${cmd.id} ${String(reply).startsWith('err') ? 'err' : 'ok'}\n`);
     });

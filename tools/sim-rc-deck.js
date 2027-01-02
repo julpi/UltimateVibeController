@@ -41,13 +41,15 @@ const system = { AppleLanguages: '( "en-US" )', AppleLocale: 'en_US' };
 cp.execFileSync = (cmd, args, ...more) => (String(cmd).endsWith('defaults') ? system[args.at(-1)] || '' : execFileSync(cmd, args, ...more));
 let pad;
 const faces = [];
+const strips = [];
 class Deck extends EventEmitter {
   constructor() { super(); pad = this; this.keyCount = 15; this.keyPx = 112; }
   async open() {}
   close() {}
   setKeyImage(i, svg) { faces[i] = svg; }
+  async setStripImage(i, svg) { strips[i] = svg; }
 }
-for (const m of ['setStripImage', 'setBrightness', 'clearKey', 'clearAll', 'wake', 'sleepPanel', 'shutdown']) Deck.prototype[m] = async () => {};
+for (const m of ['setBrightness', 'clearKey', 'clearAll', 'wake', 'sleepPanel', 'shutdown']) Deck.prototype[m] = async () => {};
 require('../src/device').Deck = Deck;
 require('../src/device').isPresent = () => true;
 require('../src/protocol').encodeImage = svg => svg;
@@ -69,10 +71,12 @@ function connect(first, on) {
   s.on('data', d => String(d).split('\n').filter(Boolean).forEach(l => on(JSON.parse(l), s)));
   return s;
 }
+let idle = false; // the sessions have nothing to stop
 const session = id => connect({ type: 'session', session: id }, (m, s) => {
   if (m.op === 'hello') return;
   got[id].push(m.op === 'command' ? `/${m.name} ${m.args || ''}`.trim() : m.op === 'prompt' ? m.text : m.op);
-  line(s, { type: 'ack', session: id, id: m.id, ok: true, model: m.name === 'model' ? m.args : undefined });
+  const ok = !(idle && m.op === 'stop');
+  line(s, { type: 'ack', session: id, id: m.id, ok, message: ok ? undefined : 'nothing is running', model: m.name === 'model' ? m.args : undefined });
 });
 const MARK = 'stroke="#ffffff" stroke-width="12"'; // the border of the session the keys act on
 const marked = () => faces.flatMap((f, i) => (f && f.includes(MARK) ? [i + 1] : []));
@@ -119,6 +123,41 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await key(8);
   out.answers = { ...answers };
   out.states = [state('a'), state('b')];
+  // Two requests of b. The first is withdrawn: Approve must not answer the second while the key still
+  // shows the first, nor with a press that began on the first.
+  write('b', 'input', 'PermissionRequest');
+  const said = [];
+  const ask = name => connect({ type: 'permission', session: 'b', tool: 'Bash', summary: `do ${name}` }, m => said.push(`${name} ${m.behavior}`));
+  const shows = name => faces[7].includes(`do ${name}`);
+  const one = ask('one');
+  await sleep(100);
+  ask('two');
+  await sleep(1000);
+  const put = Deck.prototype.setKeyImage;
+  out.request = { first: shows('one') };
+  Deck.prototype.setKeyImage = async () => false; // the pad does not get the new face
+  one.destroy();
+  await sleep(700);
+  await key(8);
+  out.request.unseen = [...said];
+  Deck.prototype.setKeyImage = put;
+  await sleep(1800);
+  out.request.next = shows('two');
+  const three = ask('three');
+  await sleep(700);
+  await key(8);
+  out.request.seen = [...said];
+  await sleep(1000);
+  ask('four');
+  await sleep(1000);
+  pad.emit('down', 'key', 7); // on three, which goes before you let go
+  three.destroy();
+  await sleep(700);
+  pad.emit('up', 'key', 7);
+  await sleep(450);
+  out.request.held = [...said];
+  await key(8);
+  out.request.last = [...said];
   await key(slotKey('a'));
   await sleep(500);
   await key(9);
@@ -165,6 +204,57 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   out.effortsOnB = got.b.filter(c => c.startsWith('/effort')).length;
   out.aOnly = got.a;
   out.bLast = got.b.at(-1);
+  // Nothing to stop, and no dictation in an rc session: the screen above the round button says so.
+  write('b', 'stopped');
+  await sleep(1800);
+  out.refused = [];
+  idle = true;
+  for (const i of [0, 1]) {
+    pad.emit('down', 'round', i); await sleep(30); pad.emit('up', 'round', i);
+    for (const end = Date.now() + 1000; !/fill="#ef4444" opacity="0.28"/.test(strips[i]) && Date.now() < end;) await sleep(5);
+    out.refused.push(/fill="#ef4444" opacity="0.28"/.test(strips[i]));
+    await sleep(700);
+  }
+  idle = false;
+  // A request makes way for another that looks the same: no answer until the pad has shown a change.
+  write('b', 'input', 'PermissionRequest');
+  const first = ask('same');
+  await sleep(1200);
+  const had = said.length;
+  const looked = faces[7];
+  out.same = { shown: shows('same') };
+  const putAll = Deck.prototype.setKeyImage;
+  Deck.prototype.setKeyImage = async () => false;
+  first.destroy();
+  ask('same');
+  await sleep(1200);
+  await key(8);
+  out.same.unseen = said.slice(had);
+  const seen = new Set();
+  Deck.prototype.setKeyImage = function (i, svg) { if (i === 7) seen.add(svg); return putAll.call(this, i, svg); };
+  await sleep(1500);
+  out.same.changed = seen.size > 1 && faces[7] === looked;
+  await key(8);
+  out.same.answered = said.slice(had);
+  // Three in a row: the third comes while the key still says that the second one is new.
+  write('b', 'input', 'PermissionRequest');
+  const x = ask('again');
+  await sleep(1200);
+  const before3 = said.length;
+  x.destroy();
+  const y = ask('again');
+  for (const end = Date.now() + 1000; !faces[7].includes('opacity="0.28"') && Date.now() < end;) await sleep(5);
+  Deck.prototype.setKeyImage = async () => false;
+  y.destroy();
+  ask('again');
+  await sleep(1200);
+  await key(8);
+  out.same.third = said.slice(before3);
+  Deck.prototype.setKeyImage = putAll;
+  await sleep(1500);
+  await key(8);
+  out.same.thirdAfter = said.slice(before3);
+  Deck.prototype.setKeyImage = putAll;
   watcher.write(`apps ${JSON.stringify({ names: ['Claude'], bundles: ['com.anthropic.claudefordesktop'] })}\n`);
   await sleep(300);
   out.typedWhileAimed = typed.length;
@@ -201,11 +291,67 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await opened('local_c');
   await sleep(1600);
   out.markOnC = { keys: marked(), c: slotKey('c') };
+  // A request of c makes way for another that looks the same: no Approve until the pad has shown a change.
+  const asksC = () => fs.writeFileSync(path.join(STATE, 'local_c.json'), JSON.stringify({
+    agent: 'claude', key: 'local_c', hostSessionId: 'local_c', cliSessionId: 'c', cwd: '/w/c', entrypoint: 'claude-desktop', state: 'input', event: 'PermissionRequest', detail: 'Allow Bash?', firstPrompt: 'Task c', at: Date.now(),
+  }));
+  asksC();
+  await sleep(1800);
+  const keysOn = Deck.prototype.setKeyImage;
+  const stripsOn = Deck.prototype.setStripImage;
+  let typedC = typed.length;
+  Deck.prototype.setKeyImage = async () => false;
+  asksC();
+  await sleep(1800);
+  await key(8);
+  out.local = { unseen: typed.length - typedC };
+  Deck.prototype.setKeyImage = keysOn;
+  await sleep(1500);
+  await key(8);
+  out.local.seen = typed.length > typedC;
+  asksC();
+  await sleep(1800);
+  // The layout turns a round button into another: it waits for its name on the strip.
+  const cfg8 = path.join(DECK_DIR, 'config.json');
+  const had8 = fs.existsSync(cfg8) ? fs.readFileSync(cfg8, 'utf8') : '{}';
+  const press1 = async () => { const m = typed.length; pad.emit('down', 'round', 0); await sleep(30); pad.emit('up', 'round', 0); await sleep(600); return typed.length > m; };
+  Deck.prototype.setStripImage = async () => false;
+  fs.writeFileSync(cfg8, JSON.stringify({ ...JSON.parse(had8), layout: { version: 1, controls: { round1: { single: 'ship' } } } }));
+  await sleep(1800);
+  out.round = { unseen: await press1() };
+  Deck.prototype.setStripImage = stripsOn;
+  await sleep(1500);
+  out.round.seen = await press1();
+  // Approve on a turn of the knob answers only the request its strip stands for.
+  fs.writeFileSync(cfg8, JSON.stringify({ ...JSON.parse(had8), layout: { version: 1, controls: { knob: { right: 'approve' } } } }));
+  await sleep(1800);
+  const turn = async () => { const m = typed.length; pad.emit('knob', 1); await sleep(300); return typed.length > m; };
+  Deck.prototype.setStripImage = async () => false;
+  asksC();
+  await sleep(1800);
+  out.turn = { unseen: await turn() };
+  Deck.prototype.setStripImage = stripsOn;
+  await sleep(1500);
+  out.turn.seen = await turn();
+  asksC();
+  fs.writeFileSync(cfg8, had8);
+  await sleep(1800);
   const press8 = () => { const m = typed.length; pad.emit('down', 'key', 7); pad.emit('up', 'key', 7); return typed.length - m; };
   const log8 = id => fs.appendFileSync(logs, `2026-12-31 22:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=${id}\n`);
   let m = typed.length;
   press8(); await sleep(50);
   out.onScreen = typed.length > m;
+  await sleep(400);
+  // Voice held down, let go while the deck stands still: what was said is not sent.
+  const words = typed.length;
+  const logged = () => fs.readFileSync(path.join(DECK_DIR, 'deck.log'), 'utf8');
+  const was = logged().length;
+  pad.emit('down', 'round', 0);
+  await sleep(300);
+  for (const end = Date.now() + 1500; Date.now() < end;);
+  pad.emit('up', 'round', 0);
+  await sleep(1400);
+  out.frozenVoice = { sent: typed.slice(words).some(t => t.enter || /ENTER/.test(t.keys)), log: logged().slice(was).split('\n').map(l => l.slice(27)).filter(l => /^voice/.test(l)) };
   await sleep(400);
   m = typed.length;
   log8('local_d'); press8(); await sleep(50);

@@ -21,6 +21,7 @@ test('a tap counted before the layout changed is no part of a press on what came
   await sim.tap('key10');
   await sim.config({ profile: 'B' });
   await sim.until(() => sim.log.some(l => /layout reloaded/.test(l)));
+  await sim.until(() => sim.texts('key10').includes('REJECT')); // a press before that does nothing (painter.js)
   await sim.tap('key10');
   await sim.until(() => sim.session('login').state === 'done'); // turned down
   assert.ok(!sim.log.some(l => /-> approve/.test(l)));
@@ -36,6 +37,7 @@ test('a tap that already acted does not swallow the first press on what came aft
   await sim.tap('key10');
   await sim.config({ profile: 'B' });
   await sim.until(() => sim.log.some(l => /layout reloaded/.test(l)));
+  await sim.until(() => sim.texts('key10').includes('REJECT')); // a press before that does nothing (painter.js)
   await sim.tap('key10');
   await sim.until(() => sim.session('login').state === 'done', 2000);
 });
