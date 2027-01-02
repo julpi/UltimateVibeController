@@ -5,10 +5,13 @@
 // A session: { id, title, project, state, model, effort, ago, rc, tool, summary }
 //   state   working | input (a card to approve) | question (one with choices) | done | seen | error | idle
 //   ago     how long it has been so, in minutes
+//   allowed what its last request was allowed with from its other choices: always or auto
+//   note    the card's field for a note is open
 //   rc      a `claude rc` session, reached over the deck's own line instead of the app
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
+const Card = require('../../src/app-card');
 
 const FRONT = {
   claude: { proc: 'Claude', path: '/Applications/Claude.app', bundle: 'com.anthropic.claudefordesktop' },
@@ -17,6 +20,8 @@ const FRONT = {
   other: { proc: 'Safari', path: '/Applications/Safari.app', bundle: 'com.apple.Safari' },
 };
 const TURN_MS = 6000; // how long a made-up turn works
+// What a request of a `claude rc` session can be allowed with (choicesOf in plugin/hooks/link.mjs).
+const CHOICES = [{ id: 'always', scope: 'localSettings', detail: 'Bash(npm test)' }, { id: 'auto', scope: 'session', detail: '' }];
 const HOOK = { working: 'working', input: 'input', question: 'input', done: 'stopped', seen: 'stopped', error: 'error' };
 
 // watch(line): a line of the app watcher (frontmost-mac.jxa). changed(all): after every change.
@@ -59,6 +64,7 @@ function createApps({ dirs, watch, changed }) {
 
   function set(id, change = {}) {
     const was = sessions.get(id);
+    change = { note: false, ...change };
     const s = {
       id, title: String(id), project: 'project', state: 'idle', model: 'claude-opus-5', effort: 'high', tool: 'Bash', summary: 'npm test', got: [], connected: false,
       ...was, ...change, at: Date.now() - (change.ago || 0) * 60e3,
@@ -110,9 +116,10 @@ function createApps({ dirs, watch, changed }) {
       dial();
     }
     if (s.state === 'input' && !s.card) {
-      s.card = connect({ type: 'permission', session: id, tool: s.tool, summary: s.summary }, m => {
+      s.card = connect({ type: 'permission', session: id, tool: s.tool, summary: s.summary, choices: CHOICES }, m => {
         const it = now();
-        it.got.push(m.behavior);
+        it.got.push(`${m.behavior}${m.choice ? ` ${m.choice}` : ''}${m.note ? `: ${m.note}` : ''}`);
+        if (m.choice) it.allowed = m.choice;
         it.card = null;
         if (m.behavior === 'allow') run(id); else set(id, { state: 'done' });
       });
@@ -157,11 +164,48 @@ function createApps({ dirs, watch, changed }) {
     const [, name, value] = /^\/(model|effort) (\S+)/.exec(cmd.text || '') || [];
     if (name) { s[name] = value; set(s.id, { ago: (Date.now() - s.at) / 60e3 }); }
     else if (cmd.op === 'type' && cmd.enter) run(s.id);
-    else if (cmd.op === 'keys' && s.state === 'input' && cmd.keys.includes('{ENTER}')) run(s.id);
+    // In the field for a note it sends that note, which denies.
+    else if (cmd.op === 'keys' && s.state === 'input' && cmd.keys.includes('{ENTER}')) { if (s.note) set(s.id, { state: 'done' }); else run(s.id); }
     else if (cmd.op === 'keys' && ((s.state === 'input' && cmd.keys === '#.') || (s.state === 'working' && cmd.keys === '{ESC}'))) set(s.id, { state: 'done' });
   }
 
-  return { set, show, bring, running, take, tell };
+  // ---------- its permission card ----------
+  // The window as accessibility shows it, with the card of the chat on screen, for the deck's own
+  // src/app-card.js. What a press does is up to this app.
+  let menu = false;
+  function windowOf(s) {
+    const button = (name, press, role = 'AXButton') => ({ role, names: [name], press });
+    const allow = (name, allowed) => role => button(name, () => { run(s.id); sessions.get(s.id).allowed = allowed; menu = false; tell(); }, role);
+    const [once, always, auto] = [allow('Allow once', 'once'), allow('Always allow', 'always'), allow('Allow and switch to Auto', 'auto')];
+    const field = { role: 'AXTextArea', names: ['Note for Claude'] };
+    const buttons = () => [button('Add note', () => { sessions.get(s.id).note = true; tell(); }), button('Deny', () => set(s.id, { state: 'done' })), always(),
+      { ...button('More allow options', () => { menu = !menu; }, 'AXPopUpButton'), more: true }];
+    return () => ({ role: 'AXWindow', names: ['Claude'], children: [
+      ...(sessions.get(s.id).state === 'input' ? [{ role: 'AXGroup', names: [`Permission request: Run ${s.summary}`], children: sessions.get(s.id).note ? [field] : buttons() }] : []),
+      ...(menu ? [{ role: 'AXMenu', names: [], children: [once('AXMenuItem'), auto('AXMenuItem')] }] : []),
+    ] });
+  }
+  // One command about the card, as app-card-mac.jxa does it. Returns what that says.
+  function card(cmd) {
+    menu = false;
+    const s = sessions.get(open);
+    const text = file => { try { return fs.readFileSync(file); } catch { return Buffer.alloc(0); } };
+    const ax = {
+      root: s && !s.rc ? windowOf(s) : () => null,
+      role: el => el.role, names: el => el.names, children: el => el.children || [], enabled: () => true, expanded: el => (el.more ? menu : null),
+      press(el) { el.press(); return true; }, focus() {}, wait() {},
+      moved: () => Card.leftChat(text(cmd.log.file).toString('latin1', cmd.log.pos), cmd.chat) || !Card.sameRequest(String(text(cmd.request.file)), cmd.request.asks),
+      late: () => Date.now() > cmd.until,
+    };
+    const said = cmd.do === 'read' ? JSON.stringify(Card.read(ax)) : Card[cmd.do](ax, cmd);
+    if (cmd.do === 'note' && !said.startsWith('err')) bring('claude');
+    return said;
+  }
+
+  // You close the card's field for a note, and the card has its buttons again.
+  function closeNote(id) { sessions.get(id).note = false; tell(); }
+
+  return { set, show, bring, running, take, card, tell, closeNote };
 }
 
 module.exports = { createApps, FRONT };

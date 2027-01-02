@@ -17,6 +17,9 @@ if (path.resolve(os.homedir()) === path.resolve(os.userInfo().homedir)) {
 }
 
 const typed = [];   // what would have been typed into the app in front
+let cardMs = 0;     // how long a look at it takes
+const cards = [];   // what was asked of the app's permission card
+const CARD = { label: 'Permission request: Run rm old.txt', summary: 'Run rm old.txt', note: true, choices: [{ id: 'always', scope: 'lasting', name: 'Always allow' }, { id: 'auto', scope: 'session', name: 'Allow and switch to Auto' }] };
 const windows = []; // the windows opened for "Other"
 let watcher;
 cp.spawn = (cmd, args) => {
@@ -26,11 +29,15 @@ cp.spawn = (cmd, args) => {
     return w;
   }
   const p = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill() {}, exitCode: null });
-  p.stdin.on('data', d => {
-    const cmds = String(d).split('\n').filter(Boolean).map(l => JSON.parse(l));
-    typed.push(...cmds.filter(c => c.op !== 'fg'));
-    for (const c of cmds) if (c.id) p.stdout.write(`done ${c.id} ok\n`); // as the helper says once it has run
-  });
+  p.stdin.on('data', d => String(d).split('\n').filter(Boolean).map(l => JSON.parse(l)).forEach(c => {
+    if (c.op === 'card') { // the app's own permission card (app-card.js), made up
+      cards.push([c.do, c.choice, c.name, c.label].filter(Boolean).join(' '));
+      if (c.chat !== 'local_d' || !(c.until > Date.now()) || fs.statSync(c.log.file).size !== c.log.pos || fs.statSync(c.log.file).ino !== c.log.ino || !fs.readFileSync(c.request.file, 'utf8').includes(c.request.asks)) cards.push('not told which chat, or until when');
+      if (c.do === 'read' && cardMs) { setTimeout(() => p.stdout.write(`card ${c.id} ${JSON.stringify(CARD)}\ndone ${c.id} ok\n`), cardMs); return; }
+      if (c.do === 'read') p.stdout.write(`card ${c.id} ${JSON.stringify(CARD)}\n`);
+    } else if (c.op !== 'fg') typed.push(c);
+    if (c.id) p.stdout.write(`done ${c.id} ok\n`); // as the helper says once it has run
+  }));
   if (args.some(a => String(a).includes('frontmost'))) watcher = p.stdout;
   return p;
 };
@@ -79,7 +86,81 @@ const marked = () => faces.flatMap((f, i) => (f && f.includes(MARK) ? [i + 1] : 
 const slotKey = id => faces.findIndex(f => f && f.includes(`>Task ${id}<`)) + 1;
 const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`), 'utf8')).state;
 
+const dim = () => faces.flatMap((f, i) => (f && f.includes('fill="#000" opacity="0.6"') ? [i + 1] : []));
+const has = (n, t) => faces[n - 1].includes(t);
+// Lets a key go and waits for `there()`: how long the pad took to show it.
+const timed = async (n, held, there) => {
+  pad.emit('down', 'key', n - 1);
+  await sleep(held);
+  const t = performance.now();
+  pad.emit('up', 'key', n - 1);
+  while (!there() && performance.now() - t < 2000) await sleep(2);
+  return performance.now() - t;
+};
+const logs = path.join(CLAUDE_LOGS, 'main.log');
+fs.mkdirSync(CLAUDE_LOGS, { recursive: true });
+const log8 = id => fs.appendFileSync(logs, `2026-12-31 22:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=${id}\n`);
+const records = path.join(LOCAL, 'Claude', 'claude-code-sessions', 'account', 'org');
+fs.mkdirSync(records, { recursive: true });
+const chat = (id, lastFocusedAt) => { if (lastFocusedAt > 1) log8(`local_${id}`); return record(id, lastFocusedAt); };
+const record = (id, lastFocusedAt) => fs.writeFileSync(path.join(records, `local_${id}.json`), JSON.stringify({
+  sessionId: `local_${id}`, cliSessionId: id, title: `Chat ${id}`, cwd: `/w/${id}`, createdAt: Date.now(), lastActivityAt: Date.now(), lastFocusedAt,
+}));
+const chatState = (id, st, more = {}) => fs.writeFileSync(path.join(STATE, `local_${id}.json`), JSON.stringify({
+  agent: 'claude', key: `local_${id}`, hostSessionId: `local_${id}`, cliSessionId: id, cwd: `/w/${id}`, entrypoint: 'claude-desktop', state: st, at: Date.now(), ...more,
+}));
+// The permission card of the Claude app, on its own: sim-rc-deck.js card.
+async function appCard() {
+  require('../src/main');
+  await sleep(300);
+  const front = { proc: 'Claude', title: '', bundle: 'com.anthropic.claudefordesktop' };
+  watcher.write(`apps ${JSON.stringify({ names: ['Claude'], bundles: [front.bundle] })}\nfg ${JSON.stringify(front)}\n`);
+  // A permission card in a chat of the app: held, Approve reads what the card offers, and Reject opens its note.
+  chatState('d', 'idle');
+  chat('d', 3);
+  await sleep(1800);
+  const out = { plain: !faces[7].includes('r="16"') };
+  const asks = [{ tool: 'Bash', agent: '', call: 'c1', detail: 'Allow Bash?', at: 1 }]; // as the hook keeps them
+  chatState('d', 'input', { detail: 'Allow Bash?', asks });
+  await sleep(1800);
+  out.badge = has(8, '>APPROVE<') && has(8, 'r="16"') && !dim().includes(8);
+  const before = typed.length;
+  await timed(9, 720, () => cards.length);
+  await sleep(600);
+  await timed(8, 720, () => has(3, 'FROM NOW ON'));
+  out.page = has(1, 'rm old.txt') && has(2, '>Allow once<') && has(3, 'FROM NOW ON') && has(4, 'WHOLE SESSION');
+  chatState('d', 'input', { detail: 'Claude needs your permission', asks }); // the reminder about the same card
+  await sleep(1800);
+  out.stays = has(3, 'FROM NOW ON');
+  await key(4);
+  out.closed = !has(3, 'FROM NOW ON');
+  // The same command asked again is another request. Nothing is allowed while the card is being read.
+  await timed(8, 720, () => has(3, 'FROM NOW ON'));
+  chatState('d', 'input', { detail: 'Allow Bash?', asks: [{ ...asks[0], at: 2 }] });
+  await sleep(1800);
+  out.another = !has(3, 'FROM NOW ON');
+  cardMs = 1500;
+  await timed(8, 720, () => has(2, '>Allow once<'));
+  await sleep(600);
+  await key(2);
+  out.waits = cards.at(-1) === 'read';
+  await sleep(1800);
+  out.still = cards.at(-1) === 'read' && has(3, 'FROM NOW ON');
+  await key(2);
+  // Reject on the page turns down the card that was read, without a shortcut.
+  cardMs = 0;
+  await sleep(1000);
+  await timed(8, 720, () => has(3, 'FROM NOW ON'));
+  await sleep(600);
+  await key(9);
+  out.sent = cards;
+  out.typed = typed.length - before;
+  return out;
+}
+const finish = out => process.stdout.write(`RESULT ${JSON.stringify(out)}\n`, () => process.exit(0));
+
 (async () => {
+  if (process.argv[2] === 'card') return finish(await appCard());
   write('a', 'stopped');
   write('b', 'working');
   require('../src/main');
@@ -123,9 +204,29 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await sleep(500);
   await key(9);
   out.answersAfter = { ...answers };
+  // Approve held on a request of the session the keys drive: its other choices, and one press sends one.
+  const allowed = [];
+  write('a', 'input', 'PermissionRequest');
+  connect({ type: 'permission', session: 'a', tool: 'Bash', summary: 'rm made.txt', choices: [{ id: 'always', scope: 'acceptEdits', detail: '' }, { id: 'auto', scope: 'session', detail: '' }] }, m => allowed.push(m));
+  await sleep(1300);
+  const shown = await timed(8, 720, () => faces[2].includes('ACCEPT EDITS'));
+  out.allow = { page: faces[0].includes('rm made.txt') && faces[1].includes('>Allow once<') && faces[3].includes('WHOLE SESSION') && faces[7].includes('>APPROVE<'), lit: [1, 2, 3, 4, 8, 9].every(n => !dim().includes(n)) };
+  await sleep(700);
+  const closed = await timed(4, 30, () => !faces[2].includes('ACCEPT EDITS'));
+  await sleep(100);
+  out.allow.sent = allowed;
+  out.allow.ms = [Math.round(shown), Math.round(closed)];
+  // Reject held: the window for a note, and using it rejects.
+  write('a', 'input', 'PermissionRequest');
+  connect({ type: 'permission', session: 'a', tool: 'Bash', summary: 'rm it', choices: [] }, m => allowed.push(m));
+  await sleep(1300);
+  await timed(9, 720, () => windows.length === 1);
+  windows[0].stdout.end(JSON.stringify({ text: 'Use the Trash' }));
+  await sleep(50);
+  windows[0].emit('close', 0);
+  await sleep(1300); // and the last press's flash is over
   // A question to the session the keys drive: nothing but Approve and Reject changes until Answer.
   const wait = async () => { await sleep(800); };
-  const has = (n, t) => faces[n - 1].includes(t);
   const before = faces.slice(0, 6);
   const effortsBefore = got.a.length;
   const questions = [{ question: 'Which checks?', header: 'Checks', multiSelect: true, options: [{ label: 'Lint', description: '' }, { label: 'Types', description: '' }] }];
@@ -145,10 +246,10 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await key(2);
   pad.emit('knob', 1);
   await key(4);
-  front('osascript', '', windows[0].pid); // the window comes up, over the app that was in front
-  windows[0].stdout.end(JSON.stringify({ text: 'A smoke test' }));
+  front('osascript', '', windows[1].pid); // the window comes up, over the app that was in front
+  windows[1].stdout.end(JSON.stringify({ text: 'A smoke test' }));
   await sleep(50);
-  windows[0].emit('close', 0);
+  windows[1].emit('close', 0);
   claudeFront(); // the system brings it back
   await sleep(100);
   out.question.send = has(8, '>SEND 2<') && has(8, '#16a34a');
@@ -173,8 +274,6 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   out.desktop = { typed: typed.length > 0, b: got.b.length - n };
   // Aimed at b with Claude Desktop in front: a chat opened there takes the keys back; the log line of
   // a chat this pad opened just before does not.
-  const logs = path.join(CLAUDE_LOGS, 'main.log');
-  fs.mkdirSync(CLAUDE_LOGS, { recursive: true });
   const opened = async id => { fs.appendFileSync(logs, `2026-12-31 22:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=${id}\n`); await sleep(700); };
   const ship = async () => { const m = got.b.length; await key(10); return got.b.length > m ? 'b' : 'app'; };
   fs.writeFileSync(path.join(STATE, 'local_c.json'), JSON.stringify({
@@ -202,7 +301,6 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   await sleep(1600);
   out.markOnC = { keys: marked(), c: slotKey('c') };
   const press8 = () => { const m = typed.length; pad.emit('down', 'key', 7); pad.emit('up', 'key', 7); return typed.length - m; };
-  const log8 = id => fs.appendFileSync(logs, `2026-12-31 22:00:00 [info] [CCD] LocalSessions.setFocusedSession: sessionId=${id}\n`);
   let m = typed.length;
   press8(); await sleep(50);
   out.onScreen = typed.length > m;
@@ -218,20 +316,10 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   log8('local_e'); pad.emit('down', 'key', 9); pad.emit('up', 'key', 9); await sleep(250);
   out.afterLeavingB = { b: got.b.length - sent, app: typed.length - m };
   // No chat open and no rc session chosen: what acts on a chat is dim, the rest is not.
-  const dim = () => faces.flatMap((f, i) => (f && f.includes('fill="#000" opacity="0.6"') ? [i + 1] : []));
   await opened('null');
   await sleep(1200);
   out.nothingOpen = { dim: dim(), marked: marked() };
   // A question in a chat of the Claude app: on the keys while that chat is the one on screen.
-  const records = path.join(LOCAL, 'Claude', 'claude-code-sessions', 'account', 'org');
-  fs.mkdirSync(records, { recursive: true });
-  const chat = (id, lastFocusedAt) => { if (lastFocusedAt > 1) log8(`local_${id}`); return record(id, lastFocusedAt); };
-  const record = (id, lastFocusedAt) => fs.writeFileSync(path.join(records, `local_${id}.json`), JSON.stringify({
-    sessionId: `local_${id}`, cliSessionId: id, title: `Chat ${id}`, cwd: `/w/${id}`, createdAt: Date.now(), lastActivityAt: Date.now(), lastFocusedAt,
-  }));
-  const chatState = (id, st) => fs.writeFileSync(path.join(STATE, `local_${id}.json`), JSON.stringify({
-    agent: 'claude', key: `local_${id}`, hostSessionId: `local_${id}`, cliSessionId: id, cwd: `/w/${id}`, entrypoint: 'claude-desktop', state: st, at: Date.now(),
-  }));
   chat('c', 2); chat('d', 1);
   chatState('d', 'input');
   const inApp = [];
@@ -344,5 +432,5 @@ const state = id => JSON.parse(fs.readFileSync(path.join(STATE, `rc_${id}.json`)
   press8();
   await sleep(600);
   out.app.later = typed.length > lately;
-  process.stdout.write(`RESULT ${JSON.stringify(out)}\n`, () => process.exit(0));
+  finish(out);
 })();

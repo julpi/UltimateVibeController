@@ -7,6 +7,7 @@ const { Resvg } = require('@resvg/resvg-js');
 const L = require('../src/locale');
 const R = require('../src/render');
 const { createQuestionPage } = require('../src/question-page');
+const { createAllowPage } = require('../src/allow-page');
 const DEFAULT = require('../src/default-layout.json').controls;
 const { FONT_FILES, FONT_FAMILY } = require('../src/platform');
 
@@ -40,7 +41,7 @@ function faces() {
   for (const [face, list] of Object.entries(states)) for (const [i, o] of list.entries()) for (const span of [1, 2, 3]) R.stripWidget(face, { ...data, ...o }, span).forEach((svg, n) => { out[`strip ${face} ${i} ${span}/${n}`] = svg; });
   for (const questions of [1, 12]) out[`slot asks ${questions}`] = slot({ state: 'input', questions });
   for (const state of ['working', 'done', 'input', 'error', 'idle']) out[`group ${state}`] = R.slotFace({ group: '#', title: '#', count: 12, waiting: 0, failed: 0, state }, 0);
-  Object.assign(out, questionFaces());
+  Object.assign(out, questionFaces(), allowFaces());
   return out;
 }
 
@@ -82,6 +83,18 @@ function questionFaces() {
   });
   go('many', [q(true)], (page, look) => { press(page, 'question.pick'); look('ticked'); });
   go('several', [q(false), q(false)], (page, look) => { press(page, 'question.pick'); press(page, 'question.send'); look('second'); });
+  return out;
+}
+function allowFaces() {
+  const out = {};
+  for (const scope of ['acceptEdits', 'session', 'localSettings', 'projectSettings', 'userSettings']) {
+    const { page } = pageOf(createAllowPage);
+    page.update({ tool: '#', summary: '#', choices: [{ id: 'always', scope, detail: '' }, { id: 'auto', scope: 'session', detail: '' }] }, { title: '#' });
+    press(page, 'allow.open');
+    const look = n => draw(out, `allow ${scope} ${n}`, page, R.allowFace);
+    look('open');
+    press(page, 'allow.read-next'); look('reading');
+  }
   return out;
 }
 const textsOf = svg => [...svg.matchAll(/<text [^>]*>([^<]*)<\/text>/g)];

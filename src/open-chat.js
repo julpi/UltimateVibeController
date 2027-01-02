@@ -91,6 +91,9 @@ function createOpenChat(dirs) {
     return chat;
   }
   const sure = () => ok && !gap;
+  // Where reading stopped, for a helper that has to see what came after: the end of the last whole line.
+  // `mark`, in base64: the bytes just before it, gone when the log was written anew in the same file.
+  const where = () => (sure() && at ? { file: at.file, ino: at.ino, pos: at.pos, mark: at.mark.toString('base64') } : null);
   // For an answer about to go out: whether the whole log, read anew, says the same. What read() skips it
   // takes for unchanged. If not, there is no telling until the next read(), which starts over.
   function certain() {
@@ -108,7 +111,7 @@ function createOpenChat(dirs) {
   }
   // Whether the log is still as read, to its last byte.
   const atEnd = () => { const st = at && stat(at.file); return !!st && st.ino === at.ino && st.size === at.pos; };
-  return { read, sure, certain, atEnd };
+  return { read, sure, certain, atEnd, where };
 }
 
 // A chat the pad asked the app to open. Until the app says it is there, the old one may still be on

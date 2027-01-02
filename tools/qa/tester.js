@@ -54,6 +54,7 @@ const HELP = `./pad look                     a picture of the whole pad (read th
 ./pad set ID KEY=VALUE ...     change a session: state=working|input|question|done|error|idle, title=, effort=, model=
 ./pad open ID                  the person opens that chat in the Claude app
 ./pad front claude|codex|antigravity|other      the person goes to another app
+./pad words 'TEXT' | cancel     answer the window the deck opened on the Mac for your own words
 ./pad config JSON              change the deck's settings file
 ./pad sent                     what the deck typed or opened since you last asked
 ./pad log N                    the last N lines of the deck's log
@@ -281,10 +282,16 @@ function desk({ tree, folder, realModel, pad, most = Infinity, start = startClau
     async keyboard(on) { await sim.window({ op: 'keyboard', on: on === 'on' }); return `the window ${on === 'on' ? 'has' : 'does not have'} the keyboard`; },
     async unplug() { await sim.unplug(); return 'unplugged'; },
     async plug() { await sim.plug(); await wait(3500); return screens(); },
-    async apps() { return JSON.stringify(sim.app(), null, 1); },
+    async apps() { return `${JSON.stringify(sim.app(), null, 1)}${sim.asking() ? `\na window of the deck is open on the Mac: ${JSON.stringify(sim.asking())}` : ''}`; },
     async set(id, ...pairs) { await sim.set(id, Object.fromEntries(pairs.map(p => [p.slice(0, p.indexOf('=')), p.slice(p.indexOf('=') + 1)]))); await wait(1800); return screens(); },
     async open(id) { await sim.open(id); await wait(600); return screens(); },
     async front(app) { await sim.front(app); await wait(600); return screens(); },
+    async words(text) {
+      if (!sim.asking()) return 'no such window is open';
+      await sim.typeIn(text === 'cancel' ? null : some(text));
+      await wait(600);
+      return screens();
+    },
     async config(json) {
       const changes = JSON.parse(json);
       if ('remotes' in changes) throw new Error('no other computers here');

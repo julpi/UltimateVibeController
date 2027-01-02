@@ -196,6 +196,17 @@ but its keys only flash an alert. Restart `claude rc` to drive it.
   that one request, and you can still answer it on the phone instead: the first answer counts. Long
   commands are cut on the key; the phone shows them whole. Plans only show as "needs you":
   answer those on the phone.
+- **Hold Approve** to see every way to allow the request, on the session keys: **Allow once**, which is
+  what a tap on Approve does, and what else the request offers, **Always allow** and **Allow, then
+  Auto**. A choice acts at once. Each has its own icon, and the small circle on Approve carries the
+  icon of the one its tap runs. Amber means a choice reaches further than this one request, and the
+  chip says how far: the whole session, Accept edits for the session, this project, or everywhere.
+  Where Always allow switches the session to Accept edits, it does only that and saves no rule. The
+  first key leads back to your sessions.
+- **Hold Reject** while a request waits to reject it with a note: a small window opens on the Mac to
+  type or dictate in, and Claude gets your words. At any other time the hold clears the message box
+  of the app, as before. Holds you set yourself on these two keys stay yours. Both need version 0.3.0
+  of the plugin.
 - A **question with choices** turns those two keys into **Answer** and **Skip** (hold it), and changes
   nothing else. **Answer** puts the choices on the session keys. A press chooses, or ticks on a
   pick-many question, and nothing goes out until **Send**. Several questions come one after the
@@ -315,6 +326,21 @@ The Mac app does not answer to the Windows shortcuts. The deck sends these inste
 | Stop | `Esc` | |
 | Voice | `Cmd+D` | |
 | Reject (hold) | `Cmd+A`, `Backspace` | |
+
+**Hold Approve** while a chat on screen has a permission card open to get the card's other choices on
+the session keys, as for a [`claude rc`](#remote-control-sessions-claude-rc-macos) request. The page opens at once,
+and its keys light up when the card has been read, with Always allow and Allow, then Auto if the card
+offers them. The card's menu opens for a moment on the Mac, because that is the only way to see what
+is in it. If the card cannot be read, the page answers nothing; go back and tap Approve or Reject as usual. It
+needs the current [`hooks/claude-deck-hook.mjs`](hooks/claude-deck-hook.mjs), which tells one request from the next. **FROM NOW ON** marks a
+choice that lasts, without saying more than the card does. **Hold Reject** opens the card's own note
+field with the cursor in it, and nothing is denied until you send it. The deck presses the card's
+buttons by their names, in English or Italian, through Accessibility
+([`src/app-card.js`](src/app-card.js)), and only on the request shown on the pad. When the app ignores
+a press the key flashes red and the log says why. macOS only.
+
+In that note's field the app takes `Cmd+Enter` as Deny and send. So once the pad has opened a note, Approve
+and Reject press the card's own buttons for that request, and flash red while the field is open.
 
 `node tools/try-key.js '#.'` sends one shortcut to Claude after a 3 s countdown, to test it.
 The argument is a SendKeys string: `^` Ctrl, `+` Shift, `%` Option, `#` Cmd, plus

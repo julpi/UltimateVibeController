@@ -245,6 +245,164 @@ const CHECKS = [
     },
   },
   {
+    name: 'Approve held on a card of the app: its other choices, and a press gives that one', kinds: ['mock'],
+    async run({ sim, press, until }) {
+      await rest(READ_MS);
+      for (const [words, allowed] of [['Always allow', 'always'], ['Allow, then', 'auto'], ['Allow once', 'once']]) {
+        await sim.set('login', { state: 'input' });
+        await until(() => sim.texts('key8').includes('APPROVE'), 'a request is open');
+        await rest(READ_MS);
+        await sim.hold('key8');
+        await until(() => sim.keyOf('FROM NOW ON'), 'what the card offers');
+        must(sim.session('login').state === 'input', 'looking at the card answered it');
+        await rest(600);
+        await press(words);
+        await until(() => sim.session('login').allowed === allowed && sim.session('login').state === 'working', `${allowed} is what the card was told`);
+      }
+      must(!typed(sim, s => s.includes('ENTER')).length, 'a shortcut was typed as well');
+    },
+  },
+  {
+    name: 'Approve held on a card of the app, and another request comes: no choice answers it', kinds: ['mock'],
+    async run({ sim, until }) {
+      await rest(READ_MS);
+      await sim.hold('key8');
+      await until(() => sim.keyOf('FROM NOW ON'), 'what the card offers');
+      await rest(600);
+      const always = sim.keyOf('FROM NOW ON');
+      await sim.set('login', { state: 'input', summary: 'npm publish' });
+      await sim.tap(always);
+      await rest(2000);
+      must(sim.session('login').state === 'input' && !sim.session('login').allowed, 'a choice for the request before answered this one');
+      must(!sim.keyOf('FROM NOW ON'), 'the choices of the request before are still up');
+    },
+  },
+  {
+    name: 'Approve held on a card of the app: Reject there turns that card down, and nothing once you change chat', kinds: ['mock'],
+    async run({ sim, press, until }) {
+      const page = async () => {
+        await rest(READ_MS);
+        await sim.hold('key8');
+        await until(() => sim.keyOf('FROM NOW ON'), 'what the card offers');
+        await rest(600);
+      };
+      await page();
+      await press('REJECT');
+      await until(() => sim.session('login').state === 'done', 'the card is turned down');
+      for (const id of ['login', 'export']) await sim.set(id, { state: 'input' });
+      await page();
+      const reject = sim.keyOf('REJECT');
+      await sim.down(reject); // the finger is on the key when the chat changes
+      await sim.open('export');
+      await rest(300);
+      await sim.up(reject);
+      await rest(2000);
+      must(sim.session('login').state === 'input', 'the chat you left was answered');
+      must(sim.session('export').state === 'input', 'a press for the chat before answered this one');
+    },
+  },
+  {
+    name: 'Reject held on a card of the app opens its note, and denies nothing yet', kinds: ['mock'],
+    async run({ sim, until }) {
+      await rest(READ_MS);
+      await sim.hold('key9');
+      await until(() => sim.session('login').note, 'the card has its field open');
+      must(sim.session('login').state === 'input', 'it was denied before you wrote anything');
+    },
+  },
+  {
+    name: 'a note open on a card of the app: a tap on Approve does not send it, and allows once the note is closed', kinds: ['mock'],
+    async run({ sim, until }) {
+      await rest(READ_MS);
+      await sim.hold('key9');
+      await until(() => sim.session('login').note, 'the card has its field open');
+      await rest(600);
+      for (const key of ['key8', 'key9']) {
+        await sim.tap(key);
+        await rest(1500);
+        must(sim.session('login').state === 'input' && sim.session('login').note, 'a tap sent the note, which denies');
+      }
+      await sim.closeNote('login');
+      await rest(300);
+      await sim.tap('key8');
+      await until(() => sim.session('login').state === 'working', 'Approve allows it');
+      must(!typed(sim, s => s.includes('ENTER')).length, 'a shortcut was typed');
+      // The next request is none of that: Approve is a shortcut again.
+      await sim.set('login', { state: 'input', summary: 'npm publish' });
+      await rest(READ_MS);
+      await sim.tap('key8');
+      await until(() => typed(sim, s => s.includes('ENTER')).length && sim.session('login').state === 'working', 'the next request is allowed');
+    },
+  },
+  {
+    name: 'notes open on the cards of two chats: a tap on Approve sends neither', kinds: ['mock'],
+    async run({ sim, until }) {
+      const noteIn = async id => {
+        await sim.open(id);
+        await rest(READ_MS);
+        await sim.hold('key9');
+        await until(() => sim.session(id).note, 'the card has its field open');
+        await rest(600);
+      };
+      await sim.set('export', { state: 'input' });
+      await noteIn('login');
+      await noteIn('export');
+      for (const id of ['login', 'export']) {
+        await sim.open(id);
+        await rest(READ_MS);
+        await sim.tap('key8');
+        await rest(1500);
+        must(sim.session(id).state === 'input' && sim.session(id).note, `a tap sent the note of ${id}, which denies`);
+      }
+    },
+  },
+  {
+    name: 'Approve held: Allow once from the choices runs the command', kinds: ['scripted', 'real'],
+    async run({ sim, claude, press, shows, until, ready }) {
+      await ready();
+      await asked('touch made-by-claude', { claude, shows });
+      await press('Parcel');
+      await rest(READ_MS);
+      await sim.hold('key8');
+      await until(() => sim.keyOf('Allow once'), 'the choices');
+      must(!claude.did('made-by-claude'), 'holding Approve ran it');
+      await rest(600);
+      await press('Allow once');
+      await until(() => claude.did('made-by-claude'), 'the command runs', 20000);
+    },
+  },
+  {
+    name: 'Approve held: after Always allow, Claude does not ask for the like again', kinds: ['scripted', 'real'],
+    async run({ sim, claude, press, shows, until, ready }) {
+      await ready();
+      await asked('touch first', { claude, shows });
+      await press('Parcel');
+      await rest(READ_MS);
+      await sim.hold('key8');
+      await until(() => sim.keyOf('Always allow'), 'the choices');
+      await rest(600);
+      await press('Always allow');
+      await until(() => claude.did('first'), 'the command runs', 20000);
+      await shows('Parcel', /done/i, 60000);
+      claude.ask('touch second');
+      await until(() => claude.did('second'), 'the next one runs without a question', 60000);
+    },
+  },
+  {
+    name: 'Reject held: your words reach Claude with the rejection', kinds: ['scripted', 'real'],
+    async run({ sim, claude, press, shows, until, ready }) {
+      await ready();
+      await asked('touch made-by-claude', { claude, shows });
+      await press('Parcel');
+      await rest(READ_MS);
+      await sim.hold('key9');
+      await until(() => sim.asking(), 'the window for your words');
+      await sim.typeIn('Use another name');
+      await until(() => answers(claude).some(a => a.includes('Use another name')), 'Claude hears them', 20000);
+      must(!claude.did('made-by-claude'), 'the command ran all the same');
+    },
+  },
+  {
     name: 'Approve runs the command Claude asks for', kinds: ['scripted', 'real'],
     async run({ claude, press, shows, until, ready }) {
       await ready();
