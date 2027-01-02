@@ -366,3 +366,30 @@ test('a tap for a card the pad has not read: on the one card in the window, and 
   assert.match(tap(app().ax, { choice: 'always' }), /^err/, 'only what Approve and Reject say');
   assert.match(tap(app({ names: { ...IT, group: 'Richiesta: rm' } }).ax, { choice: 'deny' }), /^err the card was not read/);
 });
+
+test('two cards of the same name cannot be told apart, in whatever order they come: nothing is pressed', () => {
+  const twin = (a, when = () => true) => {
+    const { root } = a.ax;
+    let flip = false;
+    a.ax.root = () => {
+      const r = root();
+      if (!when(a)) return r;
+      flip = !flip;
+      const other = { role: 'AXGroup', names: [LABEL], children: ['note', 'deny', 'once', 'always'].map(k => ({ role: 'AXButton', names: [EN[k]], key: `foreign ${k}` })) };
+      return { ...r, children: flip ? [...r.children, other] : [other, ...r.children] };
+    };
+    return a;
+  };
+  for (const [choice, name] of [['once'], ['deny'], ['always', EN.always], ['auto', EN.auto]]) {
+    const a = twin(app());
+    assert.match(pick(a.ax, { label: LABEL, choice, name }), /^err more than one/);
+    assert.deepEqual(a.pressed, []);
+    // It comes up while the card's own menu is open.
+    const later = twin(app(), x => x.open);
+    const said = pick(later.ax, { label: LABEL, choice, name });
+    assert.ok(!later.pressed.some(k => /^foreign/.test(k)), `${choice}: ${later.pressed} ${said}`);
+  }
+  const a = twin(app());
+  assert.match(read(a.ax).error, /more than one/);
+  assert.deepEqual(a.pressed, []);
+});

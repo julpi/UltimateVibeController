@@ -335,6 +335,28 @@ const CHECKS = [
     },
   },
   {
+    name: 'notes open on the cards of two chats: a tap on Approve sends neither', kinds: ['mock'],
+    async run({ sim, until }) {
+      const noteIn = async id => {
+        await sim.open(id);
+        await rest(READ_MS);
+        await sim.hold('key9');
+        await until(() => sim.session(id).note, 'the card has its field open');
+        await rest(600);
+      };
+      await sim.set('export', { state: 'input' });
+      await noteIn('login');
+      await noteIn('export');
+      for (const id of ['login', 'export']) {
+        await sim.open(id);
+        await rest(READ_MS);
+        await sim.tap('key8');
+        await rest(1500);
+        must(sim.session(id).state === 'input' && sim.session(id).note, `a tap sent the note of ${id}, which denies`);
+      }
+    },
+  },
+  {
     name: 'Approve held: Allow once from the choices runs the command', kinds: ['scripted', 'real'],
     async run({ sim, claude, press, shows, until, ready }) {
       await ready();

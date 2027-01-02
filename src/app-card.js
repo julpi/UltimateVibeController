@@ -89,6 +89,11 @@ function some(ax, wanted, test = () => true) {
   return null;
 }
 const UNREAD = 'the window is too big or could not be read whole';
+// Why the card of this name cannot be told from another in the window, or null.
+function twin(ax, label) {
+  const all = some(ax, 'AXGroup', el => ax.names(el).includes(label));
+  return !all ? UNREAD : all.length > 1 ? 'more than one request is open' : null;
+}
 const menus = ax => some(ax, 'AXMenu');
 // Why no menu can be used now, or null.
 function noMenu(ax) {
@@ -130,7 +135,7 @@ function read(ax) {
   const card = cardIn(ax);
   if (!card) return { error: 'no card on screen' };
   if (!card.label) return { error: 'the card has no name to know it by' };
-  const not = noMenu(ax);
+  const not = twin(ax, card.label) || noMenu(ax);
   if (not) return { error: not };
   const found = {};
   const look = (id, el) => {
@@ -154,7 +159,9 @@ function theCard(ax, label) {
   if (no) return { no };
   const card = cardIn(ax);
   if (!card) return { no: 'err no card on screen' };
-  return card.label === label ? { card } : { no: 'err another request is open now' };
+  if (card.label !== label) return { no: 'err another request is open now' };
+  const two = twin(ax, label);
+  return two ? { no: `err ${two}` } : { card };
 }
 
 // Presses one choice, once, on the card that was read (`label`), and only the very option that was read
